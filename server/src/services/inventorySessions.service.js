@@ -6,6 +6,7 @@ import { query, transaction } from '../config/database.js';
 import stockMovementsRepositoryPG from '../repositories/stock_movements.repository.pg.js';
 import { runWithDbRetry } from '../utils/dbRetry.js';
 import logger from '../utils/logger.js';
+import { documentHasMatchingProductSql } from '../utils/productDocumentSearchSql.js';
 
 /** Инвентаризация: много строк FOR UPDATE — дольше обычных транзакций. */
 const INVENTORY_TX_OPTS = { lockTimeoutMs: 120000, statementTimeoutMs: 600000 };
@@ -586,9 +587,17 @@ async function afterInventoryTouchBackground(sessionId, productIds) {
 }
 
 class InventorySessionsService {
-  async list({ profileId, limit = 200 } = {}) {
+  async list({ profileId, limit = 200, productSearch = null } = {}) {
     const lim = Math.min(Math.max(1, parseInt(limit, 10) || 200), 500);
     const pid = normalizeProfileId(profileId);
+    const productHit = documentHasMatchingProductSql({
+      documentIdExpr: 's.id',
+      linesTable: 'inventory_session_lines',
+      linesFk: 'session_id',
+      paramIndex: pid != null ? 3 : 2,
+      rawQuery: productSearch,
+    });
+    const productWhere = productHit.sql ? ` AND ${productHit.sql}` : '';
     const whLabel = `COALESCE(NULLIF(TRIM(w.address), ''), 'Склад #' || w.id::text)`;
     /* Итог в ₽: Σ (после − до) × себестоимость, только строки с известной cost (как в UI деталей). */
     const netRub = `(
@@ -612,10 +621,10 @@ class InventorySessionsService {
          FROM inventory_sessions s
          LEFT JOIN users u ON u.id = s.created_by_user_id
          LEFT JOIN warehouses w ON w.id = s.warehouse_id
-         WHERE s.profile_id = $1
+         WHERE s.profile_id = $1${productWhere}
          ORDER BY s.created_at DESC, s.id DESC
          LIMIT $2`,
-        [pid, lim]
+        productHit.params.length ? [pid, lim, ...productHit.params] : [pid, lim]
       );
       return res.rows || [];
     }
@@ -632,10 +641,10 @@ class InventorySessionsService {
        FROM inventory_sessions s
        LEFT JOIN users u ON u.id = s.created_by_user_id
        LEFT JOIN warehouses w ON w.id = s.warehouse_id
-       WHERE s.profile_id IS NULL
+       WHERE s.profile_id IS NULL${productWhere}
        ORDER BY s.created_at DESC, s.id DESC
        LIMIT $1`,
-      [lim]
+      productHit.params.length ? [lim, ...productHit.params] : [lim]
     );
     return res.rows || [];
   }

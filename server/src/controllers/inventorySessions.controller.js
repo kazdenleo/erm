@@ -16,7 +16,9 @@ class InventorySessionsController {
       }
       const limit = req.query.limit ? parseInt(req.query.limit, 10) : 200;
       const profileId = tid;
-      const list = await inventorySessionsService.list({ profileId, limit });
+      const productSearch =
+        req.query.search ?? req.query.productSearch ?? req.query.product_search ?? null;
+      const list = await inventorySessionsService.list({ profileId, limit, productSearch });
       return res.status(200).json({ ok: true, data: list });
     } catch (e) {
       next(e);

@@ -1164,6 +1164,7 @@ class WarehouseReceiptsService {
     documentType = null,
     organizationId = null,
     warehouseId = null,
+    productSearch = null,
   } = {}) {
     const list = await this.receiptsRepo.findAll({
       limit,
@@ -1172,12 +1173,14 @@ class WarehouseReceiptsService {
       documentType,
       organizationId,
       warehouseId,
+      productSearch,
     });
     const total = await this.receiptsRepo.count({
       profileId,
       documentType,
       organizationId,
       warehouseId,
+      productSearch,
     });
     return { list, total };
   }

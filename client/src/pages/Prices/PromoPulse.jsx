@@ -7,7 +7,7 @@ import { Link } from 'react-router-dom';
 import { Button } from '../../components/common/Button/Button';
 import { promoPulseApi } from '../../services/promoPulse.api.js';
 import { categoriesApi } from '../../services/categories.api.js';
-import { searchProductsCombined } from '../../utils/productSearch.js';
+import { isIncompleteProductSearchQuery, searchProductsCombined } from '../../utils/productSearch.js';
 import './Prices.css';
 import './PriceHistory.css';
 
@@ -168,7 +168,11 @@ export function PromoPulse({ embedded = false } = {}) {
   useEffect(() => {
     const q = productQuery.trim();
     if (assignMode !== 'product') return undefined;
-    if (!q || (selectedProduct && (q === selectedProduct.sku || q === selectedProduct.name))) {
+    if (
+      !q ||
+      isIncompleteProductSearchQuery(q) ||
+      (selectedProduct && (q === selectedProduct.sku || q === selectedProduct.name))
+    ) {
       setProductSuggest([]);
       setProductSearchLoading(false);
       return undefined;

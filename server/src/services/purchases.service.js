@@ -38,6 +38,7 @@ import logger from '../utils/logger.js';
 import { runWithDbRetry } from '../utils/dbRetry.js';
 import { enqueueProcurementReserveJob } from '../utils/procurementReserveQueue.js';
 import { requireWarehouseDocumentScope } from '../utils/stockDocumentScope.js';
+import { documentHasMatchingProductSql } from '../utils/productDocumentSearchSql.js';
 import {
   readDocumentIncomingNetOnWarehouse,
   transferIncomingBetweenWarehouses,
@@ -2760,7 +2761,14 @@ class PurchasesService {
     });
   }
 
-  async list({ profileId, limit = 200, status = null, activeOnly = false, supplierId = null } = {}) {
+  async list({
+    profileId,
+    limit = 200,
+    status = null,
+    activeOnly = false,
+    supplierId = null,
+    productSearch = null,
+  } = {}) {
     const lim = Math.min(Math.max(1, parseInt(limit, 10) || 200), 500);
     const pid = normalizeProfileId(profileId);
     if (pid == null) {
@@ -2784,6 +2792,18 @@ class PurchasesService {
       params.push(sid);
       supplierFilter = ` AND p.supplier_id = $${params.length}`;
     }
+    let productFilter = '';
+    const productHit = documentHasMatchingProductSql({
+      documentIdExpr: 'p.id',
+      linesTable: 'purchase_items',
+      linesFk: 'purchase_id',
+      paramIndex: params.length + 1,
+      rawQuery: productSearch,
+    });
+    if (productHit.sql) {
+      params.push(...productHit.params);
+      productFilter = ` AND ${productHit.sql}`;
+    }
     params.push(lim);
     const limParam = `$${params.length}`;
     // Сначала LIMIT по закупкам профиля, затем агрегат позиций — иначе GROUP BY по всей purchase_items даёт 504.
@@ -2791,7 +2811,7 @@ class PurchasesService {
       `WITH page AS (
          SELECT p.id
          FROM purchases p
-         WHERE p.profile_id = $1${statusFilter}${supplierFilter}
+         WHERE p.profile_id = $1${statusFilter}${supplierFilter}${productFilter}
          ORDER BY p.created_at ASC, p.id ASC
          LIMIT ${limParam}
        )

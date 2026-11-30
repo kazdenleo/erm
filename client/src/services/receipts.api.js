@@ -6,7 +6,9 @@ import api from './api';
 
 export const receiptsApi = {
   getList: async (params = {}) => {
-    const response = await api.get('/receipts', { params });
+    const query = { ...params };
+    if (query.search != null && String(query.search).trim() === '') delete query.search;
+    const response = await api.get('/receipts', { params: query });
     const body = response.data || {};
     const list = Array.isArray(body.data) ? body.data : [];
     const total = typeof body.total === 'number' ? body.total : list.length;

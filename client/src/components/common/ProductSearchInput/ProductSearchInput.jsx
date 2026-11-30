@@ -6,6 +6,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { barcodeStringsFromProduct } from '../../../utils/productBarcodes.js';
 import {
   formatProductOptionLabel,
+  isIncompleteProductSearchQuery,
   isLikelyBarcodeScan,
   normalizeProductSearchQuery,
   searchProductsCombined,
@@ -48,7 +49,7 @@ export function ProductSearchInput({
   disabled = false,
   autoFocus = false,
   inputRef = null,
-  minQueryLength = 1,
+  minQueryLength = 2,
   autoSelectSingleScan = false,
   /** Enter / автоскан, если поиск ничего не нашёл (ШК, КИ). */
   onNoMatch = null,
@@ -65,7 +66,7 @@ export function ProductSearchInput({
   onNoMatchRef.current = onNoMatch;
 
   const q = normalizeProductSearchQuery(value);
-  const showQuery = q.length >= minQueryLength;
+  const showQuery = q.length >= minQueryLength && !isIncompleteProductSearchQuery(q);
 
   const pickProduct = useCallback(
     (product) => {
@@ -121,7 +122,7 @@ export function ProductSearchInput({
       } finally {
         if (!cancelled) setLoading(false);
       }
-    }, 220);
+    }, 400);
     return () => {
       cancelled = true;
       clearTimeout(timer);

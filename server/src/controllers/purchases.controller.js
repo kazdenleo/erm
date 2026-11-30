@@ -43,8 +43,17 @@ class PurchasesController {
         req.query.supplierId != null && String(req.query.supplierId).trim() !== ''
           ? req.query.supplierId
           : null;
+      const productSearch =
+        req.query.search ?? req.query.productSearch ?? req.query.product_search ?? null;
       const profileId = tid;
-      const data = await purchasesService.list({ profileId, limit, status, activeOnly, supplierId });
+      const data = await purchasesService.list({
+        profileId,
+        limit,
+        status,
+        activeOnly,
+        supplierId,
+        productSearch,
+      });
       return res.status(200).json({ ok: true, data });
     } catch (e) {
       next(e);

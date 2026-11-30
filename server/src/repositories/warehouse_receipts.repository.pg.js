@@ -4,6 +4,7 @@
  */
 
 import { query, transaction } from '../config/database.js';
+import { documentHasMatchingProductSql } from '../utils/productDocumentSearchSql.js';
 
 function normalizeReceiptDocumentType(documentType) {
   const t = String(documentType || '').trim().toLowerCase();
@@ -310,6 +311,7 @@ class WarehouseReceiptsRepositoryPG {
     documentType = null,
     organizationId = null,
     warehouseId = null,
+    productSearch = null,
   } = {}) {
     // Список: без коррелированных подзапросов в stock_movements (иначе 5+ сек на 50 строк).
     const pid =
@@ -355,6 +357,18 @@ class WarehouseReceiptsRepositoryPG {
     if (docType) paramIdx = useProfile ? 3 : 2;
     const orgWhere = useOrg ? ` AND r.organization_id = $${paramIdx++}` : '';
     const whWhere = useWh ? ` AND r.warehouse_id = $${paramIdx++}` : '';
+    const productHit = documentHasMatchingProductSql({
+      documentIdExpr: 'r.id',
+      linesTable: 'warehouse_receipt_lines',
+      linesFk: 'receipt_id',
+      paramIndex: paramIdx,
+      rawQuery: productSearch,
+    });
+    const productWhere = productHit.sql ? ` AND ${productHit.sql}` : '';
+    if (productHit.params.length) {
+      baseListParams.push(...productHit.params);
+      paramIdx += productHit.params.length;
+    }
 
     const listSelect = `
         SELECT r.id, r.created_at, r.receipt_number, r.supplier_id, r.organization_id, r.document_type,
@@ -398,7 +412,7 @@ class WarehouseReceiptsRepositoryPG {
            ORDER BY pr.id DESC
            LIMIT 1
          ) pr_link ON TRUE
-         WHERE 1=1 ${profileWhere} ${docWhere} ${orgWhere} ${whWhere}
+         WHERE 1=1 ${profileWhere} ${docWhere} ${orgWhere} ${whWhere} ${productWhere}
          ORDER BY r.created_at DESC, r.id DESC`;
 
     try {
@@ -455,7 +469,7 @@ class WarehouseReceiptsRepositoryPG {
                ORDER BY pr.id DESC
                LIMIT 1
              ) pr_link ON TRUE
-             WHERE 1=1 ${profileWhere} ${docWhere} ${orgWhere} ${whWhere}
+             WHERE 1=1 ${profileWhere} ${docWhere} ${orgWhere} ${whWhere} ${productWhere}
              ORDER BY r.created_at DESC, r.id DESC
              LIMIT $${limIdx} OFFSET $${offIdx}`,
             retryParams
@@ -520,6 +534,7 @@ class WarehouseReceiptsRepositoryPG {
     documentType = null,
     organizationId = null,
     warehouseId = null,
+    productSearch = null,
   } = {}) {
     const pid =
       profileId != null && profileId !== ''
@@ -564,9 +579,18 @@ class WarehouseReceiptsRepositoryPG {
     if (docType) paramIdx = useProfile ? 3 : 2;
     const orgWhere = useOrg ? ` AND r.organization_id = $${paramIdx++}` : '';
     const whWhere = useWh ? ` AND r.warehouse_id = $${paramIdx++}` : '';
+    const productHit = documentHasMatchingProductSql({
+      documentIdExpr: 'r.id',
+      linesTable: 'warehouse_receipt_lines',
+      linesFk: 'receipt_id',
+      paramIndex: paramIdx,
+      rawQuery: productSearch,
+    });
+    const productWhere = productHit.sql ? ` AND ${productHit.sql}` : '';
+    if (productHit.params.length) params.push(...productHit.params);
     try {
       const r = await query(
-        `SELECT COUNT(*) AS total FROM warehouse_receipts r WHERE 1=1 ${profileWhere} ${docWhere} ${orgWhere} ${whWhere}`,
+        `SELECT COUNT(*) AS total FROM warehouse_receipts r WHERE 1=1 ${profileWhere} ${docWhere} ${orgWhere} ${whWhere} ${productWhere}`,
         params
       );
       return parseInt(r.rows[0]?.total || '0', 10);

@@ -5,11 +5,11 @@
 
 import React, { memo, useEffect, useRef } from 'react';
 import {
+  isImmediateScanQuery,
+  isIncompleteProductSearchQuery,
   isLikelyBarcodeScan,
-  isLikelyLocationScan,
   normalizeProductSearchQuery,
 } from '../../../utils/productSearch';
-import { looksLikeCis } from '../../../utils/chestnyZnakCis';
 import { clearScanField, readScanFieldValue } from '../../../utils/scanInput';
 
 function assignRef(ref, el) {
@@ -17,28 +17,12 @@ function assignRef(ref, el) {
   else if (ref) ref.current = el;
 }
 
-/**
- * Похоже на штрихкод / вендорный код (DT-353, H600400-11) / адрес ячейки, а не на поиск по названию.
- * При ручном вводе: длинный числовой ШК или код с буквами+цифрами.
- */
-function isBarcodeLikeForScan(raw, { manualTypingMode = false } = {}) {
-  const v = normalizeProductSearchQuery(raw);
-  if (!v) return false;
-  if (looksLikeCis(v)) return true;
-  if (isLikelyLocationScan(v)) return true;
-  // Комплекты / вендорные ШК с буквами — сразу в onScan, не в выпадающий поиск по имени
-  if (/^(?=.*[A-Za-z])(?=.*\d)[A-Za-z0-9][A-Za-z0-9._-]{1,48}$/.test(v)) return true;
-  if (/[a-zа-я]/i.test(v)) return false;
-  if (!manualTypingMode) return isLikelyBarcodeScan(v);
-  return /^\d{8,}$/.test(v);
-}
-
 function FastScanInputInner({
   onScan,
   onManualQuery = null,
   disabled = false,
   debounceMs = 120,
-  manualDebounceMs = 250,
+  manualDebounceMs = 450,
   minLength = 2,
   enableGlobalCapture = false,
   autoFocus = true,
@@ -106,8 +90,11 @@ function FastScanInputInner({
       manualDebounceRef.current = setTimeout(() => {
         manualDebounceRef.current = null;
         const q = readScanFieldValue(el).trim();
-        if (q.length < minLength) return;
-        if (isBarcodeLikeForScan(q, { manualTypingMode: true })) return;
+        if (q.length < minLength || isIncompleteProductSearchQuery(q)) {
+          onManualQueryRef.current?.('');
+          return;
+        }
+        if (isImmediateScanQuery(q, { manualTypingMode: true })) return;
         onManualQueryRef.current?.(q);
       }, manualDebounceMs);
     };
@@ -127,7 +114,7 @@ function FastScanInputInner({
         return;
       }
       if (hasManualQuery) {
-        if (isBarcodeLikeForScan(v, { manualTypingMode: true })) {
+        if (isImmediateScanQuery(v, { manualTypingMode: true })) {
           scheduleScan(v);
           return;
         }

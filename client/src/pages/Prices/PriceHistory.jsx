@@ -7,7 +7,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { Button } from '../../components/common/Button/Button';
 import { pricingStrategiesApi } from '../../services/pricingStrategies.api.js';
 import { productsApi } from '../../services/products.api.js';
-import { searchProductsRemote } from '../../utils/productSearch.js';
+import { isIncompleteProductSearchQuery, searchProductsRemote } from '../../utils/productSearch.js';
 import { PriceChangeHistoryTable } from './PriceChangeHistoryTable.jsx';
 import './PriceHistory.css';
 import './Prices.css';
@@ -97,7 +97,7 @@ export function PriceHistory() {
 
   useEffect(() => {
     const q = query.trim();
-    if (!q || (selected && (q === selected.sku || q === selected.name))) {
+    if (!q || isIncompleteProductSearchQuery(q) || (selected && (q === selected.sku || q === selected.name))) {
       setSuggest([]);
       return undefined;
     }

@@ -9,7 +9,7 @@ import { Modal } from '../../common/Modal/Modal';
 import { integrationsApi } from '../../../services/integrations.api';
 import { warehouseMappingsApi } from '../../../services/warehouseMappings.api';
 import { warehousesApi } from '../../../services/warehouses.api';
-import { searchProductsRemote } from '../../../utils/productSearch';
+import { isIncompleteProductSearchQuery, searchProductsRemote } from '../../../utils/productSearch';
 import {
   buildYandexWarehouseMapping,
   formatYandexWarehouseMappingLabel,
@@ -564,7 +564,7 @@ export function WarehouseForm({
   useEffect(() => {
     if (!exclusionsOpen) return undefined;
     const q = exclusionSearch.trim();
-    if (q.length < 2) {
+    if (q.length < 2 || isIncompleteProductSearchQuery(q)) {
       setExclusionSuggestions([]);
       return undefined;
     }
