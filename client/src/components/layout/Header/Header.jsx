@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../../context/AuthContext.jsx';
 import { useNotificationsCount } from '../../../hooks/useNotificationsCount';
+import { useFeedBadges } from '../../../hooks/useFeedBadges.js';
 import { buildFullName, shortUserName } from '../../../utils/userName.js';
 import { BrandLogo } from '../../brand/BrandLogo.jsx';
 import { GlobalSearch } from './GlobalSearch';
@@ -18,10 +19,12 @@ export function Header({
   const navigate = useNavigate();
   const { user, isAdmin, profileId, logout } = useAuth();
   const notificationsCount = useNotificationsCount();
+  const { inquiriesOpen, newsUnread } = useFeedBadges();
   const [profileOpen, setProfileOpen] = useState(false);
   const profileRef = useRef(null);
   const onNotifications = location.pathname.startsWith('/notifications');
   const onSupport = location.pathname.startsWith('/support');
+  const onMarketplaceNews = location.pathname.startsWith('/marketplace-news');
   const onTraining = location.pathname.startsWith('/training');
   const onCabinet = location.pathname.startsWith('/cabinet');
   const onPlatform = location.pathname.startsWith('/platform');
@@ -125,6 +128,20 @@ export function Header({
             <i className="pe-7s-study" aria-hidden />
           </Link>
           <Link
+            to="/marketplace-news"
+            className={`header-quick-action${onMarketplaceNews ? ' header-quick-action--active' : ''}`}
+            title="Новости маркетплейсов"
+            aria-label="Новости маркетплейсов"
+            onClick={onCloseMobileSidebar}
+          >
+            <i className="pe-7s-news-paper" aria-hidden />
+            {newsUnread > 0 ? (
+              <span className="header-quick-action__badge" title="Непрочитанные новости">
+                {newsUnread > 99 ? '99+' : newsUnread}
+              </span>
+            ) : null}
+          </Link>
+          <Link
             to="/support"
             className={`header-quick-action${onSupport ? ' header-quick-action--active' : ''}`}
             title="Поддержка и идеи"
@@ -132,6 +149,11 @@ export function Header({
             onClick={onCloseMobileSidebar}
           >
             <i className="pe-7s-mail" aria-hidden />
+            {inquiriesOpen > 0 ? (
+              <span className="header-quick-action__badge" title="Необработанные обращения">
+                {inquiriesOpen > 99 ? '99+' : inquiriesOpen}
+              </span>
+            ) : null}
           </Link>
           {user ? (
             <div

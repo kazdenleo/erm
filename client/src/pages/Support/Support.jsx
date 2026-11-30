@@ -6,6 +6,7 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { inquiriesApi } from '../../services/inquiries.api.js';
+import { notifyFeedBadgesChanged } from '../../hooks/useFeedBadges.js';
 import { Button } from '../../components/common/Button/Button';
 import { PageTitle } from '../../components/layout/PageTitle/PageTitle';
 import './Support.css';
@@ -52,6 +53,11 @@ export function Support() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [pasteHint, setPasteHint] = useState('');
+  const [expandedId, setExpandedId] = useState(null);
+  const [expandedDetail, setExpandedDetail] = useState(null);
+  const [expandLoading, setExpandLoading] = useState(false);
+  const [followUpDraft, setFollowUpDraft] = useState('');
+  const [followUpSending, setFollowUpSending] = useState(false);
   const fileInputRef = useRef(null);
 
   const load = useCallback(async () => {
@@ -159,6 +165,7 @@ export function Support() {
         setPasteHint('');
         if (fileInputRef.current) fileInputRef.current.value = '';
         await load();
+        notifyFeedBadgesChanged();
       }
     } catch (err) {
       setError(err?.response?.data?.message || err?.message || 'Не удалось отправить');
@@ -209,8 +216,8 @@ export function Support() {
     <div>
       <PageTitle title="Поддержка и идеи" />
       <p className="support-lead text-muted">
-        Задайте вопрос по работе системы или предложите идею. Ответ администратора продукта появится здесь же в карточке
-        обращения.
+        Задайте вопрос по работе системы или предложите идею. Можно вести переписку: ответы поддержки и ваши сообщения
+        сохраняются в истории обращения.
       </p>
 
       <form className="card support-form" onSubmit={submit}>
@@ -319,33 +326,154 @@ export function Support() {
 
       <h2 className="h5 mt-4">Мои обращения</h2>
       {loading && <p>Загрузка…</p>}
-      {!loading && list.length === 0 && <p className="text-muted">Пока нет обращений.</p>}
+      {!loading && list.length === 0 && (
+        <div className="empty-state">
+          <p>Пока нет обращений</p>
+          <p className="empty-state__hint">Отправьте вопрос или идею формой выше — ответ появится в этом списке.</p>
+        </div>
+      )}
       <ul className="list-unstyled support-list">
-        {list.map((row) => (
-          <li key={row.id} className="card support-card mb-2">
-            <div className="support-card-head">
-              <div className="support-card-tags">
-                <span className={`support-kind-badge${row.kind === 'idea' ? ' support-kind-badge--idea' : ''}`}>
-                  {kindRu(row.kind)}
-                </span>
-                <span className="support-status">{statusRu(row.status)}</span>
-              </div>
-              <span className="text-muted small">{formatDate(row.created_at)}</span>
-            </div>
-            <p className="support-body-text mb-0">{row.body_text || '—'}</p>
-            {row.admin_reply ? (
-              <div className="support-reply">
-                <div className="support-reply-head">
-                  <strong>Ответ поддержки</strong>
-                  {row.admin_replied_at ? (
-                    <span className="text-muted small">{formatDate(row.admin_replied_at)}</span>
-                  ) : null}
+        {list.map((row) => {
+          const isOpen = Number(expandedId) === Number(row.id);
+          const messages = expandedDetail?.messages;
+          return (
+            <li key={row.id} className="card support-card mb-2">
+              <div className="support-card-head">
+                <div className="support-card-tags">
+                  <span className={`support-kind-badge${row.kind === 'idea' ? ' support-kind-badge--idea' : ''}`}>
+                    {kindRu(row.kind)}
+                  </span>
+                  <span className="support-status">{statusRu(row.status)}</span>
                 </div>
-                <p className="support-body-text mb-0">{row.admin_reply}</p>
+                <span className="text-muted small">{formatDate(row.created_at)}</span>
               </div>
-            ) : null}
-          </li>
-        ))}
+              <p className="support-body-text mb-2">{row.body_text || '—'}</p>
+              {row.admin_reply ? (
+                <p className="small text-muted mb-2">
+                  Последний ответ поддержки: {String(row.admin_reply).slice(0, 120)}
+                  {String(row.admin_reply).length > 120 ? '…' : ''}
+                </p>
+              ) : null}
+              <Button
+                type="button"
+                variant="secondary"
+                size="small"
+                onClick={async () => {
+                  if (isOpen) {
+                    setExpandedId(null);
+                    setExpandedDetail(null);
+                    setFollowUpDraft('');
+                    return;
+                  }
+                  setExpandedId(row.id);
+                  setFollowUpDraft('');
+                  setExpandLoading(true);
+                  setError('');
+                  try {
+                    const res = await inquiriesApi.getById(row.id);
+                    if (res?.ok) setExpandedDetail(res.data);
+                  } catch (err) {
+                    setError(err?.response?.data?.message || err?.message || 'Не удалось открыть переписку');
+                    setExpandedId(null);
+                  } finally {
+                    setExpandLoading(false);
+                  }
+                }}
+              >
+                {isOpen ? 'Свернуть переписку' : 'Открыть переписку'}
+              </Button>
+              {isOpen ? (
+                <div className="support-thread mt-3">
+                  {expandLoading ? <p className="small text-muted">Загрузка…</p> : null}
+                  {!expandLoading && (
+                    <ul className="support-messages">
+                      {(Array.isArray(messages) && messages.length
+                        ? messages
+                        : [
+                            {
+                              id: 'legacy',
+                              author_role: 'user',
+                              body_text: row.body_text,
+                              created_at: row.created_at,
+                            },
+                            ...(row.admin_reply
+                              ? [
+                                  {
+                                    id: 'legacy-admin',
+                                    author_role: 'admin',
+                                    body_text: row.admin_reply,
+                                    created_at: row.admin_replied_at,
+                                  },
+                                ]
+                              : []),
+                          ]
+                      ).map((m) => {
+                        const isAdminMsg = m.author_role === 'admin';
+                        return (
+                          <li
+                            key={m.id}
+                            className={`support-msg${isAdminMsg ? ' support-msg--admin' : ' support-msg--user'}`}
+                          >
+                            <div className="support-msg__meta">
+                              <strong>{isAdminMsg ? 'Поддержка' : 'Вы'}</strong>
+                              <span>{m.created_at ? formatDate(m.created_at) : ''}</span>
+                            </div>
+                            <div className="support-msg__body">{m.body_text || '—'}</div>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+                  {row.status !== 'completed' ? (
+                    <div className="support-followup mt-2">
+                      <textarea
+                        className="form-control"
+                        rows={3}
+                        value={followUpDraft}
+                        onChange={(e) => setFollowUpDraft(e.target.value)}
+                        placeholder="Написать ещё сообщение…"
+                        disabled={followUpSending}
+                      />
+                      <div className="mt-2">
+                        <Button
+                          type="button"
+                          variant="primary"
+                          size="small"
+                          disabled={followUpSending}
+                          onClick={async () => {
+                            const text = String(followUpDraft || '').trim();
+                            if (!text) return;
+                            setFollowUpSending(true);
+                            setError('');
+                            try {
+                              const res = await inquiriesApi.addMessage(row.id, { body: text });
+                              if (res?.ok) {
+                                setExpandedDetail(res.data);
+                                setFollowUpDraft('');
+                                await load();
+                                notifyFeedBadgesChanged();
+                              }
+                            } catch (err) {
+                              setError(
+                                err?.response?.data?.message || err?.message || 'Не удалось отправить'
+                              );
+                            } finally {
+                              setFollowUpSending(false);
+                            }
+                          }}
+                        >
+                          {followUpSending ? 'Отправка…' : 'Отправить'}
+                        </Button>
+                      </div>
+                    </div>
+                  ) : (
+                    <p className="small text-muted mt-2 mb-0">Обращение завершено — новые сообщения недоступны.</p>
+                  )}
+                </div>
+              ) : null}
+            </li>
+          );
+        })}
       </ul>
     </div>
   );

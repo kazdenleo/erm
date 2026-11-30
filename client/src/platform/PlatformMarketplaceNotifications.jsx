@@ -114,19 +114,10 @@ export function PlatformMarketplaceNotifications() {
       const tg = form.telegram || emptyTelegram();
       const payload = {
         ...form,
-        telegram: {
-          enabled: tg.enabled === true,
-          botToken: String(tg.botToken || '').trim(),
-          chatIds: String(tg.chatId || '')
-            .split(/[\s,;]+/)
-            .map((x) => x.trim())
-            .filter(Boolean),
-          events: {
-            public_signup: tg.events?.public_signup !== false,
-            inquiry_created: tg.events?.inquiry_created !== false,
-          },
-        },
+        telegram: buildTelegramPayload(tg),
       };
+      // enabled берём из формы (чекбокс), не форсируем true
+      payload.telegram.enabled = tg.enabled === true;
       await platformMarketplaceNotificationsApi.putSettings(payload);
       await loadAll();
     } catch (err) {
@@ -135,6 +126,19 @@ export function PlatformMarketplaceNotifications() {
       setSaving(false);
     }
   };
+
+  const buildTelegramPayload = (tg) => ({
+    enabled: true,
+    botToken: String(tg.botToken || '').trim(),
+    chatIds: String(tg.chatId || '')
+      .split(/[\s,;]+/)
+      .map((x) => x.trim())
+      .filter(Boolean),
+    events: {
+      public_signup: tg.events?.public_signup !== false,
+      inquiry_created: tg.events?.inquiry_created !== false,
+    },
+  });
 
   const testTelegram = async () => {
     const tg = form.telegram || emptyTelegram();
@@ -147,7 +151,19 @@ export function PlatformMarketplaceNotifications() {
         chatId: tg.chatId || '',
       });
       if (!res?.ok) throw new Error(res?.message || 'Не удалось отправить');
-      setTelegramTestMessage('Сообщение отправлено в Telegram.');
+      // Тест раньше не сохранял токен — из‑за этого обращения не уходили в Telegram.
+      try {
+        await platformMarketplaceNotificationsApi.putSettings({
+          ...form,
+          telegram: buildTelegramPayload({ ...tg, enabled: true }),
+        });
+        setTelegram({ enabled: true });
+        setTelegramTestMessage('Сообщение отправлено; настройки Telegram сохранены.');
+        await loadAll();
+      } catch (saveErr) {
+        setTelegramTestMessage('Сообщение отправлено, но сохранить настройки не удалось — нажмите «Сохранить».');
+        setError(saveErr?.response?.data?.message || saveErr?.message || 'Не удалось сохранить Telegram');
+      }
     } catch (err) {
       setError(err?.response?.data?.message || err?.message || 'Ошибка отправки в Telegram');
     } finally {
@@ -270,11 +286,19 @@ export function PlatformMarketplaceNotifications() {
               <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
                 <Button
                   type="button"
+                  variant="primary"
+                  onClick={save}
+                  disabled={saving || loading}
+                >
+                  {saving ? 'Сохранение…' : 'Сохранить Telegram'}
+                </Button>
+                <Button
+                  type="button"
                   variant="secondary"
                   onClick={testTelegram}
                   disabled={telegramTesting || loading}
                 >
-                  {telegramTesting ? 'Отправка…' : 'Проверить отправку'}
+                  {telegramTesting ? 'Отправка…' : 'Проверить и сохранить'}
                 </Button>
                 {telegramTestMessage ? (
                   <span className="platform-muted" style={{ fontSize: '0.88rem' }}>
@@ -282,6 +306,11 @@ export function PlatformMarketplaceNotifications() {
                   </span>
                 ) : null}
               </div>
+              {!tg.hasBotToken && !String(tg.botToken || '').trim() ? (
+                <p className="platform-muted" style={{ margin: '0.5rem 0 0', fontSize: '0.85rem', color: 'var(--error, #dc3545)' }}>
+                  Токен ещё не сохранён в БД — без «Сохранить» / «Проверить и сохранить» обращения в Telegram не уходят.
+                </p>
+              ) : null}
             </div>
           );
         })()}

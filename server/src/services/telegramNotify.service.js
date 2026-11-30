@@ -431,6 +431,7 @@ export async function notifyPlatformInquiryCreated({
   author,
   profileId,
   attachmentsCount = 0,
+  isFollowUp = false,
 } = {}) {
   try {
     const {
@@ -443,9 +444,17 @@ export async function notifyPlatformInquiryCreated({
     ).default;
     const settings = await platformMpNotificationsRepo.getSettings();
     const stored = parsePlatformTelegram(settings?.secrets?.telegram, null);
-    if (!isPlatformTelegramEventEnabled(stored, 'inquiry_created')) return;
+    if (!isPlatformTelegramEventEnabled(stored, 'inquiry_created')) {
+      logger?.warn?.(
+        `[Telegram] inquiry #${id ?? '?'} skip: event off or no bot/chat (enabled=${stored.enabled === true}, hasToken=${Boolean(stored.botToken)}, chats=${stored.chatIds?.length || 0}, event=${stored.events?.inquiry_created === true})`
+      );
+      return;
+    }
     const { token, chatIds } = resolvePlatformTelegramSendTarget(stored);
-    if (!token || !chatIds.length) return;
+    if (!token || !chatIds.length) {
+      logger?.warn?.(`[Telegram] inquiry #${id ?? '?'} skip: empty token/chat after resolve`);
+      return;
+    }
 
     const kindLabel =
       String(kind || '').toLowerCase() === 'idea' ? 'Идея' : 'Поддержка';
@@ -454,8 +463,9 @@ export async function notifyPlatformInquiryCreated({
       .trim()
       .slice(0, 400);
     const attN = Number(attachmentsCount) || 0;
+    const headline = isFollowUp ? 'Новое сообщение в обращении' : 'Новое обращение';
     const lines = [
-      `<b>Новое обращение</b> · ${escapeHtml(kindLabel)}`,
+      `<b>${headline}</b> · ${escapeHtml(kindLabel)}`,
       `Аккаунт: ${escapeHtml(accountName || '—')}`,
       `Автор: ${escapeHtml(author || '—')}`,
     ];
@@ -466,7 +476,9 @@ export async function notifyPlatformInquiryCreated({
     else if (attN > 0) lines.push('', '<i>Только вложения, без текста</i>');
 
     const text = lines.join('\n');
-    const dedupe = `platform|inquiry_created|${id || `${profileId}:${Date.now()}`}`;
+    const dedupe = isFollowUp
+      ? `platform|inquiry_msg|${id}|${Date.now()}`
+      : `platform|inquiry_created|${id || `${profileId}:${Date.now()}`}`;
     if (!rememberSend(dedupe)) return;
     await sendToChats({ botToken: token, chatIds }, [text]);
   } catch (e) {

@@ -112,6 +112,7 @@ import { PlatformInquiries } from './platform/PlatformInquiries.jsx';
 import { PlatformMarketplaceNotifications } from './platform/PlatformMarketplaceNotifications.jsx';
 import { PlatformMarketplaceNews } from './platform/PlatformMarketplaceNews.jsx';
 import { PlatformAdmins } from './platform/PlatformAdmins.jsx';
+import { MarketplaceNews } from './pages/MarketplaceNews/MarketplaceNews';
 import './App.css';
 import './styles/mp-badges.css';
 import './styles/erp-filter-bar.css';
@@ -321,6 +322,7 @@ function App() {
           </Route>
           <Route path="/cabinet" element={<ProtectedRoute><Layout><Cabinet /></Layout></ProtectedRoute>} />
           <Route path="/support" element={<ProtectedRoute><Layout><Support /></Layout></ProtectedRoute>} />
+          <Route path="/marketplace-news" element={<ProtectedRoute><Layout><MarketplaceNews /></Layout></ProtectedRoute>} />
           <Route path="/training/:lessonId" element={<ProtectedRoute><Layout><Training /></Layout></ProtectedRoute>} />
           <Route path="/training" element={<ProtectedRoute><Layout><Training /></Layout></ProtectedRoute>} />
           <Route path="/products/enrichment" element={<ProtectedRoute><ProductEnrichmentRoute /></ProtectedRoute>} />

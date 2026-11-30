@@ -7,6 +7,7 @@ import { inquiriesApi } from '../services/inquiries.api.js';
 import api from '../services/api.js';
 import { Button } from '../components/common/Button/Button';
 import { Modal } from '../components/common/Modal/Modal';
+import { notifyFeedBadgesChanged } from '../hooks/useFeedBadges.js';
 import './platform.css';
 
 const STATUS_OPTIONS = [
@@ -101,7 +102,7 @@ export function PlatformInquiries() {
       const res = await inquiriesApi.getById(id);
       if (res?.ok) {
         setDetail(res.data);
-        setReplyDraft(res.data?.admin_reply || '');
+        setReplyDraft('');
       }
     } catch (err) {
       setError(err?.response?.data?.message || err?.message || 'Ошибка');
@@ -119,19 +120,25 @@ export function PlatformInquiries() {
 
   const saveReply = async () => {
     if (!detail?.id) return;
+    const text = String(replyDraft || '').trim();
+    if (!text) {
+      setReplyMessage('Введите текст сообщения');
+      return;
+    }
     setReplySaving(true);
     setReplyMessage('');
     setError('');
     try {
-      const res = await inquiriesApi.reply(detail.id, { reply: replyDraft });
+      const res = await inquiriesApi.reply(detail.id, { reply: text });
       if (res?.ok) {
         setDetail(res.data);
-        setReplyDraft(res.data?.admin_reply || '');
-        setReplyMessage(res.data?.admin_reply ? 'Ответ сохранён. Пользователь увидит его в «Поддержке».' : 'Ответ очищен.');
+        setReplyDraft('');
+        setReplyMessage('Сообщение отправлено.');
         await load();
+        notifyFeedBadgesChanged();
       }
     } catch (err) {
-      setError(err?.response?.data?.message || err?.message || 'Не удалось сохранить ответ');
+      setError(err?.response?.data?.message || err?.message || 'Не удалось отправить');
     } finally {
       setReplySaving(false);
     }
@@ -144,6 +151,7 @@ export function PlatformInquiries() {
       const res = await inquiriesApi.updateStatus(id, status);
       if (res?.ok) {
         await load();
+        notifyFeedBadgesChanged();
         if (detail && String(detail.id) === String(id)) {
           setDetail((d) => (d ? { ...d, status: res.data.status } : d));
         }
@@ -259,9 +267,6 @@ export function PlatformInquiries() {
               {kindLabel(detail.kind)} · {formatDate(detail.created_at)} ·{' '}
               {detail.profile_name || `Профиль #${detail.profile_id}`} · {detail.author_email}
             </p>
-            <p className="mb-3" style={{ whiteSpace: 'pre-wrap' }}>
-              {detail.body_text || '—'}
-            </p>
             <p className="small mb-1">
               Статус: <strong>{statusLabel(detail.status)}</strong>
             </p>
@@ -281,7 +286,7 @@ export function PlatformInquiries() {
             </div>
             {(detail.attachments || []).length > 0 && (
               <div className="mb-3">
-                <h3 className="h6">Вложения</h3>
+                <h3 className="h6">Вложения к обращению</h3>
                 <div className="platform-inq-media">
                   {detail.attachments.map((a) => (
                     <MediaPreview key={a.id} inquiryId={detail.id} attachment={a} />
@@ -289,55 +294,49 @@ export function PlatformInquiries() {
                 </div>
               </div>
             )}
-            <div className="platform-inq-reply">
-              <h3 className="h6">Ответ пользователю</h3>
-              <textarea
-                className="form-control"
-                rows={5}
-                value={replyDraft}
-                onChange={(e) => setReplyDraft(e.target.value)}
-                placeholder="Напишите ответ — пользователь увидит его в разделе «Поддержка»"
-                disabled={replySaving}
-              />
-              {detail.admin_replied_at ? (
-                <p className="small text-muted mt-1 mb-2">
-                  Сохранён {formatDate(detail.admin_replied_at)}
-                  {detail.replied_by_email ? ` · ${detail.replied_by_email}` : ''}
+            <div className="platform-inq-thread mb-3">
+              <h3 className="h6">Переписка</h3>
+              {(detail.messages || []).length === 0 ? (
+                <p className="small text-muted mb-0" style={{ whiteSpace: 'pre-wrap' }}>
+                  {detail.body_text || '—'}
                 </p>
               ) : (
-                <p className="small text-muted mt-1 mb-2">Ответа ещё нет</p>
+                <ul className="platform-inq-messages">
+                  {(detail.messages || []).map((m) => {
+                    const isAdminMsg = m.author_role === 'admin';
+                    return (
+                      <li
+                        key={m.id}
+                        className={`platform-inq-msg${isAdminMsg ? ' platform-inq-msg--admin' : ' platform-inq-msg--user'}`}
+                      >
+                        <div className="platform-inq-msg__meta">
+                          <strong>{isAdminMsg ? 'Поддержка' : 'Пользователь'}</strong>
+                          <span>
+                            {m.author_email || m.author_full_name || ''}
+                            {m.created_at ? ` · ${formatDate(m.created_at)}` : ''}
+                          </span>
+                        </div>
+                        <div className="platform-inq-msg__body">{m.body_text || '—'}</div>
+                      </li>
+                    );
+                  })}
+                </ul>
               )}
-              <div className="d-flex flex-wrap gap-2 align-items-center">
+            </div>
+            <div className="platform-inq-reply">
+              <h3 className="h6">Новое сообщение</h3>
+              <textarea
+                className="form-control"
+                rows={4}
+                value={replyDraft}
+                onChange={(e) => setReplyDraft(e.target.value)}
+                placeholder="Напишите ответ — он добавится в переписку"
+                disabled={replySaving}
+              />
+              <div className="d-flex flex-wrap gap-2 align-items-center mt-2">
                 <Button type="button" variant="primary" size="small" onClick={saveReply} disabled={replySaving}>
-                  {replySaving ? 'Сохранение…' : 'Сохранить ответ'}
+                  {replySaving ? 'Отправка…' : 'Отправить'}
                 </Button>
-                {detail.admin_reply ? (
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    size="small"
-                    disabled={replySaving}
-                    onClick={async () => {
-                      setReplyDraft('');
-                      setReplySaving(true);
-                      setReplyMessage('');
-                      try {
-                        const res = await inquiriesApi.reply(detail.id, { reply: '' });
-                        if (res?.ok) {
-                          setDetail(res.data);
-                          setReplyMessage('Ответ очищен.');
-                          await load();
-                        }
-                      } catch (err) {
-                        setError(err?.response?.data?.message || err?.message || 'Не удалось очистить');
-                      } finally {
-                        setReplySaving(false);
-                      }
-                    }}
-                  >
-                    Очистить
-                  </Button>
-                ) : null}
                 {replyMessage ? <span className="small text-muted">{replyMessage}</span> : null}
               </div>
             </div>

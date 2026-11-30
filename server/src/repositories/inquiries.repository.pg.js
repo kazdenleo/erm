@@ -60,6 +60,40 @@ class InquiriesRepositoryPG {
     return result.rows[0] || null;
   }
 
+  /**
+   * Счётчики для бейджей.
+   * @param {{ profileId?: number|string, authorUserId?: number|string }} filters
+   */
+  async countSummary(filters = {}) {
+    const { profileId, authorUserId } = filters;
+    const params = [];
+    const where = [];
+    if (profileId != null && profileId !== '') {
+      params.push(Number(profileId));
+      where.push(`profile_id = $${params.length}`);
+    }
+    if (authorUserId != null && authorUserId !== '') {
+      params.push(Number(authorUserId));
+      where.push(`author_user_id = $${params.length}`);
+    }
+    const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
+    const result = await query(
+      `SELECT
+         COUNT(*) FILTER (WHERE status = 'new')::int AS new_count,
+         COUNT(*) FILTER (WHERE status = 'in_progress')::int AS in_progress_count,
+         COUNT(*) FILTER (WHERE status IN ('new', 'in_progress'))::int AS open_count
+       FROM support_inquiries
+       ${whereSql}`,
+      params
+    );
+    const row = result.rows[0] || {};
+    return {
+      new: Number(row.new_count) || 0,
+      inProgress: Number(row.in_progress_count) || 0,
+      open: Number(row.open_count) || 0,
+    };
+  }
+
   async create({ profileId, authorUserId, bodyText, kind = 'support', status = 'new' }) {
     const k = kind === 'idea' ? 'idea' : 'support';
     const result = await query(
@@ -81,6 +115,13 @@ class InquiriesRepositoryPG {
       [status, id]
     );
     return result.rows[0] || null;
+  }
+
+  async touch(id) {
+    await query(
+      `UPDATE support_inquiries SET updated_at = CURRENT_TIMESTAMP WHERE id = $1`,
+      [id]
+    );
   }
 
   /**
@@ -145,6 +186,80 @@ class InquiriesRepositoryPG {
       [inquiryId, storedName, originalName || null, mimeType || null]
     );
     return result.rows[0];
+  }
+
+  async listMessages(inquiryId) {
+    const result = await query(
+      `SELECT
+         m.id,
+         m.inquiry_id,
+         m.author_user_id,
+         m.author_role,
+         m.body_text,
+         m.created_at,
+         u.email AS author_email,
+         u.full_name AS author_full_name
+       FROM support_inquiry_messages m
+       LEFT JOIN users u ON u.id = m.author_user_id
+       WHERE m.inquiry_id = $1
+       ORDER BY m.id ASC`,
+      [inquiryId]
+    );
+    return result.rows;
+  }
+
+  async addMessage({ inquiryId, authorUserId, authorRole, bodyText, createdAt = null }) {
+    const role = authorRole === 'admin' ? 'admin' : 'user';
+    const text = bodyText == null ? '' : String(bodyText);
+    const params = [inquiryId, authorUserId ?? null, role, text];
+    let sql;
+    if (createdAt) {
+      params.push(createdAt);
+      sql = `INSERT INTO support_inquiry_messages (inquiry_id, author_user_id, author_role, body_text, created_at)
+             VALUES ($1, $2, $3, $4, $5::timestamptz)
+             RETURNING id, inquiry_id, author_user_id, author_role, body_text, created_at`;
+    } else {
+      sql = `INSERT INTO support_inquiry_messages (inquiry_id, author_user_id, author_role, body_text)
+             VALUES ($1, $2, $3, $4)
+             RETURNING id, inquiry_id, author_user_id, author_role, body_text, created_at`;
+    }
+    const result = await query(sql, params);
+    return result.rows[0];
+  }
+
+  /** Обновить legacy-поля admin_reply по последнему сообщению админа. */
+  async syncAdminReplyFromMessages(inquiryId) {
+    const result = await query(
+      `SELECT id, author_user_id, body_text, created_at
+       FROM support_inquiry_messages
+       WHERE inquiry_id = $1 AND author_role = 'admin'
+       ORDER BY id DESC
+       LIMIT 1`,
+      [inquiryId]
+    );
+    const last = result.rows[0] || null;
+    if (!last) {
+      await query(
+        `UPDATE support_inquiries
+         SET admin_reply = NULL,
+             admin_replied_at = NULL,
+             admin_replied_by = NULL,
+             updated_at = CURRENT_TIMESTAMP
+         WHERE id = $1`,
+        [inquiryId]
+      );
+      return null;
+    }
+    await query(
+      `UPDATE support_inquiries
+       SET admin_reply = $2::text,
+           admin_replied_at = $3::timestamptz,
+           admin_replied_by = $4::bigint,
+           updated_at = CURRENT_TIMESTAMP
+       WHERE id = $1`,
+      [inquiryId, last.body_text, last.created_at, last.author_user_id]
+    );
+    return last;
   }
 }
 

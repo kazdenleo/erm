@@ -72,6 +72,26 @@ export const inquiriesController = {
     }
   },
 
+  /** Счётчики открытых обращений для бейджей. */
+  async summary(req, res, next) {
+    try {
+      const u = req.user;
+      let filters = {};
+      if (u.role === 'admin') {
+        const pid = req.query.profile_id;
+        if (pid != null && pid !== '') filters = { profileId: pid };
+      } else if (u.isProfileAdmin && u.profileId != null) {
+        filters = { profileId: u.profileId };
+      } else {
+        filters = { authorUserId: u.id };
+      }
+      const data = await inquiriesRepo.countSummary(filters);
+      res.json({ ok: true, data });
+    } catch (e) {
+      next(e);
+    }
+  },
+
   async getById(req, res, next) {
     try {
       const row = await inquiriesRepo.findById(req.params.id);
@@ -81,8 +101,11 @@ export const inquiriesController = {
       if (!canViewInquiry(req, row)) {
         return res.status(403).json({ ok: false, message: 'Нет доступа' });
       }
-      const attachments = await inquiriesRepo.listAttachments(row.id);
-      res.json({ ok: true, data: { ...row, attachments } });
+      const [attachments, messages] = await Promise.all([
+        inquiriesRepo.listAttachments(row.id),
+        inquiriesRepo.listMessages(row.id),
+      ]);
+      res.json({ ok: true, data: { ...row, attachments, messages } });
     } catch (e) {
       next(e);
     }
@@ -116,6 +139,13 @@ export const inquiriesController = {
         kind,
         status: 'new',
       });
+      await inquiriesRepo.addMessage({
+        inquiryId: created.id,
+        authorUserId,
+        authorRole: 'user',
+        bodyText,
+        createdAt: created.created_at,
+      });
       await movePendingFilesToInquiry(created.id, pendingDirId, req.files || []);
       for (const f of req.files || []) {
         await inquiriesRepo.addAttachment({
@@ -126,8 +156,11 @@ export const inquiriesController = {
         });
       }
       const full = await inquiriesRepo.findById(created.id);
-      const attachments = await inquiriesRepo.listAttachments(created.id);
-      res.status(201).json({ ok: true, data: { ...full, attachments } });
+      const [attachments, messages] = await Promise.all([
+        inquiriesRepo.listAttachments(created.id),
+        inquiriesRepo.listMessages(created.id),
+      ]);
+      res.status(201).json({ ok: true, data: { ...full, attachments, messages } });
       const authorLabel =
         full?.author_full_name ||
         full?.author_email ||
@@ -180,8 +213,8 @@ export const inquiriesController = {
   },
 
   /**
-   * POST /api/inquiries/:id/reply — ответ администратора продукта.
-   * Тело: { reply: string } (пустая строка очищает ответ).
+   * POST /api/inquiries/:id/reply — новое сообщение администратора в переписке.
+   * Тело: { reply: string }. Пустая строка не допускается (история не затирается).
    * Опционально status; если не передан и обращение ещё «new» — статус станет «in_progress».
    */
   async reply(req, res, next) {
@@ -196,12 +229,21 @@ export const inquiriesController = {
 
       const hasReply =
         Object.prototype.hasOwnProperty.call(req.body || {}, 'reply') ||
-        Object.prototype.hasOwnProperty.call(req.body || {}, 'admin_reply');
+        Object.prototype.hasOwnProperty.call(req.body || {}, 'admin_reply') ||
+        Object.prototype.hasOwnProperty.call(req.body || {}, 'body') ||
+        Object.prototype.hasOwnProperty.call(req.body || {}, 'body_text');
       if (!hasReply) {
         return res.status(400).json({ ok: false, message: 'Укажите текст ответа (reply)' });
       }
-      const replyRaw = req.body?.reply ?? req.body?.admin_reply;
-      const replyText = replyRaw == null ? '' : String(replyRaw);
+      const replyRaw =
+        req.body?.reply ?? req.body?.admin_reply ?? req.body?.body ?? req.body?.body_text;
+      const replyText = String(replyRaw ?? '').trim();
+      if (!replyText) {
+        return res.status(400).json({
+          ok: false,
+          message: 'Пустой ответ не сохраняется. Напишите сообщение в переписку.',
+        });
+      }
 
       let nextStatus = null;
       if (req.body?.status != null && req.body.status !== '') {
@@ -209,36 +251,111 @@ export const inquiriesController = {
           return res.status(400).json({ ok: false, message: 'Недопустимый статус' });
         }
         nextStatus = req.body.status;
-      } else if (replyText.trim() && existing.status === 'new') {
+      } else if (existing.status === 'new') {
         nextStatus = 'in_progress';
       }
 
-      const updated = await inquiriesRepo.setAdminReply(existing.id, {
-        replyText,
-        repliedBy: req.user.id,
-        status: nextStatus,
+      await inquiriesRepo.addMessage({
+        inquiryId: existing.id,
+        authorUserId: req.user.id,
+        authorRole: 'admin',
+        bodyText: replyText,
       });
-      if (!updated) {
+      await inquiriesRepo.syncAdminReplyFromMessages(existing.id);
+      if (nextStatus) {
+        await inquiriesRepo.updateStatus(existing.id, nextStatus);
+      }
+
+      const full = await inquiriesRepo.findById(existing.id);
+      const [attachments, messages] = await Promise.all([
+        inquiriesRepo.listAttachments(existing.id),
+        inquiriesRepo.listMessages(existing.id),
+      ]);
+      const preview = replyText.length > 240 ? `${replyText.slice(0, 237)}…` : replyText;
+      await addRuntimeNotification({
+        type: 'support_inquiry_reply',
+        severity: 'info',
+        source: 'support_inquiry_reply',
+        title: 'Ответ на обращение в поддержку',
+        message: `По обращению #${existing.id}: ${preview}`,
+        profileId: existing.profile_id,
+        dedupeKey: `support_inquiry_reply:${existing.id}:${messages?.[messages.length - 1]?.id || Date.now()}`,
+        meta: { inquiry_id: existing.id },
+      }).catch(() => {});
+
+      res.json({ ok: true, data: { ...full, attachments, messages } });
+    } catch (e) {
+      next(e);
+    }
+  },
+
+  /**
+   * POST /api/inquiries/:id/messages — сообщение пользователя в переписке (продолжение).
+   */
+  async addUserMessage(req, res, next) {
+    try {
+      const existing = await inquiriesRepo.findById(req.params.id);
+      if (!existing) {
         return res.status(404).json({ ok: false, message: 'Обращение не найдено' });
       }
-
-      const full = await inquiriesRepo.findById(updated.id);
-      const savedReply = String(full?.admin_reply || '').trim();
-      if (savedReply) {
-        const preview = savedReply.length > 240 ? `${savedReply.slice(0, 237)}…` : savedReply;
-        await addRuntimeNotification({
-          type: 'support_inquiry_reply',
-          severity: 'info',
-          source: 'support_inquiry_reply',
-          title: 'Ответ на обращение в поддержку',
-          message: `По обращению #${full.id}: ${preview}`,
-          profileId: full.profile_id,
-          dedupeKey: `support_inquiry_reply:${full.id}`,
-          meta: { inquiry_id: full.id },
-        }).catch(() => {});
+      if (!canViewInquiry(req, existing)) {
+        return res.status(403).json({ ok: false, message: 'Нет доступа' });
+      }
+      if (req.user.role === 'admin') {
+        return res.status(400).json({
+          ok: false,
+          message: 'Администратор отвечает через /reply',
+        });
+      }
+      if (Number(existing.author_user_id) !== Number(req.user.id) && !req.user.isProfileAdmin) {
+        return res.status(403).json({ ok: false, message: 'Нет доступа' });
+      }
+      if (existing.status === 'completed') {
+        return res.status(400).json({
+          ok: false,
+          message: 'Обращение завершено — новое сообщение отправить нельзя',
+        });
+      }
+      const bodyText = String(req.body?.body ?? req.body?.body_text ?? req.body?.reply ?? '').trim();
+      if (!bodyText) {
+        return res.status(400).json({ ok: false, message: 'Введите текст сообщения' });
+      }
+      await inquiriesRepo.addMessage({
+        inquiryId: existing.id,
+        authorUserId: req.user.id,
+        authorRole: 'user',
+        bodyText,
+      });
+      if (existing.status === 'new') {
+        await inquiriesRepo.updateStatus(existing.id, 'in_progress');
+      } else {
+        await inquiriesRepo.touch(existing.id);
       }
 
-      res.json({ ok: true, data: full || updated });
+      const full = await inquiriesRepo.findById(existing.id);
+      const [attachments, messages] = await Promise.all([
+        inquiriesRepo.listAttachments(existing.id),
+        inquiriesRepo.listMessages(existing.id),
+      ]);
+
+      const authorLabel =
+        full?.author_full_name || full?.author_email || String(req.user.id);
+      import('../services/telegramNotify.service.js')
+        .then((mod) =>
+          mod.notifyPlatformInquiryCreated({
+            id: existing.id,
+            kind: full?.kind || existing.kind,
+            bodyPreview: bodyText,
+            accountName: full?.profile_name || null,
+            author: authorLabel,
+            profileId: existing.profile_id,
+            attachmentsCount: 0,
+            isFollowUp: true,
+          })
+        )
+        .catch((err) => logger?.warn?.('[Telegram] inquiry message notify:', err?.message || err));
+
+      res.status(201).json({ ok: true, data: { ...full, attachments, messages } });
     } catch (e) {
       next(e);
     }

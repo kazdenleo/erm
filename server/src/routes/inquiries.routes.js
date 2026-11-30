@@ -15,6 +15,7 @@ const upload = createInquiryFilesUpload();
 router.use(requireAuth);
 
 router.get('/', wrapAsync(inquiriesController.list));
+router.get('/summary', wrapAsync(inquiriesController.summary));
 router.get(
   '/:id/attachments/:attachmentId/file',
   wrapAsync(inquiriesController.downloadAttachment)
@@ -22,6 +23,7 @@ router.get(
 router.get('/:id', wrapAsync(inquiriesController.getById));
 router.patch('/:id', requireAdmin, wrapAsync(inquiriesController.updateStatus));
 router.post('/:id/reply', requireAdmin, wrapAsync(inquiriesController.reply));
+router.post('/:id/messages', requireProfile, wrapAsync(inquiriesController.addUserMessage));
 router.post(
   '/',
   requireProfile,

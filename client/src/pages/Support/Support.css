@@ -55,8 +55,8 @@
 }
 
 .support-kind-option.is-active {
-  border-color: var(--primary, #3f6ad8);
-  background: color-mix(in srgb, var(--primary, #3f6ad8) 8%, transparent);
+  border-color: var(--brand, #1faa6e);
+  background: color-mix(in srgb, var(--brand, #1faa6e) 8%, transparent);
 }
 
 .support-kind-title {
@@ -90,8 +90,8 @@
   font-weight: 600;
   padding: 0.15rem 0.45rem;
   border-radius: 999px;
-  background: color-mix(in srgb, var(--primary, #3f6ad8) 12%, transparent);
-  color: var(--primary, #3f6ad8);
+  background: color-mix(in srgb, var(--brand, #1faa6e) 12%, transparent);
+  color: var(--brand, #1faa6e);
 }
 
 .support-kind-badge--idea {
@@ -102,7 +102,7 @@
 .support-status {
   font-size: 0.8rem;
   font-weight: 600;
-  color: var(--primary, #3f6ad8);
+  color: var(--brand, #1faa6e);
 }
 
 .support-body-text {
@@ -113,8 +113,8 @@
   margin-top: 0.85rem;
   padding: 0.75rem 0.9rem;
   border-radius: 8px;
-  background: color-mix(in srgb, var(--primary, #3f6ad8) 8%, transparent);
-  border: 1px solid color-mix(in srgb, var(--primary, #3f6ad8) 22%, transparent);
+  background: color-mix(in srgb, var(--brand, #1faa6e) 8%, transparent);
+  border: 1px solid color-mix(in srgb, var(--brand, #1faa6e) 22%, transparent);
 }
 
 .support-reply-head {
@@ -211,4 +211,45 @@
 
 .support-attachment-remove:hover {
   color: #b02a37;
+}
+
+.support-messages {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.support-msg {
+  border: 1px solid var(--border, #dee2e6);
+  border-radius: 8px;
+  padding: 0.6rem 0.75rem;
+  background: #f8f9fb;
+}
+
+.support-msg--admin {
+  background: color-mix(in srgb, var(--brand, #1faa6e) 8%, #fff);
+  border-color: color-mix(in srgb, var(--brand, #1faa6e) 30%, #dee2e6);
+}
+
+.support-msg__meta {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-size: 0.78rem;
+  color: var(--muted, #6c757d);
+  margin-bottom: 0.3rem;
+}
+
+.support-msg__body {
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-size: 0.92rem;
+  line-height: 1.4;
+}
+
+.support-followup textarea {
+  width: 100%;
 }

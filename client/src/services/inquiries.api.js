@@ -10,6 +10,11 @@ export const inquiriesApi = {
     return response.data;
   },
 
+  async summary(params = {}) {
+    const response = await api.get('/inquiries/summary', { params });
+    return response.data;
+  },
+
   async getById(id) {
     const response = await api.get(`/inquiries/${id}`);
     return response.data;
@@ -29,6 +34,12 @@ export const inquiriesApi = {
     const body = { reply };
     if (status != null && status !== '') body.status = status;
     const response = await api.post(`/inquiries/${id}/reply`, body);
+    return response.data;
+  },
+
+  /** Сообщение пользователя в переписке. */
+  async addMessage(id, { body } = {}) {
+    const response = await api.post(`/inquiries/${id}/messages`, { body });
     return response.data;
   },
 };
