@@ -451,6 +451,8 @@ export function WarehouseOperations({
   const [transferActiveCell, setTransferActiveCell] = useState(null); // { location, items }
   const transferScanInputRef = useRef(null);
   const transferScanDebounceRef = useRef(null);
+  /** Маршрут только из селектов — скан не имеет права его менять. */
+  const transferRouteLockRef = useRef({ from: '', to: '' });
   const [transferList, setTransferList] = useState([]);
   const [transferFilterOrgId, setTransferFilterOrgId] = useState('');
   const [transferFilterWhId, setTransferFilterWhId] = useState('');
@@ -993,7 +995,9 @@ export function WarehouseOperations({
       const wh = ownWarehouses.find((w) => String(w.id) === String(inventoryWarehouseId));
       const whOrg = wh?.organizationId ?? wh?.organization_id;
       if (whOrg != null && String(whOrg) === String(transferOrganizationId || defaultOrganizationId)) {
-        setTransferFromWarehouseId(String(inventoryWarehouseId));
+        const v = String(inventoryWarehouseId);
+        transferRouteLockRef.current = { ...transferRouteLockRef.current, from: v };
+        setTransferFromWarehouseId(v);
       }
     }
   }, [
@@ -1140,9 +1144,11 @@ export function WarehouseOperations({
     if (mode !== MODE_TRANSFER) return;
     const allowed = new Set(transferWarehouses.map((w) => String(w.id)));
     if (transferFromWarehouseId && !allowed.has(String(transferFromWarehouseId))) {
+      transferRouteLockRef.current = { ...transferRouteLockRef.current, from: '' };
       setTransferFromWarehouseId('');
     }
     if (transferToWarehouseId && !allowed.has(String(transferToWarehouseId))) {
+      transferRouteLockRef.current = { ...transferRouteLockRef.current, to: '' };
       setTransferToWarehouseId('');
     }
   }, [mode, transferWarehouses, transferFromWarehouseId, transferToWarehouseId]);
@@ -1224,6 +1230,17 @@ export function WarehouseOperations({
         opts.toLocationCode != null
           ? String(opts.toLocationCode).trim()
           : transferToLocationCode || '';
+
+      // Ячейка назначения никогда не должна попасть в «Откуда».
+      if (
+        toLocationId != null &&
+        fromLocationId != null &&
+        Number(toLocationId) === Number(fromLocationId)
+      ) {
+        fromLocationId = null;
+        fromLocationCode = '';
+        cellMax = null;
+      }
 
       if (fromLocationId == null || !fromLocationCode || cellMax == null) {
         try {
@@ -1442,118 +1459,139 @@ export function WarehouseOperations({
     [transferActiveCell, transferFromWarehouseId, addTransferItemFromProduct]
   );
 
+  const restoreTransferRouteLock = useCallback(() => {
+    const lock = transferRouteLockRef.current || {};
+    const from = String(lock.from || '').trim();
+    const to = String(lock.to || '').trim();
+    if (from && String(transferFromWarehouseId || '') !== from) {
+      setTransferFromWarehouseId(from);
+    }
+    if (to && String(transferToWarehouseId || '') !== to) {
+      setTransferToWarehouseId(to);
+    }
+  }, [transferFromWarehouseId, transferToWarehouseId]);
+
   /**
    * Скан ячейки не меняет маршрут (Со склада / На склад) — он задаётся в настройках.
-   * Ячейка на «Со склада» → источник; на «На склад» → назначение + определение товара.
+   * Склад ячейки берём из location.warehouseId (не из «текущего» селекта).
    */
   const applyTransferSourceCell = useCallback(
     async (scanned, { warehouseId = null, warehouseName = '' } = {}) => {
       const loc = scanned?.location;
       if (!loc?.id) return false;
-      const items = (Array.isArray(scanned.items) ? scanned.items : []).filter(
-        (it) => it?.productId && Number(it.quantity) > 0
-      );
-      const fromId = String(transferFromWarehouseId || '').trim();
-      const toId = String(transferToWarehouseId || '').trim();
-      const cellWh = warehouseId != null ? String(warehouseId) : fromId;
-      clearScanField(transferScanInputRef.current);
+      try {
+        const items = (Array.isArray(scanned.items) ? scanned.items : []).filter(
+          (it) => it?.productId && Number(it.quantity) > 0
+        );
+        const lock = transferRouteLockRef.current || {};
+        const fromId = String(lock.from || transferFromWarehouseId || '').trim();
+        const toId = String(lock.to || transferToWarehouseId || '').trim();
+        // Истина — склад самой ячейки; переданный warehouseId только запасной.
+        const cellWh = String(
+          loc.warehouseId ?? loc.warehouse_id ?? warehouseId ?? ''
+        ).trim();
+        clearScanField(transferScanInputRef.current);
 
-      // Ячейка склада-получателя: только товар/назначение, путь не трогаем.
-      if (cellWh && toId && cellWh === toId) {
-        applyTransferDestinationCell(loc, { warehouseName });
+        // Ячейка склада-получателя: только товар/назначение, путь не трогаем.
+        if (cellWh && toId && cellWh === toId) {
+          applyTransferDestinationCell(loc, { warehouseName });
+          if (items.length === 1) {
+            const it = items[0];
+            const n = await addTransferItemFromProduct(
+              { id: it.productId, sku: it.sku, name: it.name },
+              {
+                fromWarehouseId: fromId,
+                toLocationId: loc.id,
+                toLocationCode: loc.code,
+                quantity: 1,
+              }
+            );
+            setOpMessage(
+              n > 0
+                ? `Товар ${it.sku || it.name} → ячейка ${loc.code} (+${n} шт со склада-источника).`
+                : `Товар ${it.sku || it.name} по ячейке ${loc.code}, но нет остатка на складе-источнике.`
+            );
+            return true;
+          }
+          if (items.length > 1) {
+            setTransferActiveCell({ location: loc, items, pickMode: 'destination' });
+            setOpMessage(
+              `Ячейка ${loc.code}: ${items.length} товаров — выберите один`
+            );
+            return true;
+          }
+          return true;
+        }
+
+        // Ячейка не на источнике и не на получателе — только определить товар.
+        if (cellWh && fromId && cellWh !== fromId) {
+          if (!items.length) {
+            setOpMessage(
+              `Ячейка ${loc.code}${warehouseName ? ` (${warehouseName})` : ''} не на складе-источнике и не на складе-получателе.`
+            );
+            return true;
+          }
+          if (items.length === 1) {
+            const it = items[0];
+            const n = await addTransferItemFromProduct(
+              { id: it.productId, sku: it.sku, name: it.name },
+              { fromWarehouseId: fromId, quantity: 1 }
+            );
+            setOpMessage(
+              n > 0
+                ? `Товар ${it.sku || it.name} — +${n} шт со склада-источника.`
+                : `Товар ${it.sku || it.name} определён, но нет остатка на складе-источнике.`
+            );
+            return true;
+          }
+          setTransferActiveCell({ location: loc, items, pickMode: 'identify' });
+          setOpMessage(
+            `Ячейка ${loc.code}: ${items.length} товаров — выберите один`
+          );
+          return true;
+        }
+
+        setTransferActiveCell({ location: loc, items });
+
+        if (!items.length) {
+          setOpMessage(
+            `Ячейка ${loc.code}${warehouseName ? ` (${warehouseName})` : ''} пуста — в ней нет остатка по ячейкам`
+          );
+          return true;
+        }
+
         if (items.length === 1) {
-          const it = items[0];
           const n = await addTransferItemFromProduct(
-            { id: it.productId, sku: it.sku, name: it.name },
+            { id: items[0].productId, sku: items[0].sku, name: items[0].name },
             {
               fromWarehouseId: fromId,
-              toLocationId: loc.id,
-              toLocationCode: loc.code,
-              quantity: 1,
+              fromLocationId: loc.id,
+              fromLocationCode: loc.code,
+              cellMaxQty: items[0].quantity,
+              quantity: items[0].quantity,
+              replaceQuantity: true,
             }
           );
           setOpMessage(
-            n > 0
-              ? `Товар ${it.sku || it.name} по ячейке ${loc.code} — +${n} шт со склада-источника → ${loc.code}. Маршрут без изменений.`
-              : `Товар ${it.sku || it.name} определён по ячейке ${loc.code}, но нет остатка на складе-источнике.`
+            n !== 0
+              ? `Ячейка ${loc.code}: ${items[0].sku} — ${items[0].quantity} шт. Скан товара (+1) или следующая ячейка.`
+              : `Ячейка ${loc.code}: ${items[0].sku} уже в списке.`
           );
           return true;
         }
-        if (items.length > 1) {
-          setTransferActiveCell({ location: loc, items, pickMode: 'destination' });
-          setOpMessage(
-            `Ячейка ${loc.code}: ${items.length} товаров — выберите один (маршрут не меняется)`
-          );
-          return true;
-        }
+
+        setOpMessage(`Ячейка ${loc.code}: несколько товаров — выберите нужный`);
         return true;
+      } finally {
+        restoreTransferRouteLock();
       }
-
-      // Ячейка не на источнике и не на получателе — только определить товар, маршрут не менять.
-      if (cellWh && fromId && cellWh !== fromId) {
-        if (!items.length) {
-          setOpMessage(
-            `Ячейка ${loc.code}${warehouseName ? ` (${warehouseName})` : ''} не на складе-источнике и не на складе-получателе. Маршрут не меняем.`
-          );
-          return true;
-        }
-        if (items.length === 1) {
-          const it = items[0];
-          const n = await addTransferItemFromProduct(
-            { id: it.productId, sku: it.sku, name: it.name },
-            { fromWarehouseId: fromId, quantity: 1 }
-          );
-          setOpMessage(
-            n > 0
-              ? `Товар ${it.sku || it.name} по ячейке ${loc.code} — +${n} шт со склада-источника. Маршрут без изменений.`
-              : `Товар ${it.sku || it.name} определён по ячейке ${loc.code}, но нет остатка на складе-источнике.`
-          );
-          return true;
-        }
-        setTransferActiveCell({ location: loc, items, pickMode: 'identify' });
-        setOpMessage(
-          `Ячейка ${loc.code}: ${items.length} товаров — выберите один (маршрут не меняется)`
-        );
-        return true;
-      }
-
-      setTransferActiveCell({ location: loc, items });
-
-      if (!items.length) {
-        setOpMessage(
-          `Ячейка ${loc.code}${warehouseName ? ` (${warehouseName})` : ''} пуста — в ней нет остатка по ячейкам`
-        );
-        return true;
-      }
-
-      if (items.length === 1) {
-        const n = await addTransferItemFromProduct(
-          { id: items[0].productId, sku: items[0].sku, name: items[0].name },
-          {
-            fromWarehouseId: fromId,
-            fromLocationId: loc.id,
-            fromLocationCode: loc.code,
-            cellMaxQty: items[0].quantity,
-            quantity: items[0].quantity,
-            replaceQuantity: true,
-          }
-        );
-        setOpMessage(
-          n !== 0
-            ? `Ячейка ${loc.code}: ${items[0].sku} — ${items[0].quantity} шт. Скан товара (+1) или следующая ячейка.`
-            : `Ячейка ${loc.code}: ${items[0].sku} уже в списке.`
-        );
-        return true;
-      }
-
-      setOpMessage(`Ячейка ${loc.code}: несколько товаров — выберите нужный`);
-      return true;
     },
     [
       transferFromWarehouseId,
       transferToWarehouseId,
       addTransferItemFromProduct,
       applyTransferDestinationCell,
+      restoreTransferRouteLock,
     ]
   );
 
@@ -5684,6 +5722,7 @@ export function WarehouseOperations({
                 value={transferOrganizationId}
                 onChange={(e) => {
                   setTransferOrganizationId(e.target.value);
+                  transferRouteLockRef.current = { from: '', to: '' };
                   setTransferFromWarehouseId('');
                   setTransferToWarehouseId('');
                   setTransferToLocationId(null);
@@ -5716,7 +5755,12 @@ export function WarehouseOperations({
                 className="form-select"
                 value={transferFromWarehouseId}
                 onChange={(e) => {
-                  setTransferFromWarehouseId(e.target.value);
+                  const v = e.target.value;
+                  transferRouteLockRef.current = {
+                    ...transferRouteLockRef.current,
+                    from: v,
+                  };
+                  setTransferFromWarehouseId(v);
                   setTransferActiveCell(null);
                 }}
                 disabled={!transferOrganizationId}
@@ -5737,7 +5781,12 @@ export function WarehouseOperations({
                 className="form-select"
                 value={transferToWarehouseId}
                 onChange={(e) => {
-                  setTransferToWarehouseId(e.target.value);
+                  const v = e.target.value;
+                  transferRouteLockRef.current = {
+                    ...transferRouteLockRef.current,
+                    to: v,
+                  };
+                  setTransferToWarehouseId(v);
                   setTransferToLocationId(null);
                   setTransferToLocationCode('');
                 }}
@@ -5953,23 +6002,29 @@ export function WarehouseOperations({
                   {transferList.map((row, index) => {
                     const maxQty = Math.max(1, Number(row.warehouseMaxQty) || 1);
                     const rowKey = `${row.productId}:${row.fromLocationId || ''}:${row.toLocationId || ''}`;
+                    const fromWhName = transferWarehouseLabel(transferFromWarehouse) || '—';
+                    const toWhName = transferWarehouseLabel(transferToWarehouse) || '—';
+                    const fromCell = String(row.fromLocationCode || '').trim();
+                    const toCell = String(row.toLocationCode || '').trim();
                     return (
                     <tr key={rowKey}>
                       <td>{row.sku || '—'}</td>
                       <td>{row.name || '—'}</td>
                       <td>
-                        {row.fromLocationCode ? (
-                          <code className="address-code">{row.fromLocationCode}</code>
-                        ) : (
-                          <span className="text-muted">—</span>
-                        )}
+                        <div>{fromWhName}</div>
+                        {fromCell ? (
+                          <div>
+                            <code className="address-code">{fromCell}</code>
+                          </div>
+                        ) : null}
                       </td>
                       <td>
-                        {row.toLocationCode ? (
-                          <code className="address-code">{row.toLocationCode}</code>
-                        ) : (
-                          <span className="text-muted">—</span>
-                        )}
+                        <div>{toWhName}</div>
+                        {toCell ? (
+                          <div>
+                            <code className="address-code">{toCell}</code>
+                          </div>
+                        ) : null}
                       </td>
                         <td className="text-end">
                           <input
