@@ -26,7 +26,12 @@ function sleep(ms) {
 
 function isOzonRateLimitError(err) {
   const msg = String(err?.message ?? '');
-  return msg.includes('429') || /rate limit/i.test(msg);
+  return (
+    err?.code === 'OZON_RATE_LIMIT' ||
+    err?.statusCode === 429 ||
+    msg.includes('429') ||
+    /rate limit|too many requests|ограничил частоту/i.test(msg)
+  );
 }
 
 function generateDraftExternalNumber() {
@@ -1553,24 +1558,42 @@ function wbSupplyApiPath(id, { isPreorder = false, suffix = '' } = {}) {
   return `/api/v1/supplies/${encodeURIComponent(sid)}${suffix || ''}${q}`;
 }
 
-function wbQtyFromGoodsRow(g) {
+/**
+ * Принято с учётом Акта корректировки.
+ * WB: correctedQuantity не входит в acceptedQuantity и приходит только при расхождениях.
+ */
+export function wbAcceptedQtyWithCorrection(obj) {
+  if (!obj || typeof obj !== 'object') return null;
+  const acceptedRaw = obj.acceptedQuantity ?? obj.accepted_quantity;
+  if (acceptedRaw == null && obj.correctedQuantity == null && obj.corrected_quantity == null) {
+    return null;
+  }
+  const accepted = parseInt(acceptedRaw, 10) || 0;
+  const correctedRaw = obj.correctedQuantity ?? obj.corrected_quantity;
+  const corrected = correctedRaw != null ? parseInt(correctedRaw, 10) || 0 : 0;
+  return accepted + corrected;
+}
+
+export function wbQtyFromGoodsRow(g) {
+  const accepted = wbAcceptedQtyWithCorrection(g);
   const raw =
     g?.quantity ??
     g?.count ??
     g?.amount ??
     g?.readyForSaleQuantity ??
-    g?.acceptedQuantity ??
+    (accepted != null ? accepted : null) ??
     g?.supplierBoxAmount ??
     0;
   const n = parseInt(raw, 10);
   return Number.isFinite(n) && n > 0 ? n : 0;
 }
 
-function wbQtyFromSupplyDetails(details) {
+export function wbQtyFromSupplyDetails(details) {
   if (!details || typeof details !== 'object') return 0;
+  const accepted = wbAcceptedQtyWithCorrection(details);
   const raw =
     details.quantity ??
-    details.acceptedQuantity ??
+    (accepted != null ? accepted : null) ??
     details.readyForSaleQuantity ??
     details.unloadingQuantity ??
     0;
@@ -1758,9 +1781,12 @@ function mergeOzonOrderLists(existing, incoming) {
   return [...byId.values()];
 }
 
-async function fetchOzonOrdersViaImportList(ozonApiOpts, { daysBack = 90 } = {}) {
+async function fetchOzonOrdersViaImportList(
+  ozonApiOpts,
+  { daysBack = 90, states = OZON_SUPPLY_IMPORT_STATES } = {}
+) {
   const orderIds = await fetchOzonSupplyOrderIdsForImport(daysBack, ozonApiOpts, {
-    states: OZON_SUPPLY_IMPORT_STATES,
+    states,
   });
   let orders = [];
   const warehousesById = new Map();
@@ -1777,14 +1803,19 @@ async function fetchOzonOrdersViaImportList(ozonApiOpts, { daysBack = 90 } = {})
   return { orders, warehousesById };
 }
 
-function ozonImportOrdersCacheKey(ozonApiOpts) {
-  return `${ozonApiOpts?.profileId ?? 'null'}:${ozonApiOpts?.organizationId ?? 'null'}`;
+function ozonImportOrdersCacheKey(ozonApiOpts, { daysBack = 90, states } = {}) {
+  const stateKey = Array.isArray(states) ? states.join(',') : String(states || '');
+  return `${ozonApiOpts?.profileId ?? 'null'}:${ozonApiOpts?.organizationId ?? 'null'}:${daysBack}:${stateKey}`;
 }
 
-async function getOzonImportOrdersCached(ozonApiOpts, cache, { daysBack = 90 } = {}) {
-  const key = ozonImportOrdersCacheKey(ozonApiOpts);
+async function getOzonImportOrdersCached(
+  ozonApiOpts,
+  cache,
+  { daysBack = 90, states = OZON_SUPPLY_LIST_STATES } = {}
+) {
+  const key = ozonImportOrdersCacheKey(ozonApiOpts, { daysBack, states });
   if (!cache.has(key)) {
-    cache.set(key, await fetchOzonOrdersViaImportList(ozonApiOpts, { daysBack }));
+    cache.set(key, await fetchOzonOrdersViaImportList(ozonApiOpts, { daysBack, states }));
   }
   return cache.get(key);
 }
@@ -1801,10 +1832,18 @@ async function resolveOzonOrderSupplyForErmSupply(ermSupply, ozonApiOpts, { ozon
     }
   }
 
+  // Для поиска уже созданных/отгруженных поставок нужны все статусы, не только
+  // DATA_FILLING/READY_TO_SUPPLY — иначе sync статуса сыпет 400 и жрёт лимит Ozon.
   const { orders } =
     ozonOrdersCache != null
-      ? await getOzonImportOrdersCached(ozonApiOpts, ozonOrdersCache, { daysBack: 90 })
-      : await fetchOzonOrdersViaImportList(ozonApiOpts, { daysBack: 90 });
+      ? await getOzonImportOrdersCached(ozonApiOpts, ozonOrdersCache, {
+          daysBack: 90,
+          states: OZON_SUPPLY_LIST_STATES,
+        })
+      : await fetchOzonOrdersViaImportList(ozonApiOpts, {
+          daysBack: 90,
+          states: OZON_SUPPLY_LIST_STATES,
+        });
   const match = findOzonOrderSupplyMatch(orders, ermSupply);
   if (match) return match;
 
@@ -2960,14 +2999,14 @@ class FboSuppliesImportService {
       throw err;
     }
 
-    // Состав (строки) — при confirm. Qty в превью считаем через summaryOnly /bundle
-    // (все страницы), иначе meta из /get на «Заполнение данных» занижает штуки.
+    // Состав (строки) — при confirm. В превью НЕ ходим в /bundle:
+    // пагинация по всем страницам × gap 1.5s + stock push → 429 и 1–2 мин на список.
+    // Qty берём из meta /v3/supply-order/get; точные штуки подтянутся при подтверждении.
     const importable = flattenOzonSupplyOrders(ozonOrders).filter(({ order, supply }) =>
       isOzonSupplyImportable(order, supply)
     );
-    const detailsCache = new Map();
 
-    const built = await mapWithConcurrency(importable, 3, async ({ order, supply }) => {
+    const built = importable.map(({ order, supply }) => {
       const supplyOrderId = ozonSupplyOrderId(order);
 
       const supplyId = supply?.supply_id ?? supply?.id;
@@ -2999,44 +3038,19 @@ class FboSuppliesImportService {
         order.warehouse ??
         order.warehouse_info ??
         {};
-      let shippingCluster =
+      const shippingCluster =
         resolveOzonMacrolocalClusterName(supply, order, null, null) ||
         resolveOzonShippingCluster(order, supply, ozonWarehousesById, null, null) ||
         wh.cluster_name ||
         wh.macrocluster_name ||
         null;
 
-      let orderDetails = null;
-      let bundleTotal = 0;
-      try {
-        orderDetails = await getOzonOrderDetailsCached(supplyOrderId, ozonApiOpts, detailsCache);
-        const fetched = await fetchOzonSupplyItems(
-          order,
-          supply,
-          ozonApiOpts,
-          profileId,
-          orderDetails,
-          {
-            warehousesById: ozonWarehousesById,
-            clusterByWarehouseId: null,
-            macrolocalById: null,
-            summaryOnly: true,
-          }
-        );
-        bundleTotal = parseOzonPositiveInt(fetched?.totalCount);
-        if (!shippingCluster && fetched?.shippingCluster) {
-          shippingCluster = fetched.shippingCluster;
-        }
-      } catch {
-        /* meta fallback below */
-      }
-
       const itemCount = resolveOzonPreviewItemCount({
         items: [],
-        totalCount: bundleTotal,
+        totalCount: 0,
         order,
         supply,
-        orderDetails,
+        orderDetails: null,
       });
 
       return {
@@ -3651,6 +3665,8 @@ class FboSuppliesImportService {
           profileId,
           message: e?.message || String(e),
         });
+        // Не долбим Ozon дальше в том же прогоне — иначе import preview ловит 429.
+        if (isOzonRateLimitError(e)) break;
       }
     }
     return { total: rows.length, updated, errors, skippedTerminal, skipped: false };

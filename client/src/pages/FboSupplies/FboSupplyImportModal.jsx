@@ -84,8 +84,8 @@ export function FboSupplyImportModal({ open, onClose, mode, organizationId: orga
       if (!list.length) {
         const mpLabel = getMarketplaceLabel(marketplace);
         setErr(
-          `За выбранный период ${mpLabel} не вернул поставок. Проверьте ключ в «Интеграции»${
-            marketplace === 'wb' ? ' (токен категории «Поставки» FBW)' : ''
+          `За выбранный период ${mpLabel} не вернул поставок. Проверьте организацию в шапке (ключи в «Интеграции» привязаны к организации)${
+            marketplace === 'wb' ? ', токен категории «Поставки» FBW' : ''
           } и период в днях.`
         );
       }
