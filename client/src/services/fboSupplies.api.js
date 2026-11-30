@@ -287,6 +287,7 @@ export const fboSuppliesApi = {
       externalSupplyId: row.externalSupplyId,
       externalOrderId: row.externalOrderId,
       ozonPreviewOnly: row.ozonPreviewOnly,
+      wbPreviewOnly: row.wbPreviewOnly,
       deductionWarehouseId: row.deductionWarehouseId,
       organizationId: row.organizationId,
       deductStock: row.deductStock,
@@ -344,9 +345,15 @@ export const fboSuppliesApi = {
   },
 
   getPacking: async (id, { includeOzonMeta = true } = {}) => {
-    const params =
-      includeOzonMeta === false ? { includeOzonMeta: '0' } : undefined;
-    const response = await api.get(`/fbo-supplies/${id}/packing`, { params });
+    const params = {
+      // Антикэш: иначе после Ctrl+F5 браузер/прокси мог отдать старый список ГМ.
+      _t: Date.now(),
+      ...(includeOzonMeta === false ? { includeOzonMeta: '0' } : {}),
+    };
+    const response = await api.get(`/fbo-supplies/${id}/packing`, {
+      params,
+      headers: { 'Cache-Control': 'no-cache', Pragma: 'no-cache' },
+    });
     return response.data?.data ?? response.data;
   },
 
@@ -365,10 +372,10 @@ export const fboSuppliesApi = {
     return response.data?.data ?? response.data;
   },
 
-  /** Экспресс: ГМ / товар → приёмка + сборка + упаковка. */
+  /** Экспресс: ГМ / товар → приёмка из выбранной закупки + сборка + упаковка. */
   expressScan: async (
     id,
-    { barcode, activeCargoUnitId, scanMode, allowOverage, allowReceive } = {}
+    { barcode, activeCargoUnitId, scanMode, allowOverage, allowReceive, purchaseId } = {}
   ) => {
     const response = await api.post(`/fbo-supplies/${id}/express/scan`, {
       barcode,
@@ -376,6 +383,7 @@ export const fboSuppliesApi = {
       ...(scanMode ? { scanMode } : {}),
       ...(allowOverage === true ? { allowOverage: true } : {}),
       ...(allowReceive === false ? { allowReceive: false } : {}),
+      ...(purchaseId != null && Number(purchaseId) > 0 ? { purchaseId: Number(purchaseId) } : {}),
     });
     return response.data?.data ?? response.data;
   },

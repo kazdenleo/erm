@@ -821,7 +821,14 @@ class FboSuppliesController {
         [req.user?.firstName, req.user?.lastName].filter(Boolean).join(' ').trim() ||
         req.user?.email ||
         null;
-      const { barcode, activeCargoUnitId, scanMode, allowOverage, allowReceive } = req.body || {};
+      const {
+        barcode,
+        activeCargoUnitId,
+        scanMode,
+        allowOverage,
+        allowReceive,
+        purchaseId,
+      } = req.body || {};
       const data = await fboSuppliesExpressService.scan(
         id,
         {
@@ -830,6 +837,7 @@ class FboSuppliesController {
           scanMode,
           allowOverage: allowOverage === true,
           allowReceive: allowReceive !== false,
+          purchaseId: purchaseId != null && purchaseId !== '' ? Number(purchaseId) : null,
         },
         { profileId, userId, userName }
       );
@@ -879,6 +887,8 @@ class FboSuppliesController {
           }
         }
       }
+      res.set('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+      res.set('Pragma', 'no-cache');
       return res.status(200).json({ ok: true, data });
     } catch (e) {
       if (e.statusCode === 404) {
