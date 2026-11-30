@@ -783,25 +783,52 @@ async function fboQueueAllocationAlreadyMatches(pid, queue, isKit, profileDeduct
     ];
     if (!allWhs.length) return false;
 
-    const pools = await buildKitStockPoolsForWarehouses(pid, allWhs);
+    const components = await getKitComponents(pid);
+    const poolPids = [
+      Number(pid),
+      ...components
+        .map((c) => Number(c.component_product_id))
+        .filter((id) => Number.isFinite(id) && id > 0),
+    ];
+    const [onHandByProductWh, reservedByProductWh] = await Promise.all([
+      batchGetWarehouseOnHand(poolPids, allWhs),
+      batchGetNetReservedOnWarehouses(poolPids, allWhs),
+    ]);
+
+    // Нетто очереди по товару — для пула «после wipe».
+    // Важно: max(0, onHand−reserved)+nets ломается при onHand < reserved (придумывает остаток).
+    // Формула как у не-комплекта: max(0, onHand − reserved + queueNets).
+    const queueNetsByProduct = new Map();
     for (const itemId of itemIds) {
       for (const { productId, warehouseId, net } of netsByItem.get(itemId) || []) {
         if (net <= 0) continue;
         if (warehouseId != null && !allWhs.includes(warehouseId)) return false;
-        if (Number(productId) === Number(pid)) {
-          pools.wholeRemaining += net;
-        } else {
-          pools.componentPools.set(
-            Number(productId),
-            (pools.componentPools.get(Number(productId)) || 0) + net
-          );
-        }
+        const p = Number(productId);
+        queueNetsByProduct.set(p, (queueNetsByProduct.get(p) || 0) + net);
       }
     }
+    const poolAfterWipe = (productId) => {
+      const p = Number(productId);
+      let onHand = 0;
+      let reserved = 0;
+      const oh = onHandByProductWh.get(p) || new Map();
+      const rs = reservedByProductWh.get(p) || new Map();
+      for (const wh of allWhs) {
+        onHand += oh.get(wh) || 0;
+        reserved += rs.get(wh) || 0;
+      }
+      return Math.max(0, onHand - reserved + (queueNetsByProduct.get(p) || 0));
+    };
+    const componentPools = new Map();
+    for (const c of components) {
+      const cid = Number(c.component_product_id);
+      if (!Number.isFinite(cid) || cid < 1) continue;
+      componentPools.set(cid, poolAfterWipe(cid));
+    }
     const sim = {
-      components: pools.components,
-      wholeRemaining: pools.wholeRemaining,
-      componentPools: new Map(pools.componentPools),
+      components,
+      wholeRemaining: poolAfterWipe(pid),
+      componentPools,
     };
     for (const row of queue) {
       const target = Math.max(0, parseInt(row.quantity, 10) || 0);
@@ -2049,8 +2076,18 @@ class FboSupplyReserveService {
       const onHand = wid != null ? onHandByWh.get(pid)?.get(wid) || 0 : 0;
       const totalReserved = wid != null ? reservedByWh.get(pid)?.get(wid) || 0 : 0;
       const ownReserved = reservedForExcludedByProduct.get(pid) || 0;
-      const freeOnHand = Math.max(0, onHand - Math.max(0, totalReserved - ownReserved));
-      result.set(pid, { onHand: freeOnHand, incoming: 0 });
+      // Свободный остаток на складе (как «Доступно»): весь резерв вычтен.
+      const freeOnHand = Math.max(0, onHand - totalReserved);
+      // Для «к закупке»: свободные + резерв выбранных поставок (уже покрыто под них).
+      const availableForPurchase = Math.max(
+        0,
+        onHand - Math.max(0, totalReserved - ownReserved)
+      );
+      result.set(pid, {
+        onHand: freeOnHand,
+        availableForPurchase,
+        incoming: 0,
+      });
     }
 
     const kitIds = queueProductIds.filter((id) => kitFlags.get(id) === true);

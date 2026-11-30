@@ -145,6 +145,11 @@ function rowPerKitFromCells(row) {
 
 function ensureProductRow(rowMap, key, init) {
   if (!rowMap.has(key)) {
+    const onHand = Math.max(0, Number(init.onHand) || 0);
+    const stockForPurchase = Math.max(
+      onHand,
+      Number(init.stockForPurchase != null ? init.stockForPurchase : onHand) || 0
+    );
     rowMap.set(key, {
       key,
       productId: init.productId,
@@ -153,7 +158,9 @@ function ensureProductRow(rowMap, key, init) {
       sku: init.sku,
       barcode: init.barcode,
       cost: init.cost,
-      onHand: init.onHand,
+      onHand,
+      /** Свободные + резерв этих поставок — база для «к закупке» (без отображения в UI). */
+      stockForPurchase,
       incoming: init.incoming,
       incomingTotal: init.incomingTotal ?? init.incoming,
       supplyQty: {},
@@ -221,6 +228,7 @@ function addKitLine(
     components,
     productInfoById,
     onHandByProduct,
+    availableForPurchaseByProduct,
     incomingByProduct,
     incomingTotalByProduct,
   }
@@ -261,6 +269,8 @@ function addKitLine(
       barcode: null,
       cost: info.cost ?? 0,
       onHand: onHandByProduct.get(compId) ?? 0,
+      stockForPurchase:
+        availableForPurchaseByProduct?.get(compId) ?? onHandByProduct.get(compId) ?? 0,
       incoming: incomingByProduct.get(compId) ?? 0,
       incomingTotal:
         incomingTotalByProduct?.get(compId) ?? incomingByProduct.get(compId) ?? 0,
@@ -317,10 +327,14 @@ function finalizePurchaseRow(r) {
   const isKitComponentRow = r.rowType === 'component' || (r.kitSources?.length ?? 0) > 0;
   const perKit = isKitComponentRow ? rowPerKitFromCells(r) : 1;
   r.supplyQtyTotal = computeSupplyComponentQtyTotal(r);
+  const stockForPurchase = Math.max(
+    0,
+    Number(r.stockForPurchase != null ? r.stockForPurchase : r.onHand) || 0
+  );
   const available =
     r._availableForPurchase != null
       ? Math.max(0, Number(r._availableForPurchase) || 0)
-      : (Number(r.onHand) || 0) + (Number(r.incoming) || 0);
+      : stockForPurchase + (Number(r.incoming) || 0);
   const toPurchase = Math.max(0, r.supplyQtyTotal - available);
   const lineCostTotal = Math.round(toPurchase * r.cost * 100) / 100;
   const incoming = Number(r.incoming) || 0;
@@ -353,10 +367,13 @@ function allocateSharedStockAcrossComponentRows(rawRows) {
   }
   for (const rows of byPid.values()) {
     if (rows.length <= 1) continue;
-    const pool = Math.max(
+    const stock0 = Math.max(
       0,
-      (Number(rows[0].onHand) || 0) + (Number(rows[0].incoming) || 0)
+      Number(
+        rows[0].stockForPurchase != null ? rows[0].stockForPurchase : rows[0].onHand
+      ) || 0
     );
+    const pool = Math.max(0, stock0 + (Number(rows[0].incoming) || 0));
     rows.sort((a, b) => {
       const ka = Number(a.kitProductId) || 0;
       const kb = Number(b.kitProductId) || 0;
@@ -646,13 +663,17 @@ class FboSuppliesPurchaseCalcService {
       ...kitIdsWithComponents,
     ]);
 
-    // Наличие и «в пути» — свободные: без резерва/покрытия других активных поставок FBO.
-    // incomingTotal — весь незакрытый остаток открытых закупок (для подсказки, если свободно меньше).
+    // onHand — свободный остаток на FBO (как «Доступно» в остатках).
+    // availableForPurchase — свободные + резерв этих поставок (для «к закупке», без двойной закупки).
+    // incoming — свободное «в пути» без покрытия других активных поставок FBO.
+    // incomingTotal — весь незакрытый остаток открытых закупок (подсказка).
     const onHandByProduct = new Map();
+    const availableForPurchaseByProduct = new Map();
     const incomingByProduct = new Map();
     const incomingTotalByProduct = new Map();
     for (const stockPid of stockProductIds) {
       onHandByProduct.set(stockPid, 0);
+      availableForPurchaseByProduct.set(stockPid, 0);
       incomingByProduct.set(stockPid, 0);
       incomingTotalByProduct.set(stockPid, 0);
     }
@@ -685,7 +706,13 @@ class FboSuppliesPurchaseCalcService {
       }
       for (const stockPid of stockProductIds) {
         const cell = available.get(stockPid);
-        onHandByProduct.set(stockPid, Math.max(0, Number(cell?.onHand) || 0));
+        const freeOnHand = Math.max(0, Number(cell?.onHand) || 0);
+        const forPurchase = Math.max(
+          freeOnHand,
+          Number(cell?.availableForPurchase) || 0
+        );
+        onHandByProduct.set(stockPid, freeOnHand);
+        availableForPurchaseByProduct.set(stockPid, forPurchase);
         incomingByProduct.set(stockPid, Math.max(0, Number(cell?.incoming) || 0));
       }
     }
@@ -711,6 +738,7 @@ class FboSuppliesPurchaseCalcService {
           components,
           productInfoById,
           onHandByProduct,
+          availableForPurchaseByProduct,
           incomingByProduct,
           incomingTotalByProduct,
         });
@@ -729,6 +757,12 @@ class FboSuppliesPurchaseCalcService {
             ? Number(info?.cost ?? row.cost) || 0
             : Number(row.cost) || 0,
         onHand: productId != null ? onHandByProduct.get(productId) ?? 0 : 0,
+        stockForPurchase:
+          productId != null
+            ? availableForPurchaseByProduct.get(productId) ??
+              onHandByProduct.get(productId) ??
+              0
+            : 0,
         incoming: productId != null ? incomingByProduct.get(productId) ?? 0 : 0,
         incomingTotal:
           productId != null ? incomingTotalByProduct.get(productId) ?? 0 : 0,

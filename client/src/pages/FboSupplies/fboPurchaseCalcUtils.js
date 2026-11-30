@@ -1,6 +1,7 @@
 /**
- * К закупке = max(0, сумма по поставкам − свободное наличие − свободное «в пути»).
- * «В пути»/наличие уже без резерва других поставок FBO (считает бэкенд).
+ * «Доступно» (onHand) = свободный остаток FBO (наличие − весь резерв), как в остатках.
+ * «К закупке» = max(0, в поставках − stockForPurchase − в пути), где stockForPurchase =
+ * свободные + резерв этих поставок (чтобы не закупать уже зарезервированное под них).
  */
 
 export function sumSupplyQty(supplyQty = {}) {
@@ -47,14 +48,19 @@ export function recalcPurchaseRow(row) {
   const supplyQty = { ...(row.supplyQty || {}) };
   const supplyQtyTotal = computeSupplyComponentQtyTotal({ ...row, supplyQty });
   const onHand = Number(row.onHand) || 0;
+  const stockForPurchase = Math.max(
+    onHand,
+    Number(row.stockForPurchase != null ? row.stockForPurchase : onHand) || 0
+  );
   const incoming = Number(row.incoming) || 0;
   const cost = Number(row.cost) || 0;
-  const toPurchase = Math.max(0, supplyQtyTotal - onHand - incoming);
+  const toPurchase = Math.max(0, supplyQtyTotal - stockForPurchase - incoming);
   const lineCostTotal = Math.round(toPurchase * cost * 100) / 100;
   return {
     ...row,
     supplyQty,
     supplyQtyTotal,
+    stockForPurchase,
     toPurchase,
     lineCostTotal,
   };
