@@ -1440,7 +1440,10 @@ export function WarehouseOperations({
     [transferActiveCell, transferFromWarehouseId, addTransferItemFromProduct]
   );
 
-  /** Ячейка с остатком → источник (при необходимости меняем «Со склада»). Пустая на «На склад» → назначение. */
+  /**
+   * Скан ячейки не меняет маршрут (Со склада / На склад) — он задаётся в настройках.
+   * Ячейка на «Со склада» → источник; на «На склад» → назначение + определение товара.
+   */
   const applyTransferSourceCell = useCallback(
     async (scanned, { warehouseId = null, warehouseName = '' } = {}) => {
       const loc = scanned?.location;
@@ -1451,16 +1454,68 @@ export function WarehouseOperations({
       const fromId = String(transferFromWarehouseId || '').trim();
       const toId = String(transferToWarehouseId || '').trim();
       const cellWh = warehouseId != null ? String(warehouseId) : fromId;
+      clearScanField(transferScanInputRef.current);
 
-      if (cellWh && cellWh !== fromId) {
-        setTransferFromWarehouseId(cellWh);
-        if (!toId || toId === cellWh) {
-          if (fromId && fromId !== cellWh) setTransferToWarehouseId(fromId);
+      // Ячейка склада-получателя: только товар/назначение, путь не трогаем.
+      if (cellWh && toId && cellWh === toId) {
+        applyTransferDestinationCell(loc, { warehouseName });
+        if (items.length === 1) {
+          const it = items[0];
+          const n = await addTransferItemFromProduct(
+            { id: it.productId, sku: it.sku, name: it.name },
+            {
+              fromWarehouseId: fromId,
+              toLocationId: loc.id,
+              toLocationCode: loc.code,
+              quantity: 1,
+            }
+          );
+          setOpMessage(
+            n > 0
+              ? `Товар ${it.sku || it.name} по ячейке ${loc.code} — +${n} шт со склада-источника → ${loc.code}. Маршрут без изменений.`
+              : `Товар ${it.sku || it.name} определён по ячейке ${loc.code}, но нет остатка на складе-источнике.`
+          );
+          return true;
         }
+        if (items.length > 1) {
+          setTransferActiveCell({ location: loc, items, pickMode: 'destination' });
+          setOpMessage(
+            `Ячейка ${loc.code}: ${items.length} товаров — выберите один (маршрут не меняется)`
+          );
+          return true;
+        }
+        return true;
+      }
+
+      // Ячейка не на источнике и не на получателе — только определить товар, маршрут не менять.
+      if (cellWh && fromId && cellWh !== fromId) {
+        if (!items.length) {
+          setOpMessage(
+            `Ячейка ${loc.code}${warehouseName ? ` (${warehouseName})` : ''} не на складе-источнике и не на складе-получателе. Маршрут не меняем.`
+          );
+          return true;
+        }
+        if (items.length === 1) {
+          const it = items[0];
+          const n = await addTransferItemFromProduct(
+            { id: it.productId, sku: it.sku, name: it.name },
+            { fromWarehouseId: fromId, quantity: 1 }
+          );
+          setOpMessage(
+            n > 0
+              ? `Товар ${it.sku || it.name} по ячейке ${loc.code} — +${n} шт со склада-источника. Маршрут без изменений.`
+              : `Товар ${it.sku || it.name} определён по ячейке ${loc.code}, но нет остатка на складе-источнике.`
+          );
+          return true;
+        }
+        setTransferActiveCell({ location: loc, items, pickMode: 'identify' });
+        setOpMessage(
+          `Ячейка ${loc.code}: ${items.length} товаров — выберите один (маршрут не меняется)`
+        );
+        return true;
       }
 
       setTransferActiveCell({ location: loc, items });
-      clearScanField(transferScanInputRef.current);
 
       if (!items.length) {
         setOpMessage(
@@ -1473,7 +1528,7 @@ export function WarehouseOperations({
         const n = await addTransferItemFromProduct(
           { id: items[0].productId, sku: items[0].sku, name: items[0].name },
           {
-            fromWarehouseId: cellWh || fromId,
+            fromWarehouseId: fromId,
             fromLocationId: loc.id,
             fromLocationCode: loc.code,
             cellMaxQty: items[0].quantity,
@@ -1481,26 +1536,23 @@ export function WarehouseOperations({
             replaceQuantity: true,
           }
         );
-        const switched =
-          cellWh && cellWh !== fromId
-            ? ` Склад «Со склада» → ${warehouseName || cellWh}.`
-            : '';
         setOpMessage(
           n !== 0
-            ? `Ячейка ${loc.code}: ${items[0].sku} — ${items[0].quantity} шт.${switched} Скан товара (+1) или следующая ячейка.`
-            : `Ячейка ${loc.code}: ${items[0].sku} уже в списке.${switched}`
+            ? `Ячейка ${loc.code}: ${items[0].sku} — ${items[0].quantity} шт. Скан товара (+1) или следующая ячейка.`
+            : `Ячейка ${loc.code}: ${items[0].sku} уже в списке.`
         );
         return true;
       }
 
-      setOpMessage(
-        `Ячейка ${loc.code}: несколько товаров — выберите нужный${
-          cellWh && cellWh !== fromId ? `. Склад «Со склада» → ${warehouseName || cellWh}` : ''
-        }`
-      );
+      setOpMessage(`Ячейка ${loc.code}: несколько товаров — выберите нужный`);
       return true;
     },
-    [transferFromWarehouseId, transferToWarehouseId, addTransferItemFromProduct]
+    [
+      transferFromWarehouseId,
+      transferToWarehouseId,
+      addTransferItemFromProduct,
+      applyTransferDestinationCell,
+    ]
   );
 
   const submitTransferScan = useCallback(
@@ -5600,10 +5652,10 @@ export function WarehouseOperations({
       {mode === MODE_TRANSFER && (
         <div className="warehouse-ops-panel transfer-panel">
           <p className="warehouse-ops-hint">
-            Скан <strong>ячейки</strong> (склад «Со склада») → товар в ней (если несколько — выбрать) →
-            количество сканом ШК товара (+1) или вручную в таблице → следующая ячейка. В конце —
-            «Выполнить перемещение» (документ ПМ). Опционально: скан ячейки на складе «На склад» —
-            положить туда после перемещения.
+            Маршрут задаётся только полями «Со склада» / «На склад» — скан ячейки его не меняет.
+            Ячейка на складе-источнике берёт товар и остаток оттуда; ячейка на складе-получателе —
+            назначение и определение товара (остаток со склада-источника). Затем — «Выполнить
+            перемещение» (ПМ).
           </p>
 
           <div className="warehouse-ops-receipt-supplier-row" style={{ marginTop: 12 }}>
@@ -5733,18 +5785,47 @@ export function WarehouseOperations({
                       className="btn btn-secondary btn-sm"
                       disabled={opLoading}
                       onClick={async () => {
-                        const n = await putTransferFromActiveCell(it, it.quantity, {
-                          replaceQuantity: true,
-                        });
-                        if (n !== 0) {
-                          setOpMessage(
-                            `Из ${transferActiveCell.location.code}: ${it.sku} — ${it.quantity} шт`
+                        const pickMode = transferActiveCell.pickMode;
+                        if (pickMode === 'destination' || pickMode === 'identify') {
+                          const n = await addTransferItemFromProduct(
+                            { id: it.productId, sku: it.sku, name: it.name },
+                            {
+                              fromWarehouseId: transferFromWarehouseId,
+                              ...(pickMode === 'destination'
+                                ? {
+                                    toLocationId: transferActiveCell.location.id,
+                                    toLocationCode: transferActiveCell.location.code,
+                                  }
+                                : {}),
+                              quantity: 1,
+                            }
                           );
+                          if (n > 0) {
+                            setOpMessage(
+                              `Товар ${it.sku}: +${n} шт со склада-источника${
+                                pickMode === 'destination'
+                                  ? ` → ${transferActiveCell.location.code}`
+                                  : ''
+                              }`
+                            );
+                          }
+                        } else {
+                          const n = await putTransferFromActiveCell(it, it.quantity, {
+                            replaceQuantity: true,
+                          });
+                          if (n !== 0) {
+                            setOpMessage(
+                              `Из ${transferActiveCell.location.code}: ${it.sku} — ${it.quantity} шт`
+                            );
+                          }
                         }
                         window.setTimeout(() => transferScanInputRef.current?.focus(), 0);
                       }}
                     >
-                      {it.sku} · {it.quantity} шт
+                      {it.sku}
+                      {transferActiveCell.pickMode
+                        ? ''
+                        : ` · ${it.quantity} шт`}
                     </button>
                   ))}
                 </div>
