@@ -11,7 +11,10 @@ import { useWarehouses } from '../../hooks/useWarehouses';
 import { Button } from '../../components/common/Button/Button';
 import {
   calcPurchaseTotals,
+  collapsePurchaseRowsByProduct,
   componentQtyToKitUnits,
+  copyTextToClipboard,
+  expandCollapsedPurchaseItems,
   filterPurchaseRows,
   filterPurchaseRowsBySupplier,
   getPurchaseRowDisplayName,
@@ -28,6 +31,8 @@ import { FboOpenCalcSessionsBanner } from './FboOpenCalcSessionsBanner.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { isProfileProductSupplierBindingEnabled } from '../../utils/profileFlags.js';
 import './FboSupplies.css';
+
+import { appConfirm } from '../../utils/uiFeedback.js';
 
 function fmtMoney(n) {
   const v = Number(n);
@@ -58,6 +63,26 @@ export function FboPurchaseCalculation() {
   const location = useLocation();
   const { profile } = useAuth();
   const supplierBindingEnabled = isProfileProductSupplierBindingEnabled(profile);
+  const [copiedSkuKey, setCopiedSkuKey] = useState(null);
+  const copiedSkuTimerRef = useRef(null);
+
+  const copySku = useCallback(async (rowKey, sku) => {
+    const ok = await copyTextToClipboard(sku);
+    if (!ok) return;
+    if (copiedSkuTimerRef.current) clearTimeout(copiedSkuTimerRef.current);
+    setCopiedSkuKey(rowKey);
+    copiedSkuTimerRef.current = setTimeout(() => {
+      setCopiedSkuKey(null);
+      copiedSkuTimerRef.current = null;
+    }, 1200);
+  }, []);
+
+  useEffect(
+    () => () => {
+      if (copiedSkuTimerRef.current) clearTimeout(copiedSkuTimerRef.current);
+    },
+    []
+  );
   const sessionIdFromUrl = useMemo(() => {
     const q = new URLSearchParams(location.search).get('session');
     const n = q != null ? parseInt(q, 10) : NaN;
@@ -619,26 +644,40 @@ export function FboPurchaseCalculation() {
     [calc?.rows, selectedRowKeys]
   );
 
-  const selectedPurchaseItems = useMemo(
-    () =>
-      selectedPurchaseRows
-        .map((r) => {
-          const override = purchaseProductOverrideByKey[r.key];
-          return {
-            rowKey: r.key,
-            productId: override?.productId ?? r.productId,
-            quantity: purchaseOpen
-              ? parseDraftQty(purchaseDraftQty[r.key])
-              : Number(r.remainingToPurchase) || 0,
-          };
-        })
-        .filter((it) => it.quantity > 0),
-    [selectedPurchaseRows, purchaseOpen, purchaseDraftQty, purchaseProductOverrideByKey]
-  );
+  /** В предпросмотре: схлопнуть по товару; позиции с 0 к закупке — внизу. */
+  const purchasePreviewRows = useMemo(() => {
+    const collapsed = collapsePurchaseRowsByProduct(
+      selectedPurchaseRows,
+      purchaseProductOverrideByKey
+    );
+    return [...collapsed].sort((a, b) => {
+      const aNeed = (Number(a.remainingToPurchase) || 0) > 0 ? 0 : 1;
+      const bNeed = (Number(b.remainingToPurchase) || 0) > 0 ? 0 : 1;
+      if (aNeed !== bNeed) return aNeed - bNeed;
+      return String(a.productName || a.sku || '').localeCompare(
+        String(b.productName || b.sku || ''),
+        'ru'
+      );
+    });
+  }, [selectedPurchaseRows, purchaseProductOverrideByKey]);
+
+  const selectedPurchaseItems = useMemo(() => {
+    if (!purchaseOpen) return [];
+    return expandCollapsedPurchaseItems(
+      purchasePreviewRows,
+      purchaseDraftQty,
+      purchaseProductOverrideByKey
+    );
+  }, [purchaseOpen, purchasePreviewRows, purchaseDraftQty, purchaseProductOverrideByKey]);
 
   const openPurchaseModal = () => {
+    const collapsed = collapsePurchaseRowsByProduct(selectedPurchaseRows, {});
+    if (!collapsed.length) {
+      setErr('Нет выбранных позиций для закупки');
+      return;
+    }
     const draft = {};
-    for (const row of selectedPurchaseRows) {
+    for (const row of collapsed) {
       draft[row.key] = String(Math.max(0, Number(row.remainingToPurchase) || 0));
     }
     setPurchaseDraftQty(draft);
@@ -756,7 +795,7 @@ export function FboPurchaseCalculation() {
     const sid = session?.id ?? sessionIdFromUrl;
     if (!sid) return;
     if (
-      !window.confirm(
+      !await appConfirm(
         `Удалить расчёт №${sid}?\nЗакупки, созданные из него, останутся. Удаляется только книга расчёта.`
       )
     ) {
@@ -810,19 +849,14 @@ export function FboPurchaseCalculation() {
           }`}
           role="status"
         >
-          <div className="fbo-open-calc-sessions-banner__title">
-            Текущий расчёт закупки №{session.id}
-            {session.status === 'completed' ? ' · потребность закрыта' : ' · в работе'}
-          </div>
-          <p className="fbo-open-calc-sessions-banner__hint">
-            {selectableRows.filter(isRowPendingPurchase).length > 0
-              ? `Осталось оформить: ${selectableRows.filter(isRowPendingPurchase).length} поз. Прогресс сохраняется — можно вернуться позже через «Поставки FBO».`
-              : 'Расчётная потребность закрыта остатком или уже оформлена. Можно отметить позиции и закупить дополнительно.'}
-          </p>
-          <div className="fbo-open-calc-sessions-banner__actions">
+          <div className="fbo-open-calc-sessions-banner__head">
+            <div className="fbo-open-calc-sessions-banner__title">
+              Текущий расчёт закупки №{session.id}
+              {session.status === 'completed' ? ' · потребность закрыта' : ' · в работе'}
+            </div>
             <Button
               type="button"
-              variant="secondary"
+              variant="danger"
               size="small"
               className="fbo-open-calc-sessions-banner__delete"
               disabled={deletingSession}
@@ -831,6 +865,11 @@ export function FboPurchaseCalculation() {
               {deletingSession ? 'Удаление…' : 'Удалить расчёт'}
             </Button>
           </div>
+          <p className="fbo-open-calc-sessions-banner__hint">
+            {selectableRows.filter(isRowPendingPurchase).length > 0
+              ? `Осталось оформить: ${selectableRows.filter(isRowPendingPurchase).length} поз. Прогресс сохраняется — можно вернуться позже через «Поставки FBO».`
+              : 'Расчётная потребность закрыта остатком или уже оформлена. Можно отметить позиции и закупить дополнительно.'}
+          </p>
         </div>
       ) : null}
 
@@ -845,10 +884,13 @@ export function FboPurchaseCalculation() {
       {calc?.fboWarehouse ? (
         <p className="fbo-packing-hint">
           Склад FBO: <strong>{calc.fboWarehouse.label}</strong>. Колонка «В поставках» — сумма по
-          поставкам. К закупке = в поставках − наличие − в пути − уже оформлено. Позиция уходит вниз,
-          только когда во всех поставках 0. Удалённую (0) позицию можно восстановить кнопкой ↶.
-          Отметьте галочками позиции и создайте закупку у нужного поставщика; можно несколько закупок
-          на одну сессию. Комплекты показаны отдельной строкой; ниже — комплектующие к закупке.
+          поставкам. «Доступно» — свободный остаток на FBO (наличие минус весь резерв). «К закупке»
+          дополнительно учитывает резерв этих поставок, чтобы не закупать уже зарезервированное. К
+          закупке = в поставках − (свободные + резерв этих поставок) − в пути − уже оформлено.
+          Позиция уходит вниз, только когда во всех поставках 0. Удалённую (0) позицию можно
+          восстановить кнопкой ↶. Отметьте галочками позиции и создайте закупку у нужного
+          поставщика; можно несколько закупок на одну сессию. Комплекты показаны отдельной строкой;
+          ниже — комплектующие к закупке.
         </p>
       ) : null}
 
@@ -918,7 +960,9 @@ export function FboPurchaseCalculation() {
                 <th title="Сумма количеств по всем поставкам">В поставках</th>
                 <th>К закупке</th>
                 <th title="Сколько уже оформили закупками в этой сессии расчёта">Закуплено</th>
-                <th title="Свободное наличие на складе FBO (без резерва других поставок)">Наличие</th>
+                <th title="Свободный остаток на складе FBO (наличие минус весь резерв), как в остатках">
+                  Доступно
+                </th>
                 <th title="Свободно в открытых закупках на склад FBO. Часть «в пути» может быть уже занята другими поставками — тогда свободно меньше, чем закуплено">
                   В пути
                 </th>
@@ -1020,7 +1064,33 @@ export function FboPurchaseCalculation() {
                       </div>
                     )}
                   </td>
-                  <td>{row.sku || '—'}</td>
+                  <td>
+                    {row.sku ? (
+                      <button
+                        type="button"
+                        className={[
+                          'fbo-pc-sku-copy',
+                          copiedSkuKey === row.key ? 'fbo-pc-sku-copy--done' : '',
+                        ]
+                          .filter(Boolean)
+                          .join(' ')}
+                        title={
+                          copiedSkuKey === row.key
+                            ? 'Скопировано'
+                            : 'Нажмите, чтобы скопировать артикул'
+                        }
+                        aria-label={`Скопировать артикул ${row.sku}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          copySku(row.key, row.sku);
+                        }}
+                      >
+                        {copiedSkuKey === row.key ? 'Скопировано' : row.sku}
+                      </button>
+                    ) : (
+                      '—'
+                    )}
+                  </td>
                   <td>
                     <strong>{row.supplyQtyTotal ?? 0}</strong>
                     {isKitHeader ? <span className="text-muted small"> компл.</span> : null}
@@ -1172,7 +1242,7 @@ export function FboPurchaseCalculation() {
       <FboPurchaseCreateModal
         isOpen={purchaseOpen}
         saving={purchaseSaving}
-        rows={selectedPurchaseRows}
+        rows={purchasePreviewRows}
         qtyByKey={purchaseDraftQty}
         productOverrideByKey={purchaseProductOverrideByKey}
         onQtyChange={(rowKey, value) => {

@@ -597,17 +597,29 @@
   font-size: 14px;
 }
 
+.fbo-open-calc-sessions-banner__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 4px;
+}
+
 .fbo-open-calc-sessions-banner__title {
   font-size: 15px;
   font-weight: 600;
   color: var(--brand, #1faa6e);
-  margin-bottom: 4px;
+  margin: 0;
+  flex: 1;
+  min-width: 0;
+  font-family: var(--font-sans, inherit);
 }
 
 .fbo-open-calc-sessions-banner__hint {
-  margin: 0 0 10px;
+  margin: 0;
   font-size: 13px;
   color: #475569;
+  font-family: var(--font-sans, inherit);
 }
 
 .fbo-open-calc-sessions-banner__item {
@@ -618,8 +630,7 @@
 }
 
 .fbo-open-calc-sessions-banner__delete {
-  color: #b91c1c;
-  border-color: #fca5a5;
+  flex-shrink: 0;
 }
 
 .fbo-open-calc-sessions-banner__actions {

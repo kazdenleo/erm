@@ -299,6 +299,33 @@ export function kitUnitsToComponentQty(kitQty, perKit) {
   return Math.max(0, Number(kitQty) || 0) * Math.max(1, Number(perKit) || 1);
 }
 
+export async function copyTextToClipboard(text) {
+  const value = String(text || '').trim();
+  if (!value) return false;
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(value);
+      return true;
+    }
+  } catch {
+    /* fallback below */
+  }
+  try {
+    const el = document.createElement('textarea');
+    el.value = value;
+    el.setAttribute('readonly', '');
+    el.style.position = 'fixed';
+    el.style.left = '-9999px';
+    document.body.appendChild(el);
+    el.select();
+    const ok = document.execCommand('copy');
+    document.body.removeChild(el);
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
 export function getPurchaseRowDisplayName(row) {
   const raw = String(row?.productName ?? '').trim();
   if (!raw) return '—';
@@ -310,6 +337,97 @@ export function getPurchaseRowDisplayName(row) {
     return first;
   }
   return first;
+}
+
+/**
+ * Схлопнуть строки предпросмотра закупки по productId (один товар из разных комплектов → одна строка).
+ * @param {object[]} rows
+ * @param {Record<string, { productId?: number, name?: string, sku?: string, cost?: number }>} [overrideByKey]
+ */
+export function collapsePurchaseRowsByProduct(rows, overrideByKey = {}) {
+  const map = new Map();
+  for (const row of Array.isArray(rows) ? rows : []) {
+    const override = overrideByKey?.[row.key];
+    const productId = Number(override?.productId ?? row.productId);
+    if (!Number.isFinite(productId) || productId < 1) continue;
+    const key = `p:${productId}`;
+    const rem = Math.max(0, Number(row.remainingToPurchase ?? row.toPurchase) || 0);
+    const need = Math.max(0, Number(row.supplyQtyTotal) || 0);
+    const purchased = Math.max(0, Number(row.purchasedQty) || 0);
+    const part = { rowKey: row.key, remaining: rem };
+    if (!map.has(key)) {
+      map.set(key, {
+        ...row,
+        key,
+        productId,
+        productName: override?.name || row.productName,
+        sku: override?.sku || row.sku,
+        cost: override?.cost != null ? Number(override.cost) : row.cost,
+        rowType: 'plain',
+        isKitComponentRow: false,
+        isKitHeader: false,
+        kitSources: [],
+        sourceKeys: [row.key],
+        sourceParts: [part],
+        remainingToPurchase: rem,
+        toPurchase: rem,
+        supplyQtyTotal: need,
+        purchasedQty: purchased,
+      });
+    } else {
+      const agg = map.get(key);
+      agg.sourceKeys.push(row.key);
+      agg.sourceParts.push(part);
+      agg.remainingToPurchase += rem;
+      agg.toPurchase += rem;
+      agg.supplyQtyTotal += need;
+      agg.purchasedQty += purchased;
+      if (override?.name) agg.productName = override.name;
+      if (override?.sku) agg.sku = override.sku;
+      if (override?.cost != null) agg.cost = Number(override.cost);
+    }
+  }
+  return [...map.values()];
+}
+
+/**
+ * Распределить итоговое qty схлопнутой строки по исходным rowKey (FIFO по remaining).
+ * @returns {{ rowKey: string, productId: number, quantity: number }[]}
+ */
+export function expandCollapsedPurchaseItems(collapsedRows, qtyByKey, overrideByKey = {}) {
+  const items = [];
+  for (const row of Array.isArray(collapsedRows) ? collapsedRows : []) {
+    const raw = qtyByKey?.[row.key];
+    let left =
+      raw === '' || raw == null
+        ? 0
+        : Math.max(0, Math.min(99999, Math.floor(Number(raw)) || 0));
+    if (left < 1) continue;
+    const productId = Number(overrideByKey?.[row.key]?.productId ?? row.productId);
+    if (!Number.isFinite(productId) || productId < 1) continue;
+    const parts =
+      Array.isArray(row.sourceParts) && row.sourceParts.length
+        ? row.sourceParts
+        : (row.sourceKeys || [row.key]).map((rowKey) => ({ rowKey, remaining: left }));
+    for (let i = 0; i < parts.length; i += 1) {
+      if (left < 1) break;
+      const part = parts[i];
+      const rowKey = String(part?.rowKey || '').trim();
+      if (!rowKey) continue;
+      const rem = Math.max(0, Number(part?.remaining) || 0);
+      const isLast = i === parts.length - 1;
+      const take = isLast ? left : Math.min(left, rem);
+      if (take < 1) continue;
+      items.push({ rowKey, productId, quantity: take });
+      left -= take;
+    }
+    if (left > 0 && parts[0]?.rowKey) {
+      const first = items.find((it) => it.rowKey === String(parts[0].rowKey));
+      if (first) first.quantity += left;
+      else items.push({ rowKey: String(parts[0].rowKey), productId, quantity: left });
+    }
+  }
+  return items;
 }
 
 export function sortPurchaseRows(rows) {

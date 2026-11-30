@@ -2,10 +2,14 @@
  * Предпросмотр позиций перед созданием закупки из расчёта FBO
  */
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Modal } from '../../components/common/Modal/Modal';
 import { Button } from '../../components/common/Button/Button';
-import { getPurchaseRowDisplayName, rowMatchesPurchaseSearch } from './fboPurchaseCalcUtils';
+import {
+  copyTextToClipboard,
+  getPurchaseRowDisplayName,
+  rowMatchesPurchaseSearch,
+} from './fboPurchaseCalcUtils';
 
 function fmtMoney(n) {
   const v = Number(n);
@@ -42,10 +46,22 @@ export function FboPurchaseCreateModal({
   onConfirm,
 }) {
   const [search, setSearch] = useState('');
+  const [copiedSkuKey, setCopiedSkuKey] = useState(null);
+  const copiedSkuTimerRef = useRef(null);
 
   useEffect(() => {
-    if (isOpen) setSearch('');
+    if (isOpen) {
+      setSearch('');
+      setCopiedSkuKey(null);
+    }
   }, [isOpen]);
+
+  useEffect(
+    () => () => {
+      if (copiedSkuTimerRef.current) clearTimeout(copiedSkuTimerRef.current);
+    },
+    []
+  );
 
   const totals = useMemo(() => {
     return rows.reduce(
@@ -82,8 +98,9 @@ export function FboPurchaseCreateModal({
       size="xl"
     >
       <p className="text-muted small" style={{ marginTop: 0 }}>
-        Проверьте количества перед созданием закупки. «Итого к закупке» можно изменить — в документ
-        попадут только строки с количеством больше нуля.
+        Проверьте количества перед созданием закупки. Одинаковые товары схлопнуты в одну строку;
+        позиции с 0 к закупке — внизу. «Итого к закупке» можно изменить — в документ попадут только
+        строки с количеством больше нуля.
       </p>
 
       {error ? <div className="alert alert-danger py-2">{error}</div> : null}
@@ -111,8 +128,11 @@ export function FboPurchaseCreateModal({
             <tr>
               <th>Товар</th>
               <th>Артикул</th>
-              <th className="text-end" title="Остаток на складе">
-                Наличие
+              <th
+                className="text-end"
+                title="Свободный остаток на складе FBO (наличие минус весь резерв)"
+              >
+                Доступно
               </th>
               <th className="text-end" title="Сумма по выбранным поставкам FBO">
                 Нужно для поставок
@@ -170,7 +190,39 @@ export function FboPurchaseCreateModal({
                         <div className="text-muted small">Уже оформлено: {purchased} шт.</div>
                       ) : null}
                     </td>
-                    <td>{displaySku}</td>
+                    <td>
+                      {displaySku && displaySku !== '—' ? (
+                        <button
+                          type="button"
+                          className={[
+                            'fbo-pc-sku-copy',
+                            copiedSkuKey === row.key ? 'fbo-pc-sku-copy--done' : '',
+                          ]
+                            .filter(Boolean)
+                            .join(' ')}
+                          title={
+                            copiedSkuKey === row.key
+                              ? 'Скопировано'
+                              : 'Нажмите, чтобы скопировать артикул'
+                          }
+                          aria-label={`Скопировать артикул ${displaySku}`}
+                          onClick={async () => {
+                            const ok = await copyTextToClipboard(displaySku);
+                            if (!ok) return;
+                            if (copiedSkuTimerRef.current) clearTimeout(copiedSkuTimerRef.current);
+                            setCopiedSkuKey(row.key);
+                            copiedSkuTimerRef.current = setTimeout(() => {
+                              setCopiedSkuKey(null);
+                              copiedSkuTimerRef.current = null;
+                            }, 1200);
+                          }}
+                        >
+                          {copiedSkuKey === row.key ? 'Скопировано' : displaySku}
+                        </button>
+                      ) : (
+                        '—'
+                      )}
+                    </td>
                     <td className="text-end">{row.onHand ?? 0}</td>
                     <td className="text-end">{row.supplyQtyTotal ?? 0}</td>
                     <td className="text-end">{row.incoming ?? 0}</td>
