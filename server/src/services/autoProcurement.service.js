@@ -24,6 +24,7 @@ import { loadWarehouseWeekendDays } from '../utils/warehouseProcurementCalendar.
 import { computeProcurementDeficit } from '../utils/orderProcurementCoverage.js';
 import { isProfileSupplierSyncEnabled } from '../utils/profileSupplierSync.js';
 import { hasRecentSupplierAccept } from '../utils/recentSupplierAccept.js';
+import { hasSupplierOrderSubmissionForOrderDb } from '../utils/supplierOrderSubmitGuard.js';
 import { isKitProductId, getKitComponents } from './kitStock.service.js';
 import {
   supplierPreSubmitRequired,
@@ -122,6 +123,14 @@ async function purchasedQtyInOpenPurchases(profileId, orderDbId, productId) {
   if (!Number.isFinite(oid) || oid < 1 || !Number.isFinite(pid) || pid < 1) return 0;
 
   if (hasRecentSupplierAccept(profileId, oid, pid)) {
+    const o = await query(`SELECT COALESCE(quantity, 1)::int AS order_qty FROM orders WHERE id = $1`, [
+      oid,
+    ]);
+    return Math.max(0, Number(o.rows?.[0]?.order_qty) || 1);
+  }
+
+  // Durable claim/отправка переживает смену закупки — не открываем дефицит повторно.
+  if (await hasSupplierOrderSubmissionForOrderDb(profileId, oid, pid)) {
     const o = await query(`SELECT COALESCE(quantity, 1)::int AS order_qty FROM orders WHERE id = $1`, [
       oid,
     ]);

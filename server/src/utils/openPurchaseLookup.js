@@ -15,6 +15,47 @@ import {
   isPurchaseCreatedInProcurementWindow,
 } from './supplierProcurementArrival.js';
 import { loadWarehouseWeekendDays } from './warehouseProcurementCalendar.js';
+import { trySessionAdvisoryLock } from './sessionAdvisoryLock.js';
+
+/** Namespace сессионного lock: создание/поиск open-закупки на profile+supplier+bucket. */
+export const OPEN_PURCHASE_LOCK_NS = 8843213;
+
+export function hashOpenPurchaseBucketLockKey({
+  profileId,
+  supplierId,
+  arrivalBucket,
+  warehouseId = null,
+}) {
+  const wid =
+    warehouseId != null && Number.isFinite(Number(warehouseId)) && Number(warehouseId) > 0
+      ? Number(warehouseId)
+      : 0;
+  const s = `${Number(profileId) || 0}|${Number(supplierId) || 0}|${String(arrivalBucket || '').trim()}|${wid}`;
+  let hash = 0;
+  for (let i = 0; i < s.length; i += 1) {
+    hash = (hash * 31 + s.charCodeAt(i)) | 0;
+  }
+  return Math.abs(hash) % 2147483647;
+}
+
+/**
+ * Сериализует find/create open-закупки: два параллельных прогона не создадут две open.
+ * @returns {Promise<(() => Promise<void>) | null>}
+ */
+export async function tryOpenPurchaseBucketLock({
+  profileId,
+  supplierId,
+  arrivalBucket,
+  warehouseId = null,
+}) {
+  const key = hashOpenPurchaseBucketLockKey({
+    profileId,
+    supplierId,
+    arrivalBucket,
+    warehouseId,
+  });
+  return trySessionAdvisoryLock(OPEN_PURCHASE_LOCK_NS, key);
+}
 
 function parseApiConfig(raw) {
   if (!raw) return {};

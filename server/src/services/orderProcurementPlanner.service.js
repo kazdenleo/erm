@@ -31,6 +31,7 @@ import {
   orderMarketplaceToDb,
 } from '../utils/orderPurchaseLookup.js';
 import { findOpenAutoPurchaseId } from '../utils/openPurchaseLookup.js';
+import { hasSupplierOrderSubmissionForOrderDb } from '../utils/supplierOrderSubmitGuard.js';
 import { isKitProductId, getKitComponents } from './kitStock.service.js';
 import { canonicalSupplierApiCode } from '../repositories/suppliers.repository.pg.js';
 import { resolveSupplierOrderAdapter } from './supplierOrderAdapters/index.js';
@@ -39,7 +40,7 @@ import {
   trySubmitPurchaseToSupplier,
 } from './supplierOrderPlacement.service.js';
 import { loadSupplierReliabilityScores } from './supplierReliability.service.js';
-import { resolveSupplierWarehouseNameForMainWarehouse } from '../utils/citySupplierWarehouse.js';
+import { resolveSupplierWarehouseNameForMainWarehouse } from '../utils/citySupplierWarehouse.js';';
 
 function supplierSupportsApiOrder(supplier) {
   const code = canonicalSupplierApiCode(supplier?.code);
@@ -691,6 +692,15 @@ async function effectivePurchasedQty(
   const reserved = Math.max(0, Math.floor(Number(reservedQty) || 0));
   const st = String(orderStatus ?? '').trim().toLowerCase();
   const stillNeedsStock = st === '' || st === 'new' || st === 'in_procurement';
+
+  // Durable claim/отправка — даже если purchase_items уже переписали.
+  if (await hasSupplierOrderSubmissionForOrderDb(profileId, orderDbId, productId)) {
+    const o = await query(
+      `SELECT COALESCE(quantity, 1)::int AS order_qty FROM orders WHERE id = $1`,
+      [orderDbId]
+    );
+    return Math.max(recorded, Math.max(0, Number(o.rows?.[0]?.order_qty) || 1));
+  }
 
   const linked = await query(
     `SELECT

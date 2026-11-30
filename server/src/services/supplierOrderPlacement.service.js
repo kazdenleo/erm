@@ -27,6 +27,15 @@ import { orderMarketplaceToDb } from '../utils/orderPurchaseLookup.js';
 import { trySessionAdvisoryLock } from '../utils/sessionAdvisoryLock.js';
 import { reliabilityEventTypeFromSubmit } from '../utils/supplierReliability.js';
 import { recordSupplierReliabilityEvent } from './supplierReliability.service.js';
+import {
+  pendingSubmissionKeysFromLines,
+  claimSupplierOrderSubmissions,
+  finalizeSupplierOrderSubmissions,
+  releaseSupplierOrderSubmissionClaims,
+  filterLinesToClaimedKeys,
+  basketByProductFromAdapterLines,
+  keysForAcceptedProducts,
+} from '../utils/supplierOrderSubmitGuard.js';
 
 function noteSupplierSubmitReliability({
   supplierId,
@@ -940,6 +949,70 @@ export async function trySubmitPurchaseToSupplier({
     };
   }
 
+  const submitProfileId = ctx.purchase.profile_id ?? profileId;
+  const durableKeys = pendingSubmissionKeysFromLines(linesToSubmit, { force: Boolean(force) });
+  let durableClaimedKeys = [];
+  if (durableKeys.length) {
+    const durable = await claimSupplierOrderSubmissions({
+      profileId: submitProfileId,
+      purchaseId: pid,
+      keys: durableKeys,
+      force: Boolean(force),
+    });
+    durableClaimedKeys = durable.claimed || [];
+    if (!durableClaimedKeys.length) {
+      await releaseClaimIfNeeded();
+      const blockedSample = (durable.blocked || [])
+        .slice(0, 3)
+        .map((b) => b.orderId)
+        .filter(Boolean)
+        .join(', ');
+      logger.info('[SupplierOrderPlacement] durable claim blocked — skip Basket_Add', {
+        purchaseId: pid,
+        supplierId: sid,
+        blocked: durable.blocked?.length || 0,
+        sample: blockedSample || null,
+      });
+      return {
+        submitted: false,
+        skipped: true,
+        reason: 'already_submitted',
+        message: blockedSample
+          ? `Заказ(ы) ${blockedSample} уже отправлены или отправляются поставщику`
+          : 'Эти заказы уже отправлены или отправляются поставщику',
+        supplierName: ctx.supplier.name,
+        supplierCode: apiCode,
+        purchaseId: pid,
+        orderScope: orderScoped ? orderScope : undefined,
+      };
+    }
+    if (durable.blocked?.length) {
+      logger.info('[SupplierOrderPlacement] durable claim partial', {
+        purchaseId: pid,
+        claimed: durableClaimedKeys.length,
+        blocked: durable.blocked.length,
+      });
+    }
+    const filtered = filterLinesToClaimedKeys(linesToSubmit, durableClaimedKeys);
+    if (!filtered.length) {
+      await releaseSupplierOrderSubmissionClaims({
+        profileId: submitProfileId,
+        keys: durableClaimedKeys,
+      }).catch(() => {});
+      await releaseClaimIfNeeded();
+      return {
+        submitted: false,
+        skipped: true,
+        reason: 'already_submitted',
+        message: 'Нет позиций для отправки поставщику (уже заняты антидублем)',
+        supplierName: ctx.supplier.name,
+        supplierCode: apiCode,
+        purchaseId: pid,
+      };
+    }
+    linesToSubmit = filtered;
+  }
+
   logger.info('[SupplierOrderPlacement] submitting purchase', {
     purchaseId: pid,
     supplierId: sid,
@@ -949,12 +1022,61 @@ export async function trySubmitPurchaseToSupplier({
     appendOnly,
     orderScoped,
     orderId: orderScope?.orderId ?? null,
-    profileId: ctx.purchase.profile_id ?? profileId,
+    profileId: submitProfileId,
+    durableClaims: durableClaimedKeys.length,
   });
 
   let claimedWithoutForce = claim.claimed && !claim.force && !claim.appendOnly && !claim.orderScoped;
   let adapterResult = null;
   let ambiguousMarked = false;
+  const releaseDurableClaims = async () => {
+    if (!durableClaimedKeys.length) return;
+    await releaseSupplierOrderSubmissionClaims({
+      profileId: submitProfileId,
+      keys: durableClaimedKeys,
+    }).catch(() => {});
+    durableClaimedKeys = [];
+  };
+  const finalizeDurableClaims = async (adapterLines, { allKeys = false } = {}) => {
+    if (!durableClaimedKeys.length) return;
+    const acceptedIds = new Set(
+      (adapterLines || [])
+        .map((l) => Number(l?.productId ?? l?.product_id))
+        .filter((n) => Number.isFinite(n) && n > 0)
+    );
+    const keysToFinalize = allKeys
+      ? durableClaimedKeys
+      : keysForAcceptedProducts(durableClaimedKeys, acceptedIds);
+    const keysToRelease = allKeys
+      ? []
+      : durableClaimedKeys.filter(
+          (k) => !keysToFinalize.some(
+            (f) =>
+              f.productId === k.productId &&
+              f.orderId === k.orderId &&
+              f.marketplace === k.marketplace
+          )
+        );
+    if (keysToFinalize.length) {
+      await finalizeSupplierOrderSubmissions({
+        profileId: submitProfileId,
+        keys: keysToFinalize,
+        basketByProduct: basketByProductFromAdapterLines(adapterLines),
+      }).catch((e) => {
+        logger.error('[SupplierOrderPlacement] durable finalize failed', {
+          purchaseId: pid,
+          message: e?.message || String(e),
+        });
+      });
+    }
+    if (keysToRelease.length) {
+      await releaseSupplierOrderSubmissionClaims({
+        profileId: submitProfileId,
+        keys: keysToRelease,
+      }).catch(() => {});
+    }
+    durableClaimedKeys = [];
+  };
   try {
     adapterResult = await adapter({
       purchase: ctx.purchase,
@@ -964,8 +1086,9 @@ export async function trySubmitPurchaseToSupplier({
       supplier: ctx.supplier,
     });
     if (shouldMarkPurchaseSupplierSubmitted(adapterResult)) {
+      await finalizeDurableClaims(adapterResult.lines);
       await rememberAcceptsFromSubmittedLines(
-        ctx.purchase.profile_id ?? profileId,
+        submitProfileId,
         linesToSubmit,
         adapterResult.lines
       );
@@ -1008,13 +1131,15 @@ export async function trySubmitPurchaseToSupplier({
       }
       await resolveRuntimeNotificationsForOrders({
         type: 'supplier_order_submit_failed',
-        profileId: ctx.purchase.profile_id ?? profileId,
+        profileId: submitProfileId,
         orderIds: acceptedOrderIds(linesToSubmit, adapterResult.lines, orderScoped ? orderScope : null),
       }).catch(() => {});
       claimedWithoutForce = false;
     } else if (adapterResult?.ambiguousSuccess) {
+      // Таймаут после возможного Basket_Add — не отпускаем claim, помечаем submitted.
+      await finalizeDurableClaims(linesToSubmit, { allKeys: true });
       await rememberAcceptsFromSubmittedLines(
-        ctx.purchase.profile_id ?? profileId,
+        submitProfileId,
         linesToSubmit,
         linesToSubmit.map((l) => ({
           productId: l.product_id ?? l.productId,
@@ -1044,8 +1169,11 @@ export async function trySubmitPurchaseToSupplier({
         });
       }
     } else if (claimedWithoutForce) {
+      await releaseDurableClaims();
       await releasePurchaseSupplierSubmitClaim(pid);
       claimedWithoutForce = false;
+    } else {
+      await releaseDurableClaims();
     }
     const oid = orderScope?.orderId ? String(orderScope.orderId) : null;
     let msg = adapterResult?.message;
@@ -1101,11 +1229,12 @@ export async function trySubmitPurchaseToSupplier({
     });
     return submitOut;
   } catch (e) {
-    if (claimedWithoutForce) {
-      await releasePurchaseSupplierSubmitClaim(pid).catch(() => {});
-    }
     // Если адаптер уже принял позиции, не маскируем это под полный провал.
     if (adapterResult && shouldMarkPurchaseSupplierSubmitted(adapterResult)) {
+      await finalizeDurableClaims(adapterResult.lines).catch(() => {});
+      if (claimedWithoutForce) {
+        claimedWithoutForce = false;
+      }
       logger.error('[SupplierOrderPlacement] error after supplier accept', {
         purchaseId: pid,
         supplierCode: apiCode,
@@ -1122,11 +1251,15 @@ export async function trySubmitPurchaseToSupplier({
       };
       noteSupplierSubmitReliability({
         supplierId: sid,
-        profileId: ctx.purchase.profile_id ?? profileId,
+        profileId: submitProfileId,
         purchaseId: pid,
         supplierSubmit: acceptOut,
       });
       return acceptOut;
+    }
+    await releaseDurableClaims().catch(() => {});
+    if (claimedWithoutForce) {
+      await releasePurchaseSupplierSubmitClaim(pid).catch(() => {});
     }
     logger.error('[SupplierOrderPlacement] adapter error', {
       purchaseId: pid,
@@ -1142,7 +1275,7 @@ export async function trySubmitPurchaseToSupplier({
     };
     noteSupplierSubmitReliability({
       supplierId: sid,
-      profileId: ctx.purchase.profile_id ?? profileId,
+      profileId: submitProfileId,
       purchaseId: pid,
       supplierSubmit: errOut,
     });

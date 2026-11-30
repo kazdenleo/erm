@@ -26,7 +26,12 @@ import {
   enrichProcurementNote,
   upgradeLegacyPurchaseArrivalNote,
   resolveArrivalBucketForSupplier,
+  findOpenAutoPurchaseId,
+  tryOpenPurchaseBucketLock,
+  normalizeArrivalBucket,
 } from '../utils/openPurchaseLookup.js';
+import { loadWarehouseWeekendDays } from '../utils/warehouseProcurementCalendar.js';
+import { parseArrivalBucketFromPurchaseNote } from '../utils/supplierProcurementArrival.js';
 import { orderIdsForPurchaseLookup } from '../utils/orderPurchaseLookup.js';
 import { addRuntimeNotification } from '../utils/runtime-notifications.js';
 import logger from '../utils/logger.js';
@@ -3295,7 +3300,8 @@ class PurchasesService {
     let warehouseNameForSubmit = supplierWarehouseName || null;
     const shipDateForPurchase = shipDate || null;
     const plannedDeliveryForPurchase = plannedDeliveryDate || null;
-    const createdNew =
+    // Может стать false, если под bucket-lock нашли уже открытую закупку.
+    let createdNew =
       existingPurchaseId == null || String(existingPurchaseId).trim() === '';
 
     if (!createdNew) {
@@ -3408,20 +3414,99 @@ class PurchasesService {
             warehouseId,
             profileId: prof,
           });
-          const created = await this.create(
-            {
-              supplierId,
-              organizationId,
+          const bucket =
+            parseArrivalBucketFromPurchaseNote(enrichedNote) ||
+            (await resolveArrivalBucketForSupplier({
+              supplierId: sidForNote,
               warehouseId,
-              items: itemsToProcess,
-              note: enrichedNote,
-              supplierWarehouseName: warehouseNameForSubmit,
-              shipDate: shipDateForPurchase,
-              plannedDeliveryDate: plannedDeliveryForPurchase,
-            },
-            { userId, profileId, lightIncoming: true }
-          );
-          purchaseId = created?.id;
+              profileId: prof,
+            }));
+          const widNum =
+            warehouseId != null && warehouseId !== '' ? Number(warehouseId) : null;
+          let releaseBucketLock = null;
+          try {
+            if (sidForNote && bucket && Number.isFinite(prof)) {
+              // Ждём слот: параллельные автозакупки не должны создать две open.
+              for (let attempt = 0; attempt < 40 && !releaseBucketLock; attempt += 1) {
+                releaseBucketLock = await tryOpenPurchaseBucketLock({
+                  profileId: prof,
+                  supplierId: sidForNote,
+                  arrivalBucket: bucket,
+                  warehouseId: widNum,
+                });
+                if (!releaseBucketLock) {
+                  await new Promise((r) => setTimeout(r, 50 + attempt * 25));
+                }
+              }
+              if (releaseBucketLock) {
+                const weekendDays =
+                  Number.isFinite(widNum) && widNum > 0
+                    ? await loadWarehouseWeekendDays(widNum, prof)
+                    : null;
+                const openId = await transaction(async (client) =>
+                  findOpenAutoPurchaseId(client, {
+                    profileId: prof,
+                    supplierId: sidForNote,
+                    arrivalBucket: normalizeArrivalBucket(bucket),
+                    warehouseId: widNum,
+                    warehouseWeekendDays: weekendDays,
+                  })
+                );
+                if (openId) {
+                  purchaseId = openId;
+                  createdNew = false;
+                  await transaction(async (client) => {
+                    await assertPurchaseInProfile(client, purchaseId, prof);
+                    await assertPurchaseNotArchivedInTx(client, purchaseId);
+                  });
+                  await this.appendDraftItems(purchaseId, { items: itemsToProcess }, {
+                    profileId,
+                    lightIncoming: true,
+                  });
+                  if (
+                    warehouseNameForSubmit ||
+                    shipDateForPurchase ||
+                    plannedDeliveryForPurchase
+                  ) {
+                    await query(
+                      `UPDATE purchases SET
+                         ship_date = COALESCE($2::date, ship_date),
+                         planned_delivery_date = COALESCE($3::date, planned_delivery_date),
+                         supplier_warehouse_name = COALESCE($4, supplier_warehouse_name),
+                         updated_at = CURRENT_TIMESTAMP
+                       WHERE id = $1`,
+                      [
+                        purchaseId,
+                        shipDateForPurchase || null,
+                        plannedDeliveryForPurchase || null,
+                        warehouseNameForSubmit || null,
+                      ]
+                    );
+                  }
+                }
+              }
+            }
+            if (!purchaseId) {
+              const created = await this.create(
+                {
+                  supplierId,
+                  organizationId,
+                  warehouseId,
+                  items: itemsToProcess,
+                  note: enrichedNote,
+                  supplierWarehouseName: warehouseNameForSubmit,
+                  shipDate: shipDateForPurchase,
+                  plannedDeliveryDate: plannedDeliveryForPurchase,
+                },
+                { userId, profileId, lightIncoming: true }
+              );
+              purchaseId = created?.id;
+            }
+          } finally {
+            if (releaseBucketLock) {
+              await releaseBucketLock().catch(() => {});
+            }
+          }
         }
         purchaseIdCached = purchaseId;
         purchaseMutated = true;
