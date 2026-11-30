@@ -178,8 +178,7 @@
   justify-content: center;
   gap: 2px;
   min-height: calc(1.5em + 0.5rem + 2px);
-  height: auto;
-  background: #f8fafc;
+  padding: 0.25rem 0;
   color: #334155;
   cursor: default;
 }

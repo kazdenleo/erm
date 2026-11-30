@@ -1281,56 +1281,6 @@ export function FboSupplyDetail() {
       <>
       <div className="fbo-supply-meta">
         <div>
-          <label>Объём</label>
-          <div
-            className="form-control form-control-sm fbo-supply-meta-readonly"
-            title={
-              supplyPhysicalTotals.missingVolumeLines > 0
-                ? `Без объёма в карточке: ${supplyPhysicalTotals.missingVolumeLines} поз.`
-                : 'По габаритам/объёму из карточек товаров'
-            }
-          >
-            <span>
-              по плану <strong>{fmtVolumeL(supplyPhysicalTotals.plannedVolumeL)}</strong>
-            </span>
-            {supplyPhysicalTotals.hasPacking ? (
-              <span className="fbo-supply-meta-readonly__sub">
-                в ГМ {fmtVolumeL(supplyPhysicalTotals.packedVolumeL)}
-              </span>
-            ) : null}
-            {supplyPhysicalTotals.missingVolumeLines > 0 ? (
-              <span className="fbo-supply-meta-readonly__hint">
-                без данных: {supplyPhysicalTotals.missingVolumeLines}
-              </span>
-            ) : null}
-          </div>
-        </div>
-        <div>
-          <label>Вес</label>
-          <div
-            className="form-control form-control-sm fbo-supply-meta-readonly"
-            title={
-              supplyPhysicalTotals.missingWeightLines > 0
-                ? `Без веса в карточке: ${supplyPhysicalTotals.missingWeightLines} поз.`
-                : 'По весу из карточек товаров'
-            }
-          >
-            <span>
-              по плану <strong>{fmtWeightG(supplyPhysicalTotals.plannedWeightG)}</strong>
-            </span>
-            {supplyPhysicalTotals.hasPacking ? (
-              <span className="fbo-supply-meta-readonly__sub">
-                в ГМ {fmtWeightG(supplyPhysicalTotals.packedWeightG)}
-              </span>
-            ) : null}
-            {supplyPhysicalTotals.missingWeightLines > 0 ? (
-              <span className="fbo-supply-meta-readonly__hint">
-                без данных: {supplyPhysicalTotals.missingWeightLines}
-              </span>
-            ) : null}
-          </div>
-        </div>
-        <div>
           <label>Маркетплейс</label>
           <select
             className="form-select form-select-sm"
@@ -1538,6 +1488,56 @@ export function FboSupplyDetail() {
             placeholder="Произвольный комментарий к поставке"
             rows={3}
           />
+        </div>
+        <div>
+          <label>Объём</label>
+          <div
+            className="fbo-supply-meta-readonly"
+            title={
+              supplyPhysicalTotals.missingVolumeLines > 0
+                ? `Без объёма в карточке: ${supplyPhysicalTotals.missingVolumeLines} поз.`
+                : 'По габаритам/объёму из карточек товаров'
+            }
+          >
+            <span>
+              по плану <strong>{fmtVolumeL(supplyPhysicalTotals.plannedVolumeL)}</strong>
+            </span>
+            {supplyPhysicalTotals.hasPacking ? (
+              <span className="fbo-supply-meta-readonly__sub">
+                в ГМ {fmtVolumeL(supplyPhysicalTotals.packedVolumeL)}
+              </span>
+            ) : null}
+            {supplyPhysicalTotals.missingVolumeLines > 0 ? (
+              <span className="fbo-supply-meta-readonly__hint">
+                без данных: {supplyPhysicalTotals.missingVolumeLines}
+              </span>
+            ) : null}
+          </div>
+        </div>
+        <div>
+          <label>Вес</label>
+          <div
+            className="fbo-supply-meta-readonly"
+            title={
+              supplyPhysicalTotals.missingWeightLines > 0
+                ? `Без веса в карточке: ${supplyPhysicalTotals.missingWeightLines} поз.`
+                : 'По весу из карточек товаров'
+            }
+          >
+            <span>
+              по плану <strong>{fmtWeightG(supplyPhysicalTotals.plannedWeightG)}</strong>
+            </span>
+            {supplyPhysicalTotals.hasPacking ? (
+              <span className="fbo-supply-meta-readonly__sub">
+                в ГМ {fmtWeightG(supplyPhysicalTotals.packedWeightG)}
+              </span>
+            ) : null}
+            {supplyPhysicalTotals.missingWeightLines > 0 ? (
+              <span className="fbo-supply-meta-readonly__hint">
+                без данных: {supplyPhysicalTotals.missingWeightLines}
+              </span>
+            ) : null}
+          </div>
         </div>
       </div>
 
