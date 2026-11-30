@@ -28,6 +28,8 @@ import {
 import { FboPurchaseReplaceModal } from './FboPurchaseReplaceModal';
 import { FboPurchaseCreateModal, parseDraftQty } from './FboPurchaseCreateModal';
 import { FboOpenCalcSessionsBanner } from './FboOpenCalcSessionsBanner.jsx';
+import { StockSectionHeader } from '../StockLevels/StockSectionHeader.jsx';
+import { STOCK_SECTION_HEADERS } from '../StockLevels/stockSectionHeaders.js';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { isProfileProductSupplierBindingEnabled } from '../../utils/profileFlags.js';
 import './FboSupplies.css';
@@ -813,10 +815,39 @@ export function FboPurchaseCalculation() {
     }
   };
 
-  if (loading) return <div className="fbo-supplies-page">Расчёт закупки…</div>;
+  const sectionHeader = STOCK_SECTION_HEADERS.fbo_purchase_calc;
+
+  if (loading) {
+    return (
+      <div className="fbo-supplies-page">
+        <StockSectionHeader title={sectionHeader.title} subtitle={sectionHeader.subtitle} />
+        Расчёт закупки…
+      </div>
+    );
+  }
 
   return (
     <div className="fbo-supplies-page">
+      <StockSectionHeader
+        title={sectionHeader.title}
+        subtitle={sectionHeader.subtitle}
+        actions={
+          session?.id ? (
+            <Button
+              type="button"
+              variant="secondary"
+              size="small"
+              disabled={deletingSession}
+              title="Удалить расчёт закупки"
+              aria-label="Удалить расчёт закупки"
+              onClick={() => void handleDeleteSession()}
+            >
+              {deletingSession ? '…' : 'Удалить'}
+            </Button>
+          ) : null
+        }
+      />
+
       <FboOpenCalcSessionsBanner excludeSessionId={session?.id ?? sessionIdFromUrl} compact />
 
       <div className="fbo-supplies-toolbar">
@@ -849,21 +880,9 @@ export function FboPurchaseCalculation() {
           }`}
           role="status"
         >
-          <div className="fbo-open-calc-sessions-banner__head">
-            <div className="fbo-open-calc-sessions-banner__title">
-              Текущий расчёт закупки №{session.id}
-              {session.status === 'completed' ? ' · потребность закрыта' : ' · в работе'}
-            </div>
-            <Button
-              type="button"
-              variant="danger"
-              size="small"
-              className="fbo-open-calc-sessions-banner__delete"
-              disabled={deletingSession}
-              onClick={() => void handleDeleteSession()}
-            >
-              {deletingSession ? 'Удаление…' : 'Удалить расчёт'}
-            </Button>
+          <div className="fbo-open-calc-sessions-banner__title">
+            Текущий расчёт закупки №{session.id}
+            {session.status === 'completed' ? ' · потребность закрыта' : ' · в работе'}
           </div>
           <p className="fbo-open-calc-sessions-banner__hint">
             {selectableRows.filter(isRowPendingPurchase).length > 0

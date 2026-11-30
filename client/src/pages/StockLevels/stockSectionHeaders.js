@@ -7,7 +7,7 @@ import { warehouseOpFromSearch } from './warehouseTabs.js';
 /** @type {Record<string, { title: string, subtitle?: string }>} */
 export const STOCK_SECTION_HEADERS = {
   table: {
-    title: '📦 Остатки',
+    title: 'Остатки склада',
   },
   purchases: {
     title: '🧾 Закупка',
@@ -76,14 +76,15 @@ export function resolveStockSectionHeader(pathname, search = '') {
 
   if (/^\/stock-levels\/fbo-supplies\/[^/]+/.test(path)) {
     if (path.includes('/forecasting')) return STOCK_SECTION_HEADERS.fbo_forecasting;
-    if (path.includes('/purchase-calc')) return STOCK_SECTION_HEADERS.fbo_purchase_calc;
+    // purchase-calc рисует свой StockSectionHeader (кнопка «Удалить» справа)
+    if (path.includes('/purchase-calc')) return null;
     return null;
   }
   if (path.startsWith('/stock-levels/fbo-supplies/forecasting')) {
     return STOCK_SECTION_HEADERS.fbo_forecasting;
   }
   if (path.startsWith('/stock-levels/fbo-supplies/purchase-calc')) {
-    return STOCK_SECTION_HEADERS.fbo_purchase_calc;
+    return null;
   }
   if (path.startsWith('/stock-levels/fbo-supplies')) {
     return STOCK_SECTION_HEADERS.fbo_supplies;
@@ -91,7 +92,9 @@ export function resolveStockSectionHeader(pathname, search = '') {
 
   if (path.startsWith('/stock-levels/warehouse')) {
     const op = warehouseOpFromSearch(new URLSearchParams(search || ''));
-    return STOCK_SECTION_HEADERS[op] || STOCK_SECTION_HEADERS.table;
+    // Таблица остатков рисует свой h1 в WarehouseStocks
+    if (op === 'table') return null;
+    return STOCK_SECTION_HEADERS[op] || null;
   }
 
   return null;

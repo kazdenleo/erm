@@ -5,14 +5,38 @@
 }
 
 /* Заголовок — глобальные .title / .subtitle из pages.css, без своих рамок */
+.stock-levels-layout .stock-section-header {
+  margin-bottom: 20px;
+}
+
+.stock-levels-layout .stock-section-header__row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.stock-levels-layout .stock-section-header__text {
+  min-width: 0;
+  flex: 1;
+}
+
 .stock-levels-layout .stock-section-header .title {
-  margin: 0 0 16px;
+  margin: 0 0 8px;
 }
 
 .stock-levels-layout .stock-section-header .subtitle {
-  margin: 0 0 20px;
+  margin: 0;
   padding-bottom: 0;
   border-bottom: none;
+}
+
+.stock-levels-layout .stock-section-header__actions {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-top: 2px;
 }
 
 .stock-levels-layout .stock-levels-subnav {
