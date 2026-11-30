@@ -56,6 +56,29 @@ describe('platform telegram settings', () => {
     ).toBe(false);
   });
 
+  test('событие inquiry_created по умолчанию включено', () => {
+    delete process.env.PLATFORM_TELEGRAM_BOT_TOKEN;
+    delete process.env.PLATFORM_TELEGRAM_CHAT_IDS;
+    const parsed = parsePlatformTelegram({
+      enabled: true,
+      botToken: 't',
+      chatIds: ['1'],
+    });
+    expect(parsed.events.inquiry_created).toBe(true);
+    expect(
+      isPlatformTelegramEventEnabled(
+        { enabled: true, botToken: 't', chatIds: ['1'], events: { inquiry_created: true } },
+        'inquiry_created'
+      )
+    ).toBe(true);
+    expect(
+      isPlatformTelegramEventEnabled(
+        { enabled: true, botToken: 't', chatIds: ['1'], events: { inquiry_created: false } },
+        'inquiry_created'
+      )
+    ).toBe(false);
+  });
+
   test('env fallback, если в UI ещё нет токена', () => {
     process.env.PLATFORM_TELEGRAM_BOT_TOKEN = 'env-token';
     process.env.PLATFORM_TELEGRAM_CHAT_IDS = '99';

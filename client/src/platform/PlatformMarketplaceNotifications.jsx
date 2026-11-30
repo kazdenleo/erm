@@ -23,7 +23,7 @@ function emptyTelegram() {
     hasBotToken: false,
     botTokenHint: '',
     chatId: '',
-    events: { public_signup: true },
+    events: { public_signup: true, inquiry_created: true },
   };
 }
 
@@ -48,6 +48,7 @@ function normalizeTelegramFromApi(raw) {
     chatId: chatIds.join(', '),
     events: {
       public_signup: src.events?.public_signup !== false,
+      inquiry_created: src.events?.inquiry_created !== false,
     },
   };
 }
@@ -122,6 +123,7 @@ export function PlatformMarketplaceNotifications() {
             .filter(Boolean),
           events: {
             public_signup: tg.events?.public_signup !== false,
+            inquiry_created: tg.events?.inquiry_created !== false,
           },
         },
       };
@@ -190,8 +192,11 @@ export function PlatformMarketplaceNotifications() {
       <section className="platform-mp-card" style={{ marginBottom: '1.25rem' }}>
         <h2 className="platform-mp-card__title">Telegram суперадмина</h2>
         <p className="platform-muted" style={{ marginBottom: '0.75rem', fontSize: '0.88rem' }}>
-          Когда на сайте включают публичную регистрацию и появляется новый аккаунт — придёт сообщение сюда.
-          Токен бота: @BotFather. Chat id: напишите боту /start или добавьте в группу (@userinfobot).
+          При новой регистрации, демо или обращении из продукта сюда придёт сообщение.
+          Токен — от @BotFather. Chat id — ваш личный (или группы), не число из токена бота:
+          напишите боту /start, затем узнайте id через @userinfobot / @getmyid_bot.
+          Если проверка падает по сети — с сервера часто недоступен api.telegram.org:
+          в <code>server/.env</code> нужны <code>HTTPS_PROXY</code> или <code>TELEGRAM_API_BASE</code>.
         </p>
         {(() => {
           const tg = form.telegram || emptyTelegram();
@@ -241,7 +246,24 @@ export function PlatformMarketplaceNotifications() {
                 <span>
                   <strong>Регистрация аккаунта</strong>
                   <span className="platform-muted" style={{ display: 'block', fontSize: '0.85rem', marginTop: 2 }}>
-                    Новая заявка через /register (название, ФИО, телефон).
+                    Демо (/demo) или регистрация (/register): название, ФИО, телефон, email.
+                  </span>
+                </span>
+              </label>
+              <label className="platform-mp-label" style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 10 }}>
+                <input
+                  type="checkbox"
+                  checked={tg.events?.inquiry_created !== false}
+                  onChange={(ev) =>
+                    setTelegram({
+                      events: { ...(tg.events || {}), inquiry_created: ev.target.checked },
+                    })
+                  }
+                />
+                <span>
+                  <strong>Новое обращение</strong>
+                  <span className="platform-muted" style={{ display: 'block', fontSize: '0.85rem', marginTop: 2 }}>
+                    Поддержка или идея из продукта: тип, аккаунт, автор, текст.
                   </span>
                 </span>
               </label>

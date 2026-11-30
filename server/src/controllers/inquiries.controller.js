@@ -8,6 +8,7 @@ import { fileURLToPath } from 'url';
 import repositoryFactory from '../config/repository-factory.js';
 import { resolveEffectiveProfileId } from '../utils/effectiveProfile.js';
 import { addRuntimeNotification } from '../utils/runtime-notifications.js';
+import logger from '../utils/logger.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -127,6 +128,25 @@ export const inquiriesController = {
       const full = await inquiriesRepo.findById(created.id);
       const attachments = await inquiriesRepo.listAttachments(created.id);
       res.status(201).json({ ok: true, data: { ...full, attachments } });
+      const authorLabel =
+        full?.author_full_name ||
+        full?.author_email ||
+        userRow?.full_name ||
+        userRow?.email ||
+        String(authorUserId);
+      import('../services/telegramNotify.service.js')
+        .then((mod) =>
+          mod.notifyPlatformInquiryCreated({
+            id: created.id,
+            kind: full?.kind || kind,
+            bodyPreview: full?.body_text || bodyText,
+            accountName: full?.profile_name || null,
+            author: authorLabel,
+            profileId,
+            attachmentsCount: Array.isArray(attachments) ? attachments.length : 0,
+          })
+        )
+        .catch((err) => logger?.warn?.('[Telegram] inquiry notify:', err?.message || err));
     } catch (e) {
       if (pendingDirId) {
         try {

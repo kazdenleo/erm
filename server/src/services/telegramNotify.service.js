@@ -226,16 +226,53 @@ function rememberSend(dedupeKey) {
   return true;
 }
 
+function redactTelegramSecrets(message, token = '') {
+  let s = String(message || '');
+  const t = String(token || '').trim();
+  if (t) s = s.split(t).join('[bot-token]');
+  s = s.replace(/\/bot\d+:[A-Za-z0-9_-]+\//g, '/bot[bot-token]/');
+  return s.slice(0, 400);
+}
+
+function botIdFromToken(token) {
+  const m = String(token || '').trim().match(/^(\d+):/);
+  return m ? m[1] : '';
+}
+
+function telegramApiBase() {
+  const raw = String(process.env.TELEGRAM_API_BASE || process.env.TELEGRAM_BOT_API_URL || '')
+    .trim()
+    .replace(/\/+$/, '');
+  return raw || 'https://api.telegram.org';
+}
+
+function networkBlockHint() {
+  return (
+    'Сервер не достучался до Telegram API (часто блокировка api.telegram.org). ' +
+    'Задайте HTTPS_PROXY или TELEGRAM_API_BASE (релей Bot API) в server/.env и перезапустите API.'
+  );
+}
+
 export async function sendTelegramMessage(botToken, chatId, text) {
   const token = String(botToken || '').trim();
   const chat = String(chatId || '').trim();
   const body = String(text || '').trim();
   if (!token || !chat || !body) return { ok: false, error: 'Не заданы токен, чат или текст' };
-  const url = `https://api.telegram.org/bot${token}/sendMessage`;
+  const botId = botIdFromToken(token);
+  if (botId && chat === botId) {
+    return {
+      ok: false,
+      error:
+        'В Chat id указан ID бота из токена. Нужен ваш личный chat id: напишите боту /start, затем узнайте id через @userinfobot или getUpdates.',
+    };
+  }
+  const url = `${telegramApiBase()}/bot${token}/sendMessage`;
   const abort = new AbortController();
   const timer = setTimeout(() => abort.abort(), 12000);
   let response;
   try {
+    const { getFetchProxyAgent } = await import('../utils/fetchAgent.js');
+    const agent = getFetchProxyAgent();
     response = await fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -246,10 +283,18 @@ export async function sendTelegramMessage(botToken, chatId, text) {
         disable_web_page_preview: true,
       }),
       signal: abort.signal,
+      ...(agent ? { agent } : {}),
     });
   } catch (e) {
     const aborted = e?.name === 'AbortError';
-    return { ok: false, error: aborted ? 'Telegram не ответил вовремя' : e?.message || 'Нет связи с Telegram' };
+    const msg = String(e?.message || '');
+    const looksNetwork =
+      aborted ||
+      /timed?\s*out|ECONN|ENOTFOUND|EAI_AGAIN|network|fetch failed|socket|hang up/i.test(msg);
+    if (looksNetwork) {
+      return { ok: false, error: networkBlockHint() };
+    }
+    return { ok: false, error: redactTelegramSecrets(msg || 'Нет связи с Telegram', token) };
   } finally {
     clearTimeout(timer);
   }
@@ -260,8 +305,16 @@ export async function sendTelegramMessage(botToken, chatId, text) {
     data = null;
   }
   if (!response.ok || data?.ok === false) {
-    const desc = String(data?.description || `HTTP ${response.status}`).slice(0, 300);
-    return { ok: false, error: desc };
+    const desc = String(data?.description || `HTTP ${response.status}`);
+    const lower = desc.toLowerCase();
+    if (lower.includes('chat not found') || lower.includes('chat_id is empty')) {
+      return {
+        ok: false,
+        error:
+          'Chat не найден. Напишите боту /start от своего аккаунта и укажите свой chat id (не ID бота).',
+      };
+    }
+    return { ok: false, error: redactTelegramSecrets(desc, token) };
   }
   return { ok: true };
 }
@@ -364,6 +417,60 @@ export async function notifyPlatformPublicSignup({
     await sendToChats({ botToken: token, chatIds }, [text]);
   } catch (e) {
     logger?.warn?.('[Telegram] platform signup notify failed:', e?.message || e);
+  }
+}
+
+/**
+ * Новое обращение в поддержку / идея — суперадмину в Telegram.
+ */
+export async function notifyPlatformInquiryCreated({
+  id,
+  kind,
+  bodyPreview,
+  accountName,
+  author,
+  profileId,
+  attachmentsCount = 0,
+} = {}) {
+  try {
+    const {
+      isPlatformTelegramEventEnabled,
+      parsePlatformTelegram,
+      resolvePlatformTelegramSendTarget,
+    } = await import('../utils/platformTelegramSettings.js');
+    const platformMpNotificationsRepo = (
+      await import('../repositories/platform_marketplace_notifications.repository.pg.js')
+    ).default;
+    const settings = await platformMpNotificationsRepo.getSettings();
+    const stored = parsePlatformTelegram(settings?.secrets?.telegram, null);
+    if (!isPlatformTelegramEventEnabled(stored, 'inquiry_created')) return;
+    const { token, chatIds } = resolvePlatformTelegramSendTarget(stored);
+    if (!token || !chatIds.length) return;
+
+    const kindLabel =
+      String(kind || '').toLowerCase() === 'idea' ? 'Идея' : 'Поддержка';
+    const preview = String(bodyPreview || '')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 400);
+    const attN = Number(attachmentsCount) || 0;
+    const lines = [
+      `<b>Новое обращение</b> · ${escapeHtml(kindLabel)}`,
+      `Аккаунт: ${escapeHtml(accountName || '—')}`,
+      `Автор: ${escapeHtml(author || '—')}`,
+    ];
+    if (profileId != null) lines.push(`Профиль: <code>${escapeHtml(String(profileId))}</code>`);
+    if (id != null) lines.push(`ID: <code>${escapeHtml(String(id))}</code>`);
+    if (attN > 0) lines.push(`Вложений: ${attN}`);
+    if (preview) lines.push('', escapeHtml(preview));
+    else if (attN > 0) lines.push('', '<i>Только вложения, без текста</i>');
+
+    const text = lines.join('\n');
+    const dedupe = `platform|inquiry_created|${id || `${profileId}:${Date.now()}`}`;
+    if (!rememberSend(dedupe)) return;
+    await sendToChats({ botToken: token, chatIds }, [text]);
+  } catch (e) {
+    logger?.warn?.('[Telegram] platform inquiry notify failed:', e?.message || e);
   }
 }
 

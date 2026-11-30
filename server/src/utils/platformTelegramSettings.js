@@ -9,7 +9,13 @@ export const PLATFORM_TELEGRAM_EVENTS = [
   {
     key: 'public_signup',
     title: 'Регистрация аккаунта',
-    hint: 'Когда кто-то создаёт аккаунт через публичную форму /register.',
+    hint: 'Демо (/demo) или регистрация (/register): название, ФИО, телефон, email.',
+    defaultEnabled: true,
+  },
+  {
+    key: 'inquiry_created',
+    title: 'Новое обращение',
+    hint: 'Обращение в поддержку или идея из продукта: тип, аккаунт, автор, текст.',
     defaultEnabled: true,
   },
 ];
