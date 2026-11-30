@@ -158,7 +158,60 @@ function parseOzonTagsJson(v) {
   return [];
 }
 
+/** Объём единицы товара, л (из карточки или габаритов мм). */
+function productUnitVolumeLiters(row) {
+  const vol = row.product_volume != null ? Number(row.product_volume) : NaN;
+  if (Number.isFinite(vol) && vol > 0) return vol;
+  const l = Number(row.product_length) || 0;
+  const w = Number(row.product_width) || 0;
+  const h = Number(row.product_height) || 0;
+  if (l > 0 && w > 0 && h > 0) return (l * w * h) / 1_000_000;
+  return 0;
+}
+
+function productUnitWeightGrams(row) {
+  const w = Number(row.product_weight);
+  return Number.isFinite(w) && w > 0 ? w : 0;
+}
+
+/** Итог по плану поставки: объём (л) и вес товара (г). */
+function summarizeSupplyPlanTotals(items) {
+  let plannedVolumeL = 0;
+  let plannedWeightG = 0;
+  let missingVolumeLines = 0;
+  let missingWeightLines = 0;
+  for (const it of items || []) {
+    const qty = Math.max(0, Number(it.quantity) || 0);
+    if (qty <= 0) continue;
+    const unitVol =
+      it.unitVolumeL != null
+        ? Number(it.unitVolumeL)
+        : productUnitVolumeLiters({
+            product_volume: it.productVolume,
+            product_length: it.productLength,
+            product_width: it.productWidth,
+            product_height: it.productHeight,
+          });
+    const unitW =
+      it.unitWeightG != null
+        ? Number(it.unitWeightG)
+        : productUnitWeightGrams({ product_weight: it.productWeight });
+    if (!(Number.isFinite(unitVol) && unitVol > 0)) missingVolumeLines += 1;
+    else plannedVolumeL += unitVol * qty;
+    if (!(Number.isFinite(unitW) && unitW > 0)) missingWeightLines += 1;
+    else plannedWeightG += unitW * qty;
+  }
+  return {
+    plannedVolumeL: Math.round(plannedVolumeL * 1000) / 1000,
+    plannedWeightG: Math.round(plannedWeightG),
+    missingVolumeLines,
+    missingWeightLines,
+  };
+}
+
 function mapItemRow(row) {
+  const unitVolumeL = productUnitVolumeLiters(row);
+  const unitWeightG = productUnitWeightGrams(row);
   return {
     id: row.id,
     fboSupplyId: row.fbo_supply_id,
@@ -191,6 +244,13 @@ function mapItemRow(row) {
       row.product_category_name != null && String(row.product_category_name).trim() !== ''
         ? String(row.product_category_name).trim()
         : null,
+    productWeight: row.product_weight != null ? Number(row.product_weight) : null,
+    productVolume: row.product_volume != null ? Number(row.product_volume) : null,
+    productLength: row.product_length != null ? Number(row.product_length) : null,
+    productWidth: row.product_width != null ? Number(row.product_width) : null,
+    productHeight: row.product_height != null ? Number(row.product_height) : null,
+    unitVolumeL,
+    unitWeightG,
     placementZone: row.placement_zone != null ? String(row.placement_zone).trim() : null,
     ozonTags: parseOzonTagsJson(row.ozon_tags),
   };
@@ -559,6 +619,8 @@ class FboSuppliesService {
     }
     const itemsR = await query(
       `SELECT i.*, p.name AS product_name, p.user_category_id AS product_category_id,
+              p.weight AS product_weight, p.volume AS product_volume,
+              p.length AS product_length, p.width AS product_width, p.height AS product_height,
               (SELECT uc.name FROM user_categories uc WHERE uc.id = p.user_category_id) AS product_category_name,
               (SELECT elem->>'url' FROM jsonb_array_elements(COALESCE(p.images, '[]'::jsonb)) AS elem LIMIT 1) AS product_image
        FROM fbo_supply_items i
@@ -575,6 +637,11 @@ class FboSuppliesService {
             profileId: pid,
             reserveEnabled: supply.deductStock === true,
           });
+    const planTotals = summarizeSupplyPlanTotals(supply.items);
+    supply.plannedVolumeL = planTotals.plannedVolumeL;
+    supply.plannedWeightG = planTotals.plannedWeightG;
+    supply.missingVolumeLines = planTotals.missingVolumeLines;
+    supply.missingWeightLines = planTotals.missingWeightLines;
     const packingEval = skipPackingEval ? null : await evaluateSupplyPacking(id);
     if (packingEval) {
       supply.packingAllMatch = packingEval.allMatch;

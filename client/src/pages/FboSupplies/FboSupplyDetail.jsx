@@ -45,6 +45,7 @@ import {
 } from './fboSupplyPackingSort.js';
 import { filterSupplyItemsByQuery, normalizeProductSearchQuery } from '../../utils/productSearch';
 import { ozonPlacementZoneLabel } from '../../constants/ozonPlacementZones';
+import { fmtVolumeL, fmtWeightG } from './fboPackingFormat.js';
 import './FboSupplies.css';
 
 import { appConfirm } from '../../utils/uiFeedback.js';
@@ -300,6 +301,45 @@ export function FboSupplyDetail() {
     () => buildStatsMap(packing?.itemStats),
     [packing?.itemStats]
   );
+
+  /** Объём/вес по плану (карточки товаров) и фактически в грузоместах. */
+  const supplyPhysicalTotals = useMemo(() => {
+    let plannedVolumeL = Number(supply?.plannedVolumeL);
+    let plannedWeightG = Number(supply?.plannedWeightG);
+    let missingVolumeLines = Number(supply?.missingVolumeLines) || 0;
+    let missingWeightLines = Number(supply?.missingWeightLines) || 0;
+    if (!Number.isFinite(plannedVolumeL) || !Number.isFinite(plannedWeightG)) {
+      plannedVolumeL = 0;
+      plannedWeightG = 0;
+      missingVolumeLines = 0;
+      missingWeightLines = 0;
+      for (const it of supply?.items || []) {
+        const qty = Math.max(0, Number(it.quantity) || 0);
+        if (qty <= 0) continue;
+        const unitVol = Number(it.unitVolumeL);
+        const unitW = Number(it.unitWeightG);
+        if (Number.isFinite(unitVol) && unitVol > 0) plannedVolumeL += unitVol * qty;
+        else missingVolumeLines += 1;
+        if (Number.isFinite(unitW) && unitW > 0) plannedWeightG += unitW * qty;
+        else missingWeightLines += 1;
+      }
+    }
+    let packedVolumeL = 0;
+    let packedWeightG = 0;
+    for (const cargo of packing?.cargoUnits || []) {
+      packedVolumeL += Number(cargo.totalVolumeL) || 0;
+      packedWeightG += Number(cargo.goodsWeightG ?? cargo.totalWeightG) || 0;
+    }
+    return {
+      plannedVolumeL: Math.round(plannedVolumeL * 1000) / 1000,
+      plannedWeightG: Math.round(plannedWeightG),
+      packedVolumeL: Math.round(packedVolumeL * 1000) / 1000,
+      packedWeightG: Math.round(packedWeightG),
+      missingVolumeLines,
+      missingWeightLines,
+      hasPacking: (packing?.cargoUnits || []).length > 0,
+    };
+  }, [supply, packing?.cargoUnits]);
 
   const sortedSupplyItems = useMemo(
     () => sortSupplyItemsForPacking(supply?.items || [], statsByItemId),
@@ -1020,6 +1060,53 @@ export function FboSupplyDetail() {
         >
           {deleting ? 'Удаление…' : 'Удалить поставку'}
         </Button>
+      </div>
+
+      <div
+        className="fbo-supply-physical-totals"
+        title={
+          [
+            supplyPhysicalTotals.missingVolumeLines > 0
+              ? `Без объёма в карточке: ${supplyPhysicalTotals.missingVolumeLines} поз.`
+              : null,
+            supplyPhysicalTotals.missingWeightLines > 0
+              ? `Без веса в карточке: ${supplyPhysicalTotals.missingWeightLines} поз.`
+              : null,
+          ]
+            .filter(Boolean)
+            .join(' · ') || 'Считается по габаритам/весу из карточек товаров'
+        }
+      >
+        <span className="fbo-supply-physical-totals__label">По плану</span>
+        <strong>
+          {fmtVolumeL(supplyPhysicalTotals.plannedVolumeL)} ·{' '}
+          {fmtWeightG(supplyPhysicalTotals.plannedWeightG)}
+        </strong>
+        {supplyPhysicalTotals.hasPacking ? (
+          <>
+            <span className="fbo-supply-physical-totals__sep">·</span>
+            <span className="fbo-supply-physical-totals__label">В грузоместах</span>
+            <strong>
+              {fmtVolumeL(supplyPhysicalTotals.packedVolumeL)} ·{' '}
+              {fmtWeightG(supplyPhysicalTotals.packedWeightG)}
+            </strong>
+          </>
+        ) : null}
+        {supplyPhysicalTotals.missingVolumeLines > 0 ||
+        supplyPhysicalTotals.missingWeightLines > 0 ? (
+          <span className="fbo-supply-physical-totals__hint muted">
+            {supplyPhysicalTotals.missingVolumeLines > 0
+              ? `без объёма: ${supplyPhysicalTotals.missingVolumeLines}`
+              : null}
+            {supplyPhysicalTotals.missingVolumeLines > 0 &&
+            supplyPhysicalTotals.missingWeightLines > 0
+              ? ', '
+              : null}
+            {supplyPhysicalTotals.missingWeightLines > 0
+              ? `без веса: ${supplyPhysicalTotals.missingWeightLines}`
+              : null}
+          </span>
+        ) : null}
       </div>
 
       {supply?.statusRevertedByPacking ? (

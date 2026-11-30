@@ -172,6 +172,35 @@
   min-width: 8px;
 }
 
+.fbo-supply-physical-totals {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 10px;
+  margin: -8px 0 14px;
+  padding: 8px 12px;
+  font-size: 13px;
+  line-height: 1.35;
+  color: #334155;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+}
+
+.fbo-supply-physical-totals__label {
+  color: #64748b;
+  font-weight: 500;
+}
+
+.fbo-supply-physical-totals__sep {
+  color: #cbd5e1;
+}
+
+.fbo-supply-physical-totals__hint {
+  font-size: 12px;
+  margin-left: auto;
+}
+
 .fbo-status-badge {
   display: inline-block;
   padding: 0.35em 0.65em;
@@ -523,8 +552,8 @@
 }
 
 .fbo-detail-tab.active {
-  color: #2563eb;
-  border-bottom-color: #2563eb;
+  color: var(--brand, #1faa6e);
+  border-bottom-color: var(--brand, #1faa6e);
   font-weight: 600;
 }
 
@@ -566,9 +595,9 @@
 .fbo-open-calc-sessions-banner {
   margin: 12px 0 16px;
   padding: 12px 16px;
-  border: 1px solid #93c5fd;
+  border: 1px solid color-mix(in srgb, var(--brand, #1faa6e) 35%, transparent);
   border-radius: 8px;
-  background: #eff6ff;
+  background: var(--primary-50, #e8f8f0);
 }
 
 .fbo-open-calc-sessions-banner--loading {
@@ -579,7 +608,7 @@
 .fbo-open-calc-sessions-banner__title {
   font-size: 15px;
   font-weight: 600;
-  color: #1e3a8a;
+  color: var(--brand, #1faa6e);
   margin-bottom: 4px;
 }
 
@@ -704,8 +733,8 @@
 .fbo-collect-next {
   margin: 12px 0 14px;
   padding: 12px 14px;
-  background: linear-gradient(180deg, #eff6ff 0%, #f8fafc 100%);
-  border: 1px solid #93c5fd;
+  background: linear-gradient(180deg, var(--primary-50, #e8f8f0) 0%, #f8fafc 100%);
+  border: 1px solid color-mix(in srgb, var(--brand, #1faa6e) 35%, transparent);
   border-radius: 10px;
 }
 
@@ -740,7 +769,7 @@
   font-size: 12px;
   font-weight: 600;
   margin-bottom: 4px;
-  color: #1e40af;
+  color: var(--brand, #1faa6e);
 }
 
 .fbo-collect-scan-form {
@@ -824,7 +853,7 @@
   font-weight: 600;
   letter-spacing: 0.02em;
   text-transform: uppercase;
-  color: #1d4ed8;
+  color: var(--brand, #1faa6e);
   margin-bottom: 6px;
 }
 
@@ -845,8 +874,8 @@
   font-size: 11px;
   font-weight: 600;
   vertical-align: middle;
-  color: #1e3a8a;
-  background: #dbeafe;
+  color: var(--brand, #1faa6e);
+  background: var(--primary-50, #e8f8f0);
   border-radius: 999px;
 }
 
@@ -877,9 +906,9 @@
 }
 
 .fbo-collect-next__kind--product {
-  color: #1e3a8a;
-  background: #dbeafe;
-  border: 1px solid #93c5fd;
+  color: var(--brand, #1faa6e);
+  background: var(--primary-50, #e8f8f0);
+  border: 1px solid color-mix(in srgb, var(--brand, #1faa6e) 35%, transparent);
 }
 
 .fbo-collect-next__kind--kit {
@@ -975,7 +1004,7 @@
 .fbo-collect-row--next > td {
   padding-top: 14px;
   padding-bottom: 14px;
-  background: #eff6ff;
+  background: var(--primary-50, #e8f8f0);
   font-size: 15px;
   vertical-align: middle;
 }
@@ -1082,8 +1111,8 @@
 }
 
 .fbo-cargo-card--active {
-  border-color: #2563eb;
-  box-shadow: 0 0 0 1px #2563eb33;
+  border-color: var(--brand, #1faa6e);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--brand, #1faa6e) 20%, transparent);
 }
 
 .fbo-cargo-card--collapsed {
@@ -1110,8 +1139,8 @@
 }
 
 .fbo-cargo-card--active .fbo-cargo-card__head {
-  background: #eff6ff;
-  border-bottom: 1px solid #dbeafe;
+  background: var(--primary-50, #e8f8f0);
+  border-bottom: 1px solid color-mix(in srgb, var(--brand, #1faa6e) 25%, transparent);
 }
 
 .fbo-cargo-card__title {
@@ -1134,7 +1163,7 @@
 }
 
 .fbo-cargo-card__select:hover {
-  color: #2563eb;
+  color: var(--brand, #1faa6e);
 }
 
 .fbo-cargo-card__items {
@@ -1369,7 +1398,7 @@
 
 .fbo-supply-qty-cell__plan-input:focus {
   outline: none;
-  border-bottom-color: #2563eb;
+  border-bottom-color: var(--brand, #1faa6e);
 }
 
 .fbo-supply-qty-cell__plan-input.is-invalid {
@@ -1642,6 +1671,30 @@
   flex-shrink: 0;
 }
 
+.fbo-pc-sku-copy {
+  appearance: none;
+  background: none;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  text-align: left;
+  text-decoration: underline;
+  text-decoration-style: dotted;
+  text-underline-offset: 2px;
+}
+
+.fbo-pc-sku-copy:hover {
+  color: var(--brand, #1faa6e);
+}
+
+.fbo-pc-sku-copy--done {
+  color: #198754;
+  text-decoration: none;
+}
+
 .fbo-pc-name {
   display: block;
   min-width: 0;
@@ -1735,9 +1788,9 @@
 }
 
 .fbo-express-cargo-chip--active {
-  border-color: #2563eb;
-  background: #eff6ff;
-  box-shadow: 0 0 0 1px #2563eb;
+  border-color: var(--brand, #1faa6e);
+  background: var(--primary-50, #e8f8f0);
+  box-shadow: 0 0 0 1px var(--brand, #1faa6e);
 }
 
 .fbo-express-cargo-chip--overweight {
@@ -1884,7 +1937,7 @@
 }
 
 .fbo-return__cargo-card--assigned {
-  border-color: #93c5fd;
+  border-color: color-mix(in srgb, var(--brand, #1faa6e) 35%, transparent);
 }
 
 .fbo-return__cargo-head {
@@ -1908,8 +1961,8 @@
 }
 
 .fbo-return__badge--assigned {
-  background: #dbeafe;
-  color: #1e40af;
+  background: var(--primary-50, #e8f8f0);
+  color: var(--brand, #1faa6e);
 }
 
 .fbo-return__contents {
