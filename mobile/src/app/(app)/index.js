@@ -1,8 +1,7 @@
-import { useCallback, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { router, useFocusEffect } from 'expo-router';
+import { useLayoutEffect } from 'react';
+import { Pressable, ScrollView, StyleSheet, Text } from 'react-native';
+import { router, useNavigation } from 'expo-router';
 import { useAuth } from '../../context/AuthContext';
-import { readItem } from '../../lib/storage';
 import { colors } from '../../ui/theme';
 
 function Tile({ title, subtitle, onPress, accent }) {
@@ -18,110 +17,54 @@ function Tile({ title, subtitle, onPress, accent }) {
 }
 
 export default function HomeScreen() {
+  const navigation = useNavigation();
   const { user, organization } = useAuth();
-  const [activeReceipt, setActiveReceipt] = useState(null);
-  const [activePurchase, setActivePurchase] = useState(null);
-  const [activeBatch, setActiveBatch] = useState(null);
-
-  useFocusEffect(
-    useCallback(() => {
-      readItem('receiptSession').then(setActiveReceipt);
-      readItem('cargoPurchase').then(setActivePurchase);
-      readItem('cargoBatch').then(setActiveBatch);
-    }, [])
-  );
-
   const name = user?.firstName || user?.fullName || user?.email || 'Сотрудник';
+  const orgTitle = organization?.name || 'Организация не выбрана';
+
+  useLayoutEffect(() => {
+    navigation.setOptions({
+      title: orgTitle,
+      headerTitleStyle: { fontWeight: '700', fontSize: 17 },
+      headerRight: () => (
+        <Pressable
+          onPress={() => router.push('/settings')}
+          hitSlop={12}
+          style={({ pressed }) => [styles.settingsBtn, pressed && { opacity: 0.6 }]}
+          accessibilityRole="button"
+          accessibilityLabel="Настройки"
+        >
+          <Text style={styles.settingsIcon}>⚙</Text>
+        </Pressable>
+      ),
+    });
+  }, [navigation, orgTitle]);
 
   return (
     <ScrollView contentContainerStyle={styles.content}>
-      <Pressable onPress={() => router.push('/settings')} style={styles.header}>
-        <Text style={styles.hello}>Здравствуйте, {name}</Text>
-        <Text style={styles.org}>{organization?.name || 'Организация не выбрана'} · настройки</Text>
-      </Pressable>
+      <Text style={styles.hello}>Здравствуйте, {name}</Text>
 
       <Tile
-        title="Сборка заказов"
-        subtitle="Сканируйте товар — приложение найдёт заказ и покажет, что ещё собрать"
+        title="Заказы"
+        subtitle="Все заказы, отправка на сборку и сборка"
         accent={colors.primary}
-        onPress={() => router.push('/assembly')}
+        onPress={() => router.push('/orders')}
       />
-      {activePurchase ? (
-        <Tile
-          title={`Закупка №${activePurchase}`}
-          subtitle="Продолжить приёмку грузомест"
-          accent={colors.warning}
-          onPress={() => router.push(`/cargo/${encodeURIComponent(activePurchase)}`)}
-        />
-      ) : null}
       <Tile
-        title="Приёмка по закупке"
-        subtitle="Грузоместа и товар в рамках закупки"
+        title="Склад"
+        subtitle="Приёмка, грузоместа, перемещения, ШК упаковок"
         accent={colors.success}
-        onPress={() => router.push('/cargo')}
+        onPress={() => router.push('/warehouse')}
       />
-      {activeBatch ? (
-        <Tile
-          title={`Грузоместа · пакет №${activeBatch}`}
-          subtitle="Продолжить приёмку без закупки"
-          accent={colors.warning}
-          onPress={() => router.push(`/cargo-free/${encodeURIComponent(activeBatch)}`)}
-        />
-      ) : null}
-      <Tile
-        title="Грузоместа без закупки"
-        subtitle="Принять коробки, затем товар из каждой — с отчётом по местам"
-        accent={colors.success}
-        onPress={() => router.push('/cargo-free')}
-      />
-      {activeReceipt ? (
-        <Tile
-          title="Продолжить приёмку"
-          subtitle={`Сессия ${activeReceipt}`}
-          accent={colors.warning}
-          onPress={() => router.push(`/receipt/${encodeURIComponent(activeReceipt)}`)}
-        />
-      ) : null}
-      <Tile
-        title="Приёмка без закупки"
-        subtitle="Сразу товар на склад (без грузомест) или общая сессия"
-        accent={colors.muted}
-        onPress={() => router.push('/receipt')}
-      />
-      <Tile
-        title="ШК упаковок"
-        subtitle="Скан товара — печать этикетки с штрихкодом коробки"
-        accent={colors.primary}
-        onPress={() => router.push('/packaging-print')}
-      />
-      <Tile
-        title="Ячейка → ячейка"
-        subtitle="Товар внутри склада: из одной ячейки в другую"
-        accent={colors.primary}
-        onPress={() => router.push('/address-moves')}
-      />
-      <Tile
-        title="На другой склад"
-        subtitle="Скан ячейки — документ перемещения (ПМ) на другой склад"
-        accent={colors.warning}
-        onPress={() => router.push('/address-transfer-out')}
-      />
-      <Tile
-        title="С другого склада"
-        subtitle="Скан ячейки куда — принять перемещение в эту ячейку"
-        accent={colors.success}
-        onPress={() => router.push('/address-transfer')}
-      />
-      <View style={styles.spacer} />
     </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
   content: { padding: 16, gap: 14 },
-  header: { paddingVertical: 8, gap: 4 },
-  hello: { fontSize: 22, fontWeight: '700', color: colors.text },
-  org: { fontSize: 15, color: colors.primary },
+  hello: { fontSize: 20, fontWeight: '600', color: colors.text, paddingVertical: 4 },
+  settingsBtn: { paddingHorizontal: 12, paddingVertical: 4 },
+  settingsIcon: { fontSize: 22, color: colors.text, lineHeight: 26 },
   tile: {
     backgroundColor: colors.card,
     borderRadius: 14,
@@ -134,5 +77,4 @@ const styles = StyleSheet.create({
   tileTitle: { fontSize: 21, fontWeight: '700', color: colors.text },
   tileSubtitle: { fontSize: 15, color: colors.muted },
   pressed: { opacity: 0.85 },
-  spacer: { height: 24 },
 });

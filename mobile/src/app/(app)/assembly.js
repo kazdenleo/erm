@@ -225,10 +225,10 @@ export default function AssemblyScreen() {
       <Banner text={ordersError} onClose={() => reloadOrders()} />
 
       <Button
-        title="Отправить новые заказы на сборку"
+        title="К заказам"
         variant="secondary"
         small
-        onPress={() => router.push('/send-to-assembly')}
+        onPress={() => router.push('/orders')}
       />
 
       <Text style={styles.section}>На сборке: {groups.length}</Text>

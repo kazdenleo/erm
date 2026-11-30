@@ -12,9 +12,11 @@ export default function AppLayout() {
         headerBackTitle: 'Назад',
       }}
     >
-      <Stack.Screen name="index" options={{ title: 'MySell Склад' }} />
-      <Stack.Screen name="assembly" options={{ title: 'Сборка заказов' }} />
-      <Stack.Screen name="send-to-assembly" options={{ title: 'Новые заказы' }} />
+      <Stack.Screen name="index" options={{ title: 'MySell' }} />
+      <Stack.Screen name="orders/index" options={{ title: 'Заказы' }} />
+      <Stack.Screen name="warehouse/index" options={{ title: 'Склад' }} />
+      <Stack.Screen name="assembly" options={{ title: 'Сборка' }} />
+      <Stack.Screen name="send-to-assembly" options={{ title: 'Заказы' }} />
       <Stack.Screen name="receipt/index" options={{ title: 'Приёмка' }} />
       <Stack.Screen name="receipt/[sessionId]" options={{ title: 'Приёмка' }} />
       <Stack.Screen name="cargo/index" options={{ title: 'Приёмка по закупке' }} />
