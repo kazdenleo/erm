@@ -39,6 +39,7 @@ import {
   orderRefKey,
 } from '../utils/supplierProcurementFailover.js';
 import { addRuntimeNotification } from '../utils/runtime-notifications.js';
+import { filterProcurementItemsNotCoveredByOnHandReserve } from '../utils/supplierSubmitReserveGuard.js';
 
 function normalizeProfileId(v) {
   if (v == null || v === '') return null;
@@ -919,12 +920,33 @@ async function procureGroupForSupplierOrder(
     /* даты опциональны */
   }
 
+  const gated = await filterProcurementItemsNotCoveredByOnHandReserve(g.items, {
+    profileId,
+  });
+  if (!gated.items.length) {
+    return {
+      ok: true,
+      purchaseId: purchaseId || null,
+      procurement: null,
+      supplierSubmit: {
+        submitted: false,
+        skipped: true,
+        reason: 'covered_by_on_hand_reserve',
+      },
+      rolledBack: false,
+      rollbackItems: null,
+      appendedToExisting: Boolean(purchaseId),
+      arrivalBucket: g.arrivalBucket,
+      skippedReserveCovered: gated.skipped?.length || 0,
+    };
+  }
+
   const note = manualTest
     ? `${autoArrivalNoteText(g.arrivalBucket)} · тест «Заказать»`
     : autoArrivalNoteText(g.arrivalBucket);
   const payload = {
     procurementItems: g.procurementItems,
-    items: g.items.map((it) => ({
+    items: gated.items.map((it) => ({
       productId: it.productId,
       quantity: it.quantity,
       sourceOrders: it.sourceOrders,
@@ -1537,10 +1559,27 @@ class AutoProcurementService {
         // gate === 'bypass' | 'ok' — создаём закупку даже ниже мин. суммы
       }
 
+      // Резерв мог встать после первичного расчёта дефицита — не шлём лишнее поставщику.
+      const gated = await filterProcurementItemsNotCoveredByOnHandReserve(g.items, {
+        profileId: pid,
+      });
+      if (gated.skipped?.length) {
+        logger.info('[AutoProcurement] skip items covered by on_hand reserve', {
+          profileId: pid,
+          supplierId: g.supplierId,
+          skipped: gated.skipped.map((s) => ({
+            productId: s.productId,
+            quantity: s.quantity,
+          })),
+        });
+        skipped += gated.skipped.length;
+      }
+      if (!gated.items.length) continue;
+
       const note = autoArrivalNoteText(g.arrivalBucket);
       const payload = {
         procurementItems: g.procurementItems,
-        items: g.items.map((it) => ({
+        items: gated.items.map((it) => ({
           productId: it.productId,
           quantity: it.quantity,
           sourceOrders: it.sourceOrders,

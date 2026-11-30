@@ -36,6 +36,7 @@ import {
   basketByProductFromAdapterLines,
   keysForAcceptedProducts,
 } from '../utils/supplierOrderSubmitGuard.js';
+import { filterLinesNotCoveredByOnHandReserve } from '../utils/supplierSubmitReserveGuard.js';
 
 function noteSupplierSubmitReliability({
   supplierId,
@@ -950,6 +951,35 @@ export async function trySubmitPurchaseToSupplier({
   }
 
   const submitProfileId = ctx.purchase.profile_id ?? profileId;
+
+  // Повторная проверка: резерв со склада мог встать после расчёта дефицита.
+  if (!force) {
+    const reservedGate = await filterLinesNotCoveredByOnHandReserve(linesToSubmit, {
+      profileId: submitProfileId,
+      force: false,
+    });
+    if (reservedGate.skipped?.length) {
+      logger.info('[SupplierOrderPlacement] skip lines covered by on_hand reserve', {
+        purchaseId: pid,
+        skipped: reservedGate.skipped,
+      });
+    }
+    linesToSubmit = reservedGate.lines;
+    if (!linesToSubmit.length) {
+      await releaseClaimIfNeeded();
+      return {
+        submitted: false,
+        skipped: true,
+        reason: 'covered_by_on_hand_reserve',
+        message: 'Позиции уже закрыты резервом со склада — отправка поставщику не нужна',
+        supplierName: ctx.supplier.name,
+        supplierCode: apiCode,
+        purchaseId: pid,
+        orderScope: orderScoped ? orderScope : undefined,
+      };
+    }
+  }
+
   const durableKeys = pendingSubmissionKeysFromLines(linesToSubmit, { force: Boolean(force) });
   let durableClaimedKeys = [];
   if (durableKeys.length) {

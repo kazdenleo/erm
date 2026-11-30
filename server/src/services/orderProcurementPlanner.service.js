@@ -32,6 +32,7 @@ import {
 } from '../utils/orderPurchaseLookup.js';
 import { findOpenAutoPurchaseId } from '../utils/openPurchaseLookup.js';
 import { hasSupplierOrderSubmissionForOrderDb } from '../utils/supplierOrderSubmitGuard.js';
+import { filterProcurementItemsNotCoveredByOnHandReserve } from '../utils/supplierSubmitReserveGuard.js';
 import { isKitProductId, getKitComponents } from './kitStock.service.js';
 import { canonicalSupplierApiCode } from '../repositories/suppliers.repository.pg.js';
 import { resolveSupplierOrderAdapter } from './supplierOrderAdapters/index.js';
@@ -40,7 +41,7 @@ import {
   trySubmitPurchaseToSupplier,
 } from './supplierOrderPlacement.service.js';
 import { loadSupplierReliabilityScores } from './supplierReliability.service.js';
-import { resolveSupplierWarehouseNameForMainWarehouse } from '../utils/citySupplierWarehouse.js';';
+import { resolveSupplierWarehouseNameForMainWarehouse } from '../utils/citySupplierWarehouse.js';
 
 function supplierSupportsApiOrder(supplier) {
   const code = canonicalSupplierApiCode(supplier?.code);
@@ -1203,10 +1204,36 @@ class OrderProcurementPlannerService {
     const supplierRejects = [];
     for (const g of purchaseGroups.values()) {
       if (!g.items.length) continue;
+      const gated = await filterProcurementItemsNotCoveredByOnHandReserve(g.items, {
+        profileId: pid,
+      });
+      if (gated.skipped?.length) {
+        logger.info('[OrderProcurement] skip items covered by on_hand reserve', {
+          orderId,
+          supplierId: g.supplierId,
+          skipped: gated.skipped.map((s) => s.productId),
+        });
+        for (const sk of gated.skipped) {
+          const lr = lineResults.find((x) => x.productId === sk.productId);
+          if (lr && lr.deficit > 0) {
+            lr.deficit = 0;
+            lr.reserved = lr.need;
+            lr.status = fulfillmentLineStatusFromQuantities({
+              need: lr.need,
+              reserved: lr.reserved,
+              purchased: lr.purchased,
+              deficit: 0,
+              manual: false,
+            });
+          }
+        }
+      }
+      if (!gated.items.length) continue;
+
       const note = `${autoArrivalNoteText(g.arrivalBucket)} · отправка в закупку`;
       const payload = {
         procurementItems,
-        items: g.items.map((it) => ({
+        items: gated.items.map((it) => ({
           productId: it.productId,
           quantity: it.quantity,
           sourceOrders: it.sourceOrders,
