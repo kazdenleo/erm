@@ -987,7 +987,8 @@ export function WarehouseOperations({
 
   useEffect(() => {
     if (mode !== MODE_TRANSFER) return;
-    // Подсказка: если пользователь пришёл из таблицы остатков с выбранным складом — используем как склад-источник.
+    // Только первичная подсказка. Если маршрут уже задан (есть «На склад») — не трогаем «Со склада».
+    if (transferToWarehouseId) return;
     if (!transferFromWarehouseId && inventoryWarehouseId) {
       const wh = ownWarehouses.find((w) => String(w.id) === String(inventoryWarehouseId));
       const whOrg = wh?.organizationId ?? wh?.organization_id;
@@ -998,6 +999,7 @@ export function WarehouseOperations({
   }, [
     mode,
     transferFromWarehouseId,
+    transferToWarehouseId,
     inventoryWarehouseId,
     transferOrganizationId,
     defaultOrganizationId,
@@ -1655,11 +1657,39 @@ export function WarehouseOperations({
           const apiMsg = warehouseScanErrorMessage(scanErr, '');
           const details = scanErr?.response?.data?.details;
 
-          // Ячейка на другом складе организации: с остатком → источник; пустая на «На склад» → назначение.
+          // Ячейка на другом складе: маршрут (Со склада / На склад) не меняем.
           const otherWhId =
             details?.code === 'LOCATION_OTHER_WAREHOUSE' && details.warehouseId != null
               ? String(details.warehouseId)
               : null;
+
+          // Если ячейка на складе-получателе — сразу назначение/товар, без «источника».
+          if (
+            details?.code === 'LOCATION_OTHER_WAREHOUSE' &&
+            details.location?.id &&
+            otherWhId &&
+            toId &&
+            otherWhId === toId
+          ) {
+            const itemsFromDetails = (Array.isArray(details.items) ? details.items : []).filter(
+              (it) => it?.productId && Number(it.quantity) > 0
+            );
+            const whName =
+              details.warehouseName ||
+              transferWarehouseLabel(transferWarehouses.find((w) => String(w.id) === otherWhId));
+            clearScanField(transferScanInputRef.current);
+            await applyTransferSourceCell(
+              {
+                type: 'location',
+                location: details.location,
+                items: details.items || itemsFromDetails,
+                assigned: details.assigned || [],
+              },
+              { warehouseId: otherWhId, warehouseName: whName }
+            );
+            window.setTimeout(() => transferScanInputRef.current?.focus(), 0);
+            return;
+          }
 
           if (otherWhId || isCellLocationScanCode(raw)) {
             const tryWhIds = [
@@ -1673,29 +1703,15 @@ export function WarehouseOperations({
               try {
                 const cellScan = await addressStorageApi.resolveScan(whId, raw);
                 if (!(cellScan?.type === 'location' || cellScan?.location)) continue;
-                const items = (Array.isArray(cellScan.items) ? cellScan.items : []).filter(
-                  (it) => it?.productId && Number(it.quantity) > 0
-                );
                 const whName =
                   details?.warehouseName ||
                   transferWarehouseLabel(transferWarehouses.find((w) => String(w.id) === whId));
                 clearScanField(transferScanInputRef.current);
-                if (items.length > 0) {
-                  await applyTransferSourceCell(cellScan, {
-                    warehouseId: whId,
-                    warehouseName: whName,
-                  });
-                  window.setTimeout(() => transferScanInputRef.current?.focus(), 0);
-                  return;
-                }
-                if (whId === toId) {
-                  applyTransferDestinationCell(cellScan.location, { warehouseName: whName });
-                  window.setTimeout(() => transferScanInputRef.current?.focus(), 0);
-                  return;
-                }
-                setOpMessage(
-                  `Ячейка ${cellScan.location?.code || raw} на складе «${whName || whId}» пуста`
-                );
+                // Любая найденная ячейка — через applyTransferSourceCell (маршрут не трогает).
+                await applyTransferSourceCell(cellScan, {
+                  warehouseId: whId,
+                  warehouseName: whName,
+                });
                 window.setTimeout(() => transferScanInputRef.current?.focus(), 0);
                 return;
               } catch {
