@@ -10,7 +10,8 @@
 /* Text brand (Header + Sidebar) — как на лендинге */
 .app-brand-text {
   display: inline-block;
-  font-family: var(--font-display, inherit);
+  /* Syne — только латиница логотипа; кириллические заголовки страниц — DM Sans */
+  font-family: Syne, var(--font-sans, inherit);
   font-weight: 800;
   font-size: 18px;
   letter-spacing: -0.03em;
@@ -110,6 +111,154 @@
   height: 36px;
 }
 
+/*
+ * ArchitectUI/Bootstrap primary (#3f6ad8) → бренд MySell.
+ * Не трогаем логику — только внешний вид кнопок/ссылок/бейджей.
+ */
+.app-container .btn-primary,
+.app-theme-white .btn-primary,
+.btn-primary {
+  background-color: var(--brand, #1faa6e) !important;
+  border-color: var(--brand, #1faa6e) !important;
+  color: #fff !important;
+}
+.app-container .btn-primary:hover,
+.app-theme-white .btn-primary:hover,
+.btn-primary:hover,
+.app-container .btn-primary:focus,
+.btn-primary:focus {
+  background-color: var(--primary-600, #1faa6e) !important;
+  border-color: var(--primary-500, #2bb87a) !important;
+  box-shadow: 0 0 0 0.2rem var(--ring, rgba(61, 207, 142, 0.28)) !important;
+}
+.app-container .btn-outline-primary,
+.btn-outline-primary {
+  color: var(--brand, #1faa6e) !important;
+  border-color: var(--brand, #1faa6e) !important;
+  background: transparent !important;
+}
+.app-container .btn-outline-primary:hover,
+.btn-outline-primary:hover {
+  background-color: var(--primary-50, #e8f8f0) !important;
+  color: var(--brand, #1faa6e) !important;
+  border-color: var(--brand, #1faa6e) !important;
+}
+.app-container .bg-primary,
+.bg-primary {
+  background-color: var(--brand, #1faa6e) !important;
+}
+.app-container .text-primary,
+.text-primary,
+.app-container a.text-primary {
+  color: var(--brand, #1faa6e) !important;
+}
+.app-container .badge.bg-primary,
+.badge.bg-primary {
+  background-color: var(--brand, #1faa6e) !important;
+}
+.app-container .page-link,
+.page-link {
+  color: var(--brand, #1faa6e);
+}
+.app-container .page-item.active .page-link {
+  background-color: var(--brand, #1faa6e) !important;
+  border-color: var(--brand, #1faa6e) !important;
+}
+
+/* Фокус полей, info-кнопки, алерты — без ArchitectUI-синего */
+.app-container .form-control:focus,
+.app-container .form-select:focus,
+.app-theme-white .form-control:focus,
+.app-theme-white .form-select:focus,
+.form-control:focus,
+.form-select:focus {
+  border-color: var(--primary-500, #2bb87a) !important;
+  box-shadow: 0 0 0 0.2rem var(--ring, rgba(61, 207, 142, 0.28)) !important;
+}
+.app-container .form-check-input:checked,
+.form-check-input:checked {
+  background-color: var(--brand, #1faa6e) !important;
+  border-color: var(--brand, #1faa6e) !important;
+}
+.app-container .form-check-input:focus,
+.form-check-input:focus {
+  box-shadow: 0 0 0 0.2rem var(--ring, rgba(61, 207, 142, 0.28)) !important;
+}
+.app-container .btn-info,
+.btn-info {
+  background-color: var(--brand, #1faa6e) !important;
+  border-color: var(--brand, #1faa6e) !important;
+  color: #fff !important;
+}
+.app-container .btn-info:hover,
+.btn-info:hover {
+  background-color: var(--primary-500, #2bb87a) !important;
+  border-color: var(--primary-500, #2bb87a) !important;
+}
+.app-container .alert-info,
+.alert-info {
+  background-color: var(--primary-50, #e8f8f0) !important;
+  border-color: var(--primary-100, #c6eed9) !important;
+  color: #0f5132 !important;
+}
+.app-container .alert-primary,
+.alert-primary {
+  background-color: var(--primary-50, #e8f8f0) !important;
+  border-color: var(--primary-100, #c6eed9) !important;
+  color: #0f5132 !important;
+}
+
+/* Заголовки страниц ArchitectUI: зелёная иконка, без цветного фона */
+.app-page-title .page-title-heading {
+  font-family: var(--font-display, inherit);
+  letter-spacing: -0.02em;
+}
+.app-page-title .page-title-icon {
+  background: transparent !important;
+  border: none !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
+.app-page-title .page-title-icon .icon-gradient,
+.app-page-title .page-title-icon i,
+.app-page-title .page-title-icon i.bg-mean-fruit,
+.app-page-title .page-title-icon i.bg-happy-green,
+.app-page-title .page-title-icon i.bg-premium-dark,
+.app-page-title .page-title-icon i.bg-night-fade,
+.app-page-title .page-title-icon i.bg-arielle-smile,
+.app-page-title .page-title-icon i.bg-happy-itmeo,
+.app-page-title .page-title-icon i.bg-malibu-beach,
+.app-page-title .page-title-icon i.bg-love-kiss,
+.app-page-title .page-title-icon i.bg-grow-early,
+.app-page-title .page-title-icon i.bg-strong-bliss,
+.app-page-title .page-title-icon i.bg-warm-flame {
+  background: transparent !important;
+  background-image: none !important;
+  -webkit-background-clip: unset !important;
+  background-clip: unset !important;
+  color: var(--brand, #1faa6e) !important;
+  -webkit-text-fill-color: var(--brand, #1faa6e) !important;
+}
+
+/* Крестик/гамбургер — бренд вместо синего ArchitectUI (#3f6ad8) */
+.app-header .hamburger-inner,
+.app-header .hamburger-inner::before,
+.app-header .hamburger-inner::after,
+.app-header .hamburger-inner:before,
+.app-header .hamburger-inner:after,
+.app-header .hamburger.is-active .hamburger-inner,
+.app-header .hamburger.is-active .hamburger-inner::before,
+.app-header .hamburger.is-active .hamburger-inner::after,
+.app-header .hamburger.is-active .hamburger-inner:before,
+.app-header .hamburger.is-active .hamburger-inner:after,
+.app-header__logo .hamburger-inner,
+.app-header__logo .hamburger-inner::before,
+.app-header__logo .hamburger-inner::after,
+.app-header__logo .hamburger-inner:before,
+.app-header__logo .hamburger-inner:after {
+  background-color: var(--brand, #1faa6e) !important;
+}
+
 /* Светлый фон приложения / хрома ArchitectUI */
 .app-container,
 .app-main,
@@ -157,6 +306,20 @@
   font-family: var(--font-display, inherit);
   letter-spacing: -0.02em;
   color: var(--muted, #5a6f64) !important;
+}
+
+/* Без заголовка над меню — воздух под шапкой/логотипом + боковые отступы */
+.app-sidebar .scrollbar-sidebar {
+  padding-left: 0.75rem !important;
+  padding-right: 0.75rem !important;
+  box-sizing: border-box;
+}
+.app-sidebar .app-sidebar__inner {
+  padding: 1rem 0.25rem 1.25rem !important;
+  box-sizing: border-box;
+}
+.app-sidebar .app-sidebar__inner > .vertical-nav-menu {
+  padding: 0.5rem 0 0 !important;
 }
 
 /* Prevent modals from covering the fixed left sidebar */
@@ -532,8 +695,8 @@
 }
 
 .purchase-receipt-tab.active {
-  color: #2563eb;
-  border-bottom-color: #2563eb;
+  color: var(--brand, #1faa6e);
+  border-bottom-color: var(--brand, #1faa6e);
   font-weight: 600;
 }
 
@@ -558,10 +721,11 @@
   position: relative;
   width: 100%;
   min-height: 2.4rem;
-  padding: 0.35rem 1rem 0.35rem 0.75rem !important;
+  padding: 0.4rem 0.85rem 0.4rem 0.65rem !important;
   gap: 0.5rem;
   line-height: 1.25;
-  margin: 0.1rem 0;
+  margin: 0.15rem 0;
+  border-radius: 0.55rem;
   white-space: nowrap;
 }
 .app-sidebar .vertical-nav-menu > li > button.metismenu-link--toggle {

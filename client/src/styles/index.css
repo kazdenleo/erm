@@ -29,8 +29,12 @@ body {
   -moz-osx-font-smoothing: grayscale;
 }
 
-h1, h2, h3, h4, .title, .app-sidebar__heading, .app-brand-text {
+h1, h2, h3, h4, .title, .app-sidebar__heading {
   font-family: var(--font-display);
+}
+
+.app-brand-text {
+  font-family: Syne, var(--font-sans);
 }
 
 #root {

@@ -3,9 +3,12 @@
  */
 
 :root {
-  /* Типографика лендинга */
+  /* Типографика: в кабинете один шрифт с кириллицей.
+     Syne (display) почти без кириллицы — из‑за него в заголовках
+     «Поставка FBO № 193» буквы и цифры рисовались разными гарнитурами.
+     Syne оставляем только на лендинге (--ld-display) и в .app-brand-text. */
   --font-sans: 'DM Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
-  --font-display: 'Syne', 'DM Sans', system-ui, sans-serif;
+  --font-display: 'DM Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
 
   /* Светлая палитра (инверсия тёмного лендинга) */
   --bg: #f3f7f5;
