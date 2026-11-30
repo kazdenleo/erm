@@ -1477,18 +1477,6 @@ export function FboSupplyDetail() {
           <label>Создана</label>
           <div>{fmtDt(supply.createdAt)}</div>
         </div>
-        <div className="fbo-supply-meta-full">
-          <label>Комментарий</label>
-          <textarea
-            className="form-control form-control-sm"
-            value={supply.note || ''}
-            onChange={(e) => setSupply((s) => ({ ...s, note: e.target.value }))}
-            onBlur={() => saveField({ note: supply.note || null })}
-            disabled={saving}
-            placeholder="Произвольный комментарий к поставке"
-            rows={3}
-          />
-        </div>
         <div>
           <label>Объём</label>
           <div
@@ -1538,6 +1526,18 @@ export function FboSupplyDetail() {
               </span>
             ) : null}
           </div>
+        </div>
+        <div className="fbo-supply-meta-full">
+          <label>Комментарий</label>
+          <textarea
+            className="form-control form-control-sm"
+            value={supply.note || ''}
+            onChange={(e) => setSupply((s) => ({ ...s, note: e.target.value }))}
+            onBlur={() => saveField({ note: supply.note || null })}
+            disabled={saving}
+            placeholder="Произвольный комментарий к поставке"
+            rows={3}
+          />
         </div>
       </div>
 
