@@ -47,6 +47,8 @@ import { filterSupplyItemsByQuery, normalizeProductSearchQuery } from '../../uti
 import { ozonPlacementZoneLabel } from '../../constants/ozonPlacementZones';
 import './FboSupplies.css';
 
+import { appConfirm } from '../../utils/uiFeedback.js';
+
 function fmtDate(v) {
   if (!v) return '';
   const d = new Date(v);
@@ -128,6 +130,8 @@ export function FboSupplyDetail() {
   const statusSyncInFlightRef = useRef(false);
 
   const STATUS_SYNC_POLL_MS = 90000;
+  /** Совместная упаковка с разных ПК: подтягиваем грузоместа без F5. */
+  const PACKING_POLL_MS = 4000;
 
   useEffect(() => {
     const t = setInterval(() => setActivityTick((n) => n + 1), 30000);
@@ -225,6 +229,16 @@ export function FboSupplyDetail() {
       cancelled = true;
     };
   }, [activeTab, id, supply, packing?.ozonMeta]);
+
+  useEffect(() => {
+    if ((activeTab !== 'packing' && activeTab !== 'express') || !id) return undefined;
+    const tick = () => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      loadPacking({ includeOzonMeta: false });
+    };
+    const timer = setInterval(tick, PACKING_POLL_MS);
+    return () => clearInterval(timer);
+  }, [activeTab, id, loadPacking]);
 
   useEffect(() => {
     load();
@@ -535,7 +549,7 @@ export function FboSupplyDetail() {
   const handlePullMarketplaceContent = useCallback(async () => {
     const mpLabel = getMarketplaceLabel(supply?.marketplace);
     if (
-      !window.confirm(
+      !await appConfirm(
         `Обновить состав поставки с ${mpLabel}? План и новые позиции подтянутся с маркетплейса. Упаковка в грузоместах сохранится.`
       )
     ) {
@@ -574,7 +588,7 @@ export function FboSupplyDetail() {
     if (!supply) return;
     const mpLabel = getMarketplaceLabel(supply.marketplace);
     if (
-      !window.confirm(
+      !await appConfirm(
         `Отправить изменённый состав поставки в ${mpLabel}? Количества на маркетплейсе будут приведены к значениям в ERM.`
       )
     ) {
@@ -614,7 +628,7 @@ export function FboSupplyDetail() {
       return;
     }
     if (
-      !window.confirm(
+      !await appConfirm(
         mpKey === 'ozon'
           ? `Отправить упаковку по грузоместам в ${mpLabel}? Упаковка должна совпадать с планом. Грузоместа в Ozon должны быть пустыми (без состава).`
           : `Отправить упаковку по грузоместам в ${mpLabel}? Упаковка должна совпадать с планом.`
@@ -789,13 +803,13 @@ export function FboSupplyDetail() {
     [selectedPrintableItems]
   );
 
-  const handleBulkPrintLabels = () => {
+  const handleBulkPrintLabels = async () => {
     if (!selectedPrintableItems.length) {
       setPrintMsg('Отметьте одну или несколько строк в таблице (или «Выбрать все»).');
       return;
     }
     if (totalLabelsToPrint > 150) {
-      const ok = window.confirm(
+      const ok = await appConfirm(
         `Будет напечатано ${totalLabelsToPrint} этикеток (${selectedPrintableItems.length} позиций). ` +
           'Это может занять время. Продолжить?'
       );
@@ -1173,6 +1187,8 @@ export function FboSupplyDetail() {
           onItemQuantitySaved={handleItemQuantitySaved}
           itemSearchQuery={itemSearchQuery}
           printHelperUrl={printHelperUrl}
+          deductionWarehouseId={supply?.deductionWarehouseId}
+          deductStock={supply?.deductStock !== false}
           onSupplyStatusChange={(status, meta = {}) => {
             if (status == null && meta.lastCollectAt == null) return;
             setSupply((s) =>
