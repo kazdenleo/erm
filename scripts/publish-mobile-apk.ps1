@@ -9,7 +9,7 @@ param(
   [string]$Version = "1.0.0",
   [int]$VersionCode = 0,
   [switch]$Remote,
-  [string]$RemoteHost = "root@137.22.146.136",
+  [string]$RemoteHost = "root@45.8.145.240",
   [string]$RemoteDataDir = "/opt/erm/data/mobile-app"
 )
 
@@ -97,7 +97,7 @@ if ($Remote) {
   scp -o StrictHostKeyChecking=accept-new $local "${RemoteHost}:${RemoteDataDir}/latest.apk"
   scp -o StrictHostKeyChecking=accept-new $metaFile "${RemoteHost}:${RemoteDataDir}/meta.json"
   ssh $RemoteHost "chmod 644 $RemoteDataDir/latest.apk $RemoteDataDir/meta.json; ls -la $RemoteDataDir"
-  Write-Host "Done. Check https://dttrade.ru/api/mobile-app"
+  Write-Host "Done. Check https://mysell.su/api/mobile-app"
 } else {
   $repoRoot = Split-Path $PSScriptRoot -Parent
   $dir = Join-Path $repoRoot "data\mobile-app"
