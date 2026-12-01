@@ -10,6 +10,7 @@ import { runReserveDbLimited } from '../utils/reserveDbLimiter.js';
 import { trySessionAdvisoryLock } from '../utils/sessionAdvisoryLock.js';
 import stockMovementsService from './stockMovements.service.js';
 import { getProductSupplySnapshotWithClient } from './sellableQuantity.service.js';
+import { freeIncomingFromSupply } from '../utils/reserveIncomingSplit.js';
 import { NET_RESERVED_MOVEMENT_ROW_CASE_SQL } from '../constants/netReservedStockSql.js';
 import {
   allocateKitReservePriority,
@@ -1012,47 +1013,225 @@ async function buildKitStockPoolsForWarehouses(kitId, stockWarehouseIds) {
   );
 }
 
+async function loadSupplySnapshots(productIds, warehouseIds) {
+  const pids = [...new Set((productIds || []).map((id) => Number(id)).filter((id) => id > 0))];
+  const whs = normalizeWarehouseIdList(warehouseIds);
+  const entries = [];
+  for (const pid of pids) {
+    for (const wh of whs) {
+      entries.push(
+        getProductSupplySnapshotWithClient(null, pid, { warehouseId: wh }).then((snap) => [
+          `${pid}:${wh}`,
+          snap,
+        ])
+      );
+    }
+  }
+  return new Map(await Promise.all(entries));
+}
+
+/** Свободный нал и «в пути» по складам. queueNetByWh — нетто, которое wipe вернёт в пул. */
+function sumFreePoolsFromSnapshots(productId, warehouseIds, snapshots, queueNetByWh = null) {
+  let onHand = 0;
+  let incoming = 0;
+  for (const wh of warehouseIds) {
+    const snap = snapshots.get(`${Number(productId)}:${wh}`) || { onHand: 0, incoming: 0, reserved: 0 };
+    const pools = freePoolsReturningQueueNet(snap, queueNetByWh?.get(wh) || 0);
+    onHand += pools.onHand;
+    incoming += pools.incoming;
+  }
+  return { onHand, incoming };
+}
+
 async function computeKitReservableBreakdownForWarehouseIds(kitId, warehouseIds) {
   const whs = normalizeWarehouseIdList(warehouseIds);
-  if (!whs.length) {
-    return { wholeAvail: 0, wholeReserveAvail: 0, fromComponents: 0, total: 0, physicalOnHand: 0 };
+  const empty = {
+    wholeAvail: 0,
+    wholeReserveAvail: 0,
+    wholeIncomingAvail: 0,
+    fromComponents: 0,
+    fromComponentsOnHand: 0,
+    fromComponentsIncoming: 0,
+    total: 0,
+    physicalOnHand: 0,
+  };
+  if (!whs.length) return empty;
+
+  const components = await getKitComponents(kitId);
+  const productIds = [
+    Number(kitId),
+    ...components.map((c) => Number(c.component_product_id)).filter((id) => id > 0),
+  ];
+  const snapshots = await loadSupplySnapshots(productIds, whs);
+  const whole = sumFreePoolsFromSnapshots(kitId, whs, snapshots);
+  const onHandPools = new Map();
+  const combinedPools = new Map();
+  for (const component of components) {
+    const cid = Number(component.component_product_id);
+    if (!Number.isFinite(cid) || cid < 1) continue;
+    const pools = sumFreePoolsFromSnapshots(cid, whs, snapshots);
+    onHandPools.set(cid, pools.onHand);
+    combinedPools.set(cid, pools.onHand + pools.incoming);
   }
-  const { components, wholeRemaining, componentPools } = await buildKitStockPoolsForWarehouses(kitId, whs);
-  const fromComponents = computeAssemblableFromComponentPoolMap(components, componentPools);
-  const allocCap = allocateKitReservePriority(9999, {
-    wholeAvail: wholeRemaining,
-    wholeReserveAvail: wholeRemaining,
-    fromComponents,
-    physicalOnHand: wholeRemaining,
-  });
+  const fromComponentsOnHand = computeAssemblableFromComponentPoolMap(components, onHandPools);
+  const fromComponents = computeAssemblableFromComponentPoolMap(components, combinedPools);
+  const fromComponentsIncoming = Math.max(0, fromComponents - fromComponentsOnHand);
+  const allocCap = allocateKitReservePriority(
+    9999,
+    {
+      wholeReserveAvail: whole.onHand,
+      wholeIncomingAvail: whole.incoming,
+      fromComponents,
+      fromComponentsOnHand,
+      fromComponentsIncoming,
+      physicalOnHand: whole.onHand,
+    },
+    { allowIncoming: true }
+  );
   return {
-    wholeAvail: wholeRemaining,
-    wholeReserveAvail: wholeRemaining,
+    wholeAvail: whole.onHand + whole.incoming,
+    wholeReserveAvail: whole.onHand,
+    wholeIncomingAvail: whole.incoming,
     fromComponents,
+    fromComponentsOnHand,
+    fromComponentsIncoming,
     total: allocCap.kitsToReserve,
-    physicalOnHand: wholeRemaining,
+    physicalOnHand: whole.onHand,
   };
 }
 
-function simulateKitReserveFromPools(sim, wanted) {
+/** Пишет резерв по складам: сначала свободный нал, остаток — с пути. */
+async function applySplitReserveAcrossWarehouses({
+  productId,
+  need,
+  warehouses,
+  supplyId,
+  supplyItemId,
+  reason,
+  extraMeta,
+}) {
+  let left = Math.max(0, Math.floor(Number(need) || 0));
+  for (const wh of warehouses) {
+    if (left <= 0) break;
+    const snap = await getProductSupplySnapshotWithClient(null, productId, { warehouseId: wh });
+    const freeOnHand = onHandHeadroomFromSnap(snap);
+    const freeIncoming = freeIncomingFromSupply({
+      onHand: snap.onHand,
+      incoming: snap.incoming,
+      reserved: snap.reserved,
+    });
+    const takeOnHand = Math.min(left, freeOnHand);
+    const takeIncoming = Math.min(left - takeOnHand, freeIncoming);
+    const add = takeOnHand + takeIncoming;
+    if (add <= 0) continue;
+    await applyFboReserveDelta({
+      productId,
+      warehouseId: wh,
+      supplyId,
+      supplyItemId,
+      delta: add,
+      reason,
+      extraMeta,
+      fromOnHand: takeOnHand,
+      fromIncoming: takeIncoming,
+    });
+    left -= add;
+  }
+  return Math.max(0, Math.floor(Number(need) || 0) - left);
+}
+
+/** Свободный нал и «в пути», если нетто очереди уже снято (как после wipe). */
+export function freePoolsReturningQueueNet(snap, queueNet = 0) {
+  const onHand = Math.max(0, Math.floor(Number(snap?.onHand) || 0));
+  const incoming = Math.max(0, Math.floor(Number(snap?.incoming) || 0));
+  const reserved = Math.max(
+    0,
+    Math.floor(Number(snap?.reserved) || 0) - Math.max(0, Math.floor(Number(queueNet) || 0))
+  );
+  return {
+    onHand: Math.max(0, onHand - Math.min(reserved, onHand)),
+    incoming: freeIncomingFromSupply({ onHand, incoming, reserved }),
+  };
+}
+
+function onHandHeadroomFromSnap(snap) {
+  const onHand = Math.max(0, Math.floor(Number(snap?.onHand) || 0));
+  const reserved = Math.max(0, Math.floor(Number(snap?.reserved) || 0));
+  return Math.max(0, onHand - Math.min(reserved, onHand));
+}
+
+/**
+ * FIFO комплекта: сначала нал, затем «в пути» (целый SKU, потом комплектующие).
+ * Пулы incoming уменьшаются отдельно, чтобы следующая строка не заняла их повторно.
+ */
+export function simulateKitReserveFromPools(sim, wanted) {
   const qty = Math.max(0, parseInt(wanted, 10) || 0);
   if (qty <= 0 || !sim) return 0;
-  const fromComponentsAvail = computeAssemblableFromComponentPoolMap(sim.components, sim.componentPools);
-  const alloc = allocateKitReservePriority(qty, {
-    wholeReserveAvail: sim.wholeRemaining,
-    fromComponents: fromComponentsAvail,
-    physicalOnHand: sim.wholeRemaining,
-  });
-  if (alloc.fromWhole > 0) {
-    sim.wholeRemaining = Math.max(0, sim.wholeRemaining - alloc.fromWhole);
+  const components = sim.components || [];
+  const onHandAssemblable = computeAssemblableFromComponentPoolMap(components, sim.componentPools);
+  const combined = new Map();
+  for (const component of components) {
+    const id = Number(component.component_product_id);
+    if (!Number.isFinite(id) || id < 1) continue;
+    const onHand = Math.max(0, Number(sim.componentPools?.get(id)) || 0);
+    const incoming = Math.max(0, Number(sim.componentIncomingPools?.get(id)) || 0);
+    combined.set(id, onHand + incoming);
+  }
+  const totalAssemblable = computeAssemblableFromComponentPoolMap(components, combined);
+  const incomingAssemblable = Math.max(0, totalAssemblable - onHandAssemblable);
+  const alloc = allocateKitReservePriority(
+    qty,
+    {
+      wholeReserveAvail: sim.wholeRemaining,
+      wholeIncomingAvail: sim.wholeIncomingRemaining || 0,
+      fromComponents: totalAssemblable,
+      fromComponentsOnHand: onHandAssemblable,
+      fromComponentsIncoming: incomingAssemblable,
+      physicalOnHand: sim.wholeRemaining,
+    },
+    { allowIncoming: true }
+  );
+  if (alloc.fromWholeOnHand > 0) {
+    sim.wholeRemaining = Math.max(0, sim.wholeRemaining - alloc.fromWholeOnHand);
+  }
+  if (alloc.fromWholeIncoming > 0) {
+    sim.wholeIncomingRemaining = Math.max(0, (sim.wholeIncomingRemaining || 0) - alloc.fromWholeIncoming);
   }
   if (alloc.fromComponents > 0) {
-    const compMap = buildKitComponentQtyMap(sim.components, alloc.fromComponents);
+    const compMap = buildKitComponentQtyMap(components, alloc.fromComponents);
     for (const [compId, compQty] of compMap) {
-      componentPoolsDecrement(sim.componentPools, compId, compQty);
+      const onHand = Math.max(0, Number(sim.componentPools?.get(compId)) || 0);
+      const takeOnHand = Math.min(compQty, onHand);
+      componentPoolsDecrement(sim.componentPools, compId, takeOnHand);
+      const takeIncoming = compQty - takeOnHand;
+      if (takeIncoming > 0) componentPoolsDecrement(sim.componentIncomingPools, compId, takeIncoming);
     }
   }
   return alloc.kitsToReserve;
+}
+
+/** Нетто reserve_from_incoming очереди FBO по товарам на складах списания. */
+async function incomingMetaByProductForItems(productIds, warehouseIds, itemIds) {
+  const pids = [...new Set((productIds || []).map((id) => Number(id)).filter((id) => id > 0))];
+  const whs = normalizeWarehouseIdList(warehouseIds);
+  const ids = [...new Set((itemIds || []).map((id) => String(id)).filter(Boolean))];
+  const result = new Map();
+  if (!pids.length || !whs.length || !ids.length) return result;
+  const r = await query(
+    `SELECT product_id,
+            COALESCE(${FBO_META_INCOMING_SUM_SQL}, 0)::int AS meta_inc
+     FROM stock_movements
+     WHERE type IN ('reserve', 'unreserve')
+       AND product_id = ANY($1::bigint[])
+       AND warehouse_id = ANY($2::bigint[])
+       AND meta->>'fbo_supply_item_id' = ANY($3::text[])
+     GROUP BY product_id`,
+    [pids, whs, ids]
+  );
+  for (const row of r.rows || []) {
+    result.set(Number(row.product_id), Math.max(0, Number(row.meta_inc) || 0));
+  }
+  return result;
 }
 
 /**
@@ -1091,51 +1270,60 @@ async function fboQueueAllocationAlreadyMatches(pid, queue, isKit, profileDeduct
         .map((c) => Number(c.component_product_id))
         .filter((id) => Number.isFinite(id) && id > 0),
     ];
-    const [onHandByProductWh, reservedByProductWh] = await Promise.all([
-      batchGetWarehouseOnHand(poolPids, allWhs),
-      batchGetNetReservedOnWarehouses(poolPids, allWhs),
-    ]);
-
-    // Нетто очереди по товару — для пула «после wipe».
-    // Важно: max(0, onHand−reserved)+nets ломается при onHand < reserved (придумывает остаток).
-    // Формула как у не-комплекта: max(0, onHand − reserved + queueNets).
-    const queueNetsByProduct = new Map();
+    const queueNetByProductWh = new Map();
     for (const itemId of itemIds) {
       for (const { productId, warehouseId, net } of netsByItem.get(itemId) || []) {
         if (net <= 0) continue;
-        if (warehouseId != null && !allWhs.includes(warehouseId)) return false;
+        if (warehouseId == null || !allWhs.includes(warehouseId)) return false;
         const p = Number(productId);
-        queueNetsByProduct.set(p, (queueNetsByProduct.get(p) || 0) + net);
+        if (!queueNetByProductWh.has(p)) queueNetByProductWh.set(p, new Map());
+        const byWh = queueNetByProductWh.get(p);
+        byWh.set(warehouseId, (byWh.get(warehouseId) || 0) + net);
       }
     }
-    const poolAfterWipe = (productId) => {
-      const p = Number(productId);
-      let onHand = 0;
-      let reserved = 0;
-      const oh = onHandByProductWh.get(p) || new Map();
-      const rs = reservedByProductWh.get(p) || new Map();
-      for (const wh of allWhs) {
-        onHand += oh.get(wh) || 0;
-        reserved += rs.get(wh) || 0;
-      }
-      return Math.max(0, onHand - reserved + (queueNetsByProduct.get(p) || 0));
-    };
+    const snapshots = await loadSupplySnapshots(poolPids, allWhs);
+    const poolsFor = (productId) =>
+      sumFreePoolsFromSnapshots(
+        productId,
+        allWhs,
+        snapshots,
+        queueNetByProductWh.get(Number(productId))
+      );
     const componentPools = new Map();
+    const componentIncomingPools = new Map();
+    const incomingAtStart = new Map();
     for (const c of components) {
       const cid = Number(c.component_product_id);
       if (!Number.isFinite(cid) || cid < 1) continue;
-      componentPools.set(cid, poolAfterWipe(cid));
+      const pools = poolsFor(cid);
+      componentPools.set(cid, pools.onHand);
+      componentIncomingPools.set(cid, pools.incoming);
+      incomingAtStart.set(cid, pools.incoming);
     }
+    const whole = poolsFor(pid);
+    incomingAtStart.set(Number(pid), whole.incoming);
     const sim = {
       components,
-      wholeRemaining: poolAfterWipe(pid),
+      wholeRemaining: whole.onHand,
+      wholeIncomingRemaining: whole.incoming,
       componentPools,
+      componentIncomingPools,
     };
     for (const row of queue) {
       const target = Math.max(0, parseInt(row.quantity, 10) || 0);
       const desired = simulateKitReserveFromPools(sim, target);
       const current = currentMap.get(String(row.supply_item_id)) || 0;
       if (desired !== current) return false;
+    }
+    const metaIncoming = await incomingMetaByProductForItems(poolPids, allWhs, itemIds);
+    for (const productId of poolPids) {
+      const start = incomingAtStart.get(productId) || 0;
+      const left =
+        Number(productId) === Number(pid)
+          ? sim.wholeIncomingRemaining || 0
+          : sim.componentIncomingPools?.get(productId) || 0;
+      const planned = Math.max(0, start - left);
+      if ((metaIncoming.get(productId) || 0) !== planned) return false;
     }
     return true;
   }
@@ -1201,6 +1389,7 @@ async function fboQueueAllocationAlreadyMatches(pid, queue, isKit, profileDeduct
 }
 
 function componentPoolsDecrement(componentPools, compId, qty) {
+  if (!componentPools) return;
   const pid = Number(compId);
   const dec = Math.max(0, Number(qty) || 0);
   if (!Number.isFinite(pid) || pid < 1 || dec <= 0) return;
@@ -1228,69 +1417,49 @@ async function applyKitFboReserve(
     poolWhs.length > 0
       ? await computeKitReservableBreakdownForWarehouseIds(kitId, poolWhs)
       : { wholeReserveAvail: 0, fromComponents: 0, physicalOnHand: 0 };
-  const alloc = allocateKitReservePriority(wanted, breakdown);
+  const alloc = allocateKitReservePriority(wanted, breakdown, { allowIncoming: true });
   if (alloc.kitsToReserve <= 0) return 0;
 
   const reason = `Резерв FBO (${label})`;
 
   if (alloc.fromWhole > 0) {
-    let needWhole = alloc.fromWhole;
-    for (const wh of whCandidates) {
-      if (needWhole <= 0) break;
-      const pool = await getWarehouseReservableUnits(kitId, wh);
-      const add = Math.min(needWhole, pool);
-      if (add <= 0) continue;
-      await applyFboReserveDelta({
-        productId: kitId,
-        warehouseId: wh,
-        supplyId,
-        supplyItemId,
-        delta: add,
-        reason,
-        extraMeta: {
-          kit_product_id: kitId,
-          kit_reserve_scope: 'whole',
-          kit_reserve_from_whole: add,
-          kit_reserve_from_components: 0,
-          ...applyMeta,
-        },
-      });
-      needWhole -= add;
-    }
+    await applySplitReserveAcrossWarehouses({
+      productId: kitId,
+      need: alloc.fromWhole,
+      warehouses: whCandidates,
+      supplyId,
+      supplyItemId,
+      reason,
+      extraMeta: {
+        kit_product_id: kitId,
+        kit_reserve_scope: 'whole',
+        kit_reserve_from_whole: alloc.fromWhole,
+        kit_reserve_from_components: 0,
+        ...applyMeta,
+      },
+    });
   }
 
   if (alloc.fromComponents > 0) {
-    const { components, componentPools } = await buildKitStockPoolsForWarehouses(kitId, poolWhs);
-    const assemblable = computeAssemblableFromComponentPoolMap(components, componentPools);
-    const fromComp = Math.min(alloc.fromComponents, assemblable);
-    if (fromComp > 0) {
-      const compQtyMap = buildKitComponentQtyMap(components, fromComp);
-      for (const [compId, compQty] of compQtyMap) {
-        let needQty = compQty;
-        for (const wh of whCandidates) {
-          if (needQty <= 0) break;
-          const pool = await getWarehouseReservableUnits(compId, wh);
-          const add = Math.min(needQty, pool);
-          if (add <= 0) continue;
-          await applyFboReserveDelta({
-            productId: compId,
-            warehouseId: wh,
-            supplyId,
-            supplyItemId,
-            delta: add,
-            reason,
-            extraMeta: {
-              kit_product_id: kitId,
-              kit_reserve_scope: 'component',
-              kit_reserve_from_whole: 0,
-              kit_reserve_from_components: fromComp,
-              kit_units: fromComp,
-              ...applyMeta,
-            },
-          });
-          needQty -= add;
-        }
-      }
+    const components = await getKitComponents(kitId);
+    const compQtyMap = buildKitComponentQtyMap(components, alloc.fromComponents);
+    for (const [compId, compQty] of compQtyMap) {
+      await applySplitReserveAcrossWarehouses({
+        productId: compId,
+        need: compQty,
+        warehouses: whCandidates,
+        supplyId,
+        supplyItemId,
+        reason,
+        extraMeta: {
+          kit_product_id: kitId,
+          kit_reserve_scope: 'component',
+          kit_reserve_from_whole: 0,
+          kit_reserve_from_components: alloc.fromComponents,
+          kit_units: alloc.fromComponents,
+          ...applyMeta,
+        },
+      });
     }
   }
 
@@ -1559,7 +1728,7 @@ class FboSupplyReserveService {
             reservedFromIncoming: journal.incoming,
           });
         } else {
-          if (!isKit && reservedFromIncoming > 0 && (journal.incoming || 0) <= 0) {
+          if (reservedFromIncoming > 0 && (journal.incoming || 0) <= 0) {
             incomingBackfillProducts.add(productId);
           }
           breakdown.set(itemId, { reservedFromStock, reservedFromIncoming });
@@ -2531,8 +2700,24 @@ class FboSupplyReserveService {
   /** История остатков: пересчитать резерв только если по товару есть активная поставка. */
   async rebalanceIfActiveQueue(productId, warehouseId, { profileId } = {}) {
     const queue = await findFboReserveQueueByProduct(productId, profileId);
-    if (!queue.length) return;
-    await this.onSupplyStockEvent(productId, warehouseId, { profileId, immediate: true });
+    if (queue.length) {
+      await this.onSupplyStockEvent(productId, warehouseId, { profileId, immediate: true });
+      return;
+    }
+    const pid = Number(productId);
+    if (!Number.isFinite(pid) || pid < 1) return;
+    // Комплектующая без своей поставки: резерв с пути пишется на строки комплекта.
+    const parents = await query(
+      `SELECT DISTINCT kit_product_id FROM kit_components WHERE component_product_id = $1`,
+      [pid]
+    );
+    for (const row of parents.rows || []) {
+      const kitId = Number(row.kit_product_id);
+      if (!Number.isFinite(kitId) || kitId < 1) continue;
+      const kitQueue = await findFboReserveQueueByProduct(kitId, profileId);
+      if (!kitQueue.length) continue;
+      await this.rebalanceReservesForProduct(kitId, { profileId });
+    }
   }
 
   async onSupplyStockEvent(productId, warehouseId, { profileId, immediate = false } = {}) {
