@@ -69,7 +69,7 @@ export function PlatformLayout() {
 
   const handleLogout = () => {
     logout();
-    navigate('/platform-login', { replace: true });
+    navigate('/login', { replace: true });
   };
 
   return (

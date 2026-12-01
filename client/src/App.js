@@ -6,6 +6,7 @@
 import React from 'react';
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext.jsx';
+import { UiFeedbackProvider } from './context/UiFeedbackContext.jsx';
 import {
   isProfileKitsEnabled,
   isProfilePrivateOrdersEnabled,
@@ -112,6 +113,7 @@ import { PlatformInquiries } from './platform/PlatformInquiries.jsx';
 import { PlatformMarketplaceNotifications } from './platform/PlatformMarketplaceNotifications.jsx';
 import { PlatformMarketplaceNews } from './platform/PlatformMarketplaceNews.jsx';
 import { PlatformAdmins } from './platform/PlatformAdmins.jsx';
+import { PlatformAnalytics } from './platform/PlatformAnalytics.jsx';
 import { MarketplaceNews } from './pages/MarketplaceNews/MarketplaceNews';
 import './App.css';
 import './styles/mp-badges.css';
@@ -228,6 +230,7 @@ function App() {
     <BrowserRouter future={{ v7_relativeSplatPath: true, v7_startTransition: true }}>
       <ErrorBoundary>
         <AuthProvider>
+          <UiFeedbackProvider>
           <DemoUxProvider>
           <TrainingTourProvider>
           {customStoreHost ? (
@@ -237,7 +240,7 @@ function App() {
           ) : (
           <Routes>
           <Route path="/login" element={<Login />} />
-          <Route path="/platform-login" element={<Login mode="platform" />} />
+          <Route path="/platform-login" element={<Navigate to="/login" replace />} />
           <Route path="/forgot-password" element={<ForgotPassword />} />
           <Route path="/reset-password" element={<ResetPassword />} />
           <Route path="/register" element={<PublicRegister />} />
@@ -301,7 +304,7 @@ function App() {
             <Route path="card-work" element={<Navigate to="/card-work" replace />} />
             <Route path="hypotheses" element={<Navigate to="/card-work/hypotheses" replace />} />
           </Route>
-          <Route path="/admin" element={<Navigate to="/platform-login" replace />} />
+          <Route path="/admin" element={<Navigate to="/login" replace />} />
           <Route path="/accounts" element={<Navigate to="/platform/accounts" replace />} />
           <Route
             path="/platform"
@@ -315,6 +318,7 @@ function App() {
           >
             <Route index element={<Navigate to="/platform/accounts" replace />} />
             <Route path="accounts" element={<Admin />} />
+            <Route path="analytics" element={<PlatformAnalytics />} />
             <Route path="admins" element={<PlatformAdmins />} />
             <Route path="inquiries" element={<PlatformInquiries />} />
             <Route path="news" element={<PlatformMarketplaceNews />} />
@@ -430,6 +434,7 @@ function App() {
           )}
           </TrainingTourProvider>
           </DemoUxProvider>
+          </UiFeedbackProvider>
       </AuthProvider>
       </ErrorBoundary>
     </BrowserRouter>

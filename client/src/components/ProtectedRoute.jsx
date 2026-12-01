@@ -1,7 +1,8 @@
 /**
  * Protected Route
  * Редирект на /login при отсутствии авторизации.
- * Системный admin (role=admin) — только /platform/*; пользователи аккаунта — только ERP.
+ * Системный admin (role=admin) — только /platform/*; пользователи аккаунта — только MySell.
+ * Вход общий: /login, дальше редирект по роли.
  */
 
 import React from 'react';
@@ -48,7 +49,7 @@ export function ProtectedRoute({ children }) {
   const isSystemAdmin = user.role === 'admin';
   const onPlatform = location.pathname === '/platform' || location.pathname.startsWith('/platform/');
 
-  // Системный администратор продукта не входит в интерфейс аккаунта (ERP).
+  // Системный администратор продукта не входит в интерфейс аккаунта (MySell).
   if (isSystemAdmin && !onPlatform) {
     return <Navigate to="/platform/accounts" replace />;
   }

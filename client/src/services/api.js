@@ -95,6 +95,18 @@ function applyStockLevelsProductsListParams(config) {
 }
 
 // Request interceptor
+function resolveWebClientKind() {
+  try {
+    const ua = typeof navigator !== 'undefined' ? navigator.userAgent || '' : '';
+    if (/Android|iPhone|iPad|iPod|Mobile|IEMobile|BlackBerry|Opera Mini/i.test(ua)) {
+      return 'mobile';
+    }
+  } catch {
+    /* ignore */
+  }
+  return 'web';
+}
+
 api.interceptors.request.use(
   (config) => {
     // Добавляем токен авторизации, если есть
@@ -102,6 +114,7 @@ api.interceptors.request.use(
     if (token) {
       config.headers.Authorization = `Bearer ${token}`;
     }
+    config.headers['X-Client-Kind'] = resolveWebClientKind();
 
     if (!isAuthBootstrapRequest(config)) {
       const { accountId, organizationId } = getApiSessionContext();
@@ -183,14 +196,19 @@ api.interceptors.response.use(
         url.includes('/integrations/yandex/');
       if (!isMarketplaceProxy) {
         localStorage.removeItem('token');
-        if (!window.location.pathname.startsWith('/login')) {
+        const path = String(window.location.pathname || '');
+        const onLogin = path === '/login' || path.startsWith('/login/') || path === '/platform-login';
+        // Уже на форме входа — не зацикливать редирект.
+        if (!onLogin) {
           const reason =
             code === 'SESSION_SUPERSEDED'
               ? 'session'
               : code === 'DAILY_LOGOUT'
                 ? 'daily'
                 : '';
-          window.location.href = reason ? `/login?reason=${encodeURIComponent(reason)}` : '/login';
+          window.location.href = reason
+            ? `/login?reason=${encodeURIComponent(reason)}`
+            : '/login';
         }
       }
     }
