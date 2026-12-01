@@ -50,8 +50,7 @@ export function useProductAddresses(productIds) {
       const list = map[Number(productId)];
       if (!list?.length) return null;
       if (warehouseId != null) {
-        const own = list.find((x) => Number(x.warehouseId) === Number(warehouseId));
-        if (own) return own;
+        return list.find((x) => Number(x.warehouseId) === Number(warehouseId)) || null;
       }
       return list.find((x) => x.assigned) || list[0];
     },

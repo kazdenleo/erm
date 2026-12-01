@@ -23,7 +23,12 @@ function productTitle(p) {
   return name || sku || `Товар #${p.id}`;
 }
 
-export function PackagingLabelScanPrint() {
+export function PackagingLabelScanField({
+  autoFocus = false,
+  showIntro = false,
+  idPrefix = 'packaging-label',
+  onAccepted = null,
+}) {
   const scanRef = useRef(null);
   const busyRef = useRef(false);
   const [printHelperUrl, setPrintHelperUrl] = useState('');
@@ -61,8 +66,8 @@ export function PackagingLabelScanPrint() {
   }, []);
 
   useEffect(() => {
-    focusScan();
-  }, [focusScan]);
+    if (autoFocus) focusScan();
+  }, [autoFocus, focusScan]);
 
   const printPack = useCallback(
     async (product, pack, copiesCount = 1) => {
@@ -87,6 +92,22 @@ export function PackagingLabelScanPrint() {
       return last;
     },
     [printHelperUrl]
+  );
+
+  const noteAccepted = useCallback(
+    async (product, pack) => {
+      if (typeof onAccepted !== 'function') return '';
+      const units = Math.max(0, Math.floor(Number(pack?.units_per_box) || 0));
+      const n = Math.max(1, Math.min(20, Math.floor(Number(copies) || 1)));
+      const quantity = units * n;
+      if (quantity <= 0) {
+        return ' В приёмку не добавлено: у упаковки не задано количество штук.';
+      }
+      const res = await onAccepted({ product, pack, copies: n, quantity });
+      const added = Math.floor(Number(res?.added ?? quantity) || 0);
+      return added > 0 ? ` В приёмку +${added} шт.` : '';
+    },
+    [copies, onAccepted]
   );
 
   const handleScan = useCallback(
@@ -123,13 +144,27 @@ export function PackagingLabelScanPrint() {
           return;
         }
         setLastPrinted(pack);
+        let acceptedNote = '';
+        try {
+          acceptedNote = await noteAccepted(product, pack);
+        } catch (acceptErr) {
+          setMessage({
+            kind: 'error',
+            text: `Этикетка напечатана. В приёмку не добавлено: ${
+              acceptErr?.response?.data?.message || acceptErr?.message || 'ошибка'
+            }`,
+          });
+          return;
+        }
         setMessage({
           kind: 'success',
-          text: matched
-            ? `Напечатан ШК упаковки ${pack.barcode} (${pack.units_per_box} шт в коробке)`
-            : packs.length > 1
-              ? `Напечатан ШК упаковки ${pack.barcode}. У товара несколько упаковок — можно выбрать другую ниже`
-              : `Напечатан ШК упаковки ${pack.barcode} (${pack.units_per_box} шт в коробке)`,
+          text:
+            (matched
+              ? `Напечатан ШК упаковки ${pack.barcode} (${pack.units_per_box} шт в коробке)`
+              : packs.length > 1
+                ? `Напечатан ШК упаковки ${pack.barcode}. У товара несколько упаковок — можно выбрать другую ниже`
+                : `Напечатан ШК упаковки ${pack.barcode} (${pack.units_per_box} шт в коробке)`) +
+            acceptedNote,
         });
       } catch (e) {
         setMessage({
@@ -145,7 +180,7 @@ export function PackagingLabelScanPrint() {
         focusScan();
       }
     },
-    [copies, focusScan, printPack]
+    [copies, focusScan, noteAccepted, printPack]
   );
 
   const reprint = async (pack) => {
@@ -160,9 +195,21 @@ export function PackagingLabelScanPrint() {
         return;
       }
       setLastPrinted(pack);
+      let acceptedNote = '';
+      try {
+        acceptedNote = await noteAccepted(lastProduct, pack);
+      } catch (acceptErr) {
+        setMessage({
+          kind: 'error',
+          text: `Этикетка напечатана. В приёмку не добавлено: ${
+            acceptErr?.response?.data?.message || acceptErr?.message || 'ошибка'
+          }`,
+        });
+        return;
+      }
       setMessage({
         kind: 'success',
-        text: `Напечатан ШК упаковки ${pack.barcode} (${pack.units_per_box} шт в коробке)`,
+        text: `Напечатан ШК упаковки ${pack.barcode} (${pack.units_per_box} шт в коробке)${acceptedNote}`,
       });
     } finally {
       busyRef.current = false;
@@ -172,17 +219,26 @@ export function PackagingLabelScanPrint() {
   };
 
   return (
-    <div className="packaging-label-scan">
-      <p className="subtitle">
-        Отсканируйте штрихкод или артикул товара — на принтер уйдёт этикетка с ШК упаковки (коробки).
-        Если отсканировать сам ШК коробки — напечатается именно он. Нужен Print Helper.
-      </p>
+    <div className={`packaging-label-scan${showIntro ? '' : ' packaging-label-scan--compact'}`}>
+      {showIntro ? (
+        <p className="subtitle">
+          Отсканируйте штрихкод или артикул товара — на принтер уйдёт этикетка с ШК упаковки (коробки).
+          Если отсканировать сам ШК коробки — напечатается именно он. Нужен Print Helper.
+        </p>
+      ) : (
+        <>
+          <p className="packaging-label-scan__title">Печать ШК упаковки</p>
+          <p className="packaging-label-scan__hint">
+            Скан печатает этикетку и сразу добавляет в приёмку количество штук в этой упаковке.
+          </p>
+        </>
+      )}
 
       <div className="packaging-label-scan__row">
-        <label className="packaging-label-scan__copies" htmlFor="packaging-label-copies">
+        <label className="packaging-label-scan__copies" htmlFor={`${idPrefix}-copies`}>
           Копий за скан
           <input
-            id="packaging-label-copies"
+            id={`${idPrefix}-copies`}
             type="number"
             min={1}
             max={20}
@@ -201,8 +257,8 @@ export function PackagingLabelScanPrint() {
           inputRef={scanRef}
           onScan={handleScan}
           disabled={busy}
-          autoFocus
-          placeholder="Сканируйте товар или ШК упаковки"
+          autoFocus={autoFocus}
+          placeholder="Скан товара — печать ШК упаковки"
           className="warehouse-ops-scan-input packaging-label-scan__input"
         />
         {busy ? <span className="packaging-label-scan__busy">Печать…</span> : null}
@@ -252,4 +308,8 @@ export function PackagingLabelScanPrint() {
       ) : null}
     </div>
   );
+}
+
+export function PackagingLabelScanPrint() {
+  return <PackagingLabelScanField autoFocus showIntro />;
 }

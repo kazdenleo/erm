@@ -23,6 +23,7 @@ import { InviteUserButton } from '../../components/common/InviteUserButton/Invit
 import { FastScanInput } from '../../components/common/FastScanInput/FastScanInput';
 import { Modal } from '../../components/common/Modal/Modal';
 import { playEventSound, SOUND_EVENTS } from '../../utils/soundSettings';
+import { appConfirm } from '../../utils/uiFeedback.js';
 import { onNavigationClick } from '../../utils/navigationClick.js';
 import { shortUserName } from '../../utils/userName.js';
 import {
@@ -47,6 +48,7 @@ import { MarketplaceReturnClaimsPanel } from '../../components/returns/Marketpla
 import { marketplaceReturnClaimsApi } from '../../services/marketplaceReturnClaims.api';
 import { orderRowCatalogSku } from '../../utils/orderActions.js';
 import { useProductAddresses } from '../../hooks/useProductAddresses';
+import { PackagingLabelScanField } from '../Settings/PackagingLabelScanPrint.jsx';
 import { ReceiptAssignCell } from '../../components/addressStorage/ReceiptAssignCell';
 import { addressStorageApi } from '../../services/addressStorage.api';
 import './WarehouseOperations.css';
@@ -1247,16 +1249,28 @@ export function WarehouseOperations({
           const info = await addressStorageApi.productLocations(product.id);
           const wh =
             (info?.warehouses || []).find((w) => String(w.warehouseId) === String(fromId)) || null;
+          const stocks = Array.isArray(wh?.stocks) ? wh.stocks : [];
           const assigned = wh?.assigned || null;
-          const stockLoc =
-            Array.isArray(wh?.stocks) && wh.stocks[0]?.location ? wh.stocks[0] : null;
-          const loc = assigned || stockLoc?.location || null;
-          if (loc?.id != null && fromLocationId == null) {
-            fromLocationId = Number(loc.id);
-            fromLocationCode = String(loc.code || '').trim();
+          // Только ячейки с реальным остатком — закрепление без product_location_stock не источник.
+          const stockWithQty = stocks.find(
+            (s) => Number(s.quantity) > 0 && s.location?.id != null
+          );
+          const assignedWithQty =
+            assigned?.id != null
+              ? stocks.find(
+                  (s) =>
+                    Number(s.location?.id) === Number(assigned.id) && Number(s.quantity) > 0
+                )
+              : null;
+          if (fromLocationId == null) {
+            const loc = assignedWithQty?.location || stockWithQty?.location || null;
+            if (loc?.id != null) {
+              fromLocationId = Number(loc.id);
+              fromLocationCode = String(loc.code || '').trim();
+            }
           }
-          if (cellMax == null && stockLoc) {
-            const match = (wh.stocks || []).find(
+          if (cellMax == null && fromLocationId != null) {
+            const match = stocks.find(
               (s) => Number(s.location?.id) === Number(fromLocationId)
             );
             if (match) cellMax = Math.max(0, Number(match.quantity) || 0);
@@ -1264,6 +1278,13 @@ export function WarehouseOperations({
         } catch {
           /* ячейка необязательна, если учёт по ячейкам выключен */
         }
+      }
+
+      // Ячейка указана, но в ней 0 — не подменяем лимит складским «доступно», иначе сервер падает.
+      if (fromLocationId != null && (cellMax == null || cellMax <= 0)) {
+        fromLocationId = null;
+        fromLocationCode = '';
+        cellMax = null;
       }
 
       const warehouseMax = await warehouseQtyForProduct(product, fromId);
@@ -1277,6 +1298,8 @@ export function WarehouseOperations({
         );
         return 0;
       }
+      const toWhId = String(transferToWarehouseId || '').trim();
+      const toWarehouseQty = toWhId ? await warehouseQtyForProduct(product, toWhId) : 0;
       const pid = String(product.id);
       const sku = String(product.sku || product.article || product.vendorCode || '').trim();
       const name = String(product.name || product.title || '—').trim();
@@ -1312,6 +1335,7 @@ export function WarehouseOperations({
             ...out[idx],
             quantity: nextQty,
             warehouseMaxQty: maxQty,
+            toWarehouseQty,
             fromLocationId: fromLocationId || out[idx].fromLocationId || null,
             fromLocationCode: fromLocationCode || out[idx].fromLocationCode || '',
             toLocationId: toLocationId || out[idx].toLocationId || null,
@@ -1325,6 +1349,7 @@ export function WarehouseOperations({
             name,
             quantity: wantQty,
             warehouseMaxQty: maxQty,
+            toWarehouseQty,
             fromLocationId: fromLocationId || null,
             fromLocationCode: fromLocationCode || '',
             toLocationId: toLocationId || null,
@@ -1335,7 +1360,7 @@ export function WarehouseOperations({
       });
       return added;
     },
-    [transferFromWarehouseId, transferToLocationId, transferToLocationCode]
+    [transferFromWarehouseId, transferToWarehouseId, transferToLocationId, transferToLocationCode]
   );
 
   const updateTransferQuantity = (index, value) => {
@@ -1658,21 +1683,28 @@ export function WarehouseOperations({
               return;
             }
             const wh = scanned.warehouse || null;
+            const stocks = Array.isArray(wh?.stocks) ? wh.stocks : [];
             const assigned = wh?.assigned || null;
-            const stockLoc =
-              Array.isArray(wh?.stocks) && wh.stocks[0]?.location ? wh.stocks[0] : null;
-            const loc = assigned || stockLoc?.location || null;
-            const cellQty = stockLoc
-              ? (wh.stocks || []).find((s) => Number(s.location?.id) === Number(loc?.id))
-                  ?.quantity
-              : null;
+            const stockWithQty = stocks.find(
+              (s) => Number(s.quantity) > 0 && s.location?.id != null
+            );
+            const assignedWithQty =
+              assigned?.id != null
+                ? stocks.find(
+                    (s) =>
+                      Number(s.location?.id) === Number(assigned.id) && Number(s.quantity) > 0
+                  )
+                : null;
+            const stockRow = assignedWithQty || stockWithQty || null;
+            const loc = stockRow?.location || null;
+            const cellQty = stockRow != null ? Number(stockRow.quantity) || 0 : null;
             const added = await addTransferItemFromProduct(
               {
                 id: scanned.product.id,
                 sku: scanned.product.sku,
                 name: scanned.product.name,
               },
-              loc
+              loc && cellQty > 0
                 ? {
                     fromLocationId: loc.id,
                     fromLocationCode: loc.code,
@@ -2363,6 +2395,24 @@ export function WarehouseOperations({
     applySessionStateToList(res);
   };
 
+  const acceptPrintedPackagingIntoReceipt = async ({ product, quantity }) => {
+    const qty = Math.max(0, Math.floor(Number(quantity) || 0));
+    if (!product?.id || qty <= 0) {
+      throw new Error('У упаковки не задано количество штук');
+    }
+    if (!receiptWarehouseId) {
+      throw new Error('Сначала выберите склад приёмки');
+    }
+    if (receiptSessionEnabled && String(receiptSessionId || '').trim()) {
+      await addToReceiptSession(product, qty);
+    } else {
+      addToReceiptList(product, qty);
+    }
+    setOpMessage(`В список: +${qty} шт (упаковка) — ${product.name || product.sku || 'товар'}`);
+    playEventSound(SOUND_EVENTS.scan_ok);
+    return { added: qty };
+  };
+
   /** Поступление по скану: ШК штуки = +1, ШК упаковки = +units_per_box */
   const receiptQtyForProductScan = (product, scannedCode) => {
     const code = normalizeScanInput(scannedCode || '');
@@ -2455,9 +2505,7 @@ export function WarehouseOperations({
         const map = await addressStorageApi.lookup([product.id]);
         const list = map?.[Number(product.id)] || [];
         const wid = Number(receiptWarehouseId);
-        const own =
-          list.find((x) => x.assigned && Number(x.warehouseId) === wid) ||
-          list.find((x) => x.assigned);
+        const own = list.find((x) => x.assigned && Number(x.warehouseId) === wid);
         if (own?.code) cellHint = ` → 📍 ${own.code}`;
       } catch {
         /* адрес необязателен для приёмки */
@@ -3531,9 +3579,7 @@ export function WarehouseOperations({
         const map = await addressStorageApi.lookup([product.id]);
         const list = map?.[Number(product.id)] || [];
         const wid = Number(customerReturnWarehouseId);
-        const own =
-          list.find((x) => x.assigned && Number(x.warehouseId) === wid) ||
-          list.find((x) => x.assigned);
+        const own = list.find((x) => x.assigned && Number(x.warehouseId) === wid);
         if (own?.code) cellHint = ` → 📍 ${own.code}`;
       } catch {
         /* адрес необязателен для приёмки возврата */
@@ -4352,10 +4398,12 @@ export function WarehouseOperations({
 
   const handleCloseInventoryWorkspace = useCallback(() => {
     if (inventoryNewRows.length > 0) {
-      const ok = window.confirm(
+      void appConfirm(
         'Закрыть пересчёт? Несохранённые изменения в списке будут потеряны (кроме общей сессии, если она включена).'
-      );
-      if (!ok) return;
+      ).then((ok) => {
+        if (ok) resetInventoryNewForm();
+      });
+      return;
     }
     resetInventoryNewForm();
   }, [inventoryNewRows.length]);
@@ -4765,6 +4813,7 @@ export function WarehouseOperations({
                                 onChange={(e) => updateWriteoffQuantity(index, e.target.value)}
                                 className="warehouse-ops-qty-input small"
                               />
+                              <div className="muted-hint">на складе {maxQty} шт</div>
                             </td>
                             <td className="num-cell">
                               {lineSum != null ? formatRub(lineSum) : '—'}
@@ -5703,6 +5752,8 @@ export function WarehouseOperations({
         </div>
       </Modal>
 
+
+
       {mode === MODE_TRANSFER && (
         <div className="warehouse-ops-panel transfer-panel">
           <p className="warehouse-ops-hint">
@@ -6017,6 +6068,7 @@ export function WarehouseOperations({
                             <code className="address-code">{fromCell}</code>
                           </div>
                         ) : null}
+                        <div className="muted-hint">доступно {maxQty} шт</div>
                       </td>
                       <td>
                         <div>{toWhName}</div>
@@ -6025,6 +6077,9 @@ export function WarehouseOperations({
                             <code className="address-code">{toCell}</code>
                           </div>
                         ) : null}
+                        <div className="muted-hint">
+                          на складе {Math.max(0, Number(row.toWarehouseQty) || 0)} шт
+                        </div>
                       </td>
                         <td className="text-end">
                           <input
@@ -6036,6 +6091,7 @@ export function WarehouseOperations({
                             className="warehouse-ops-qty-input small"
                             disabled={opLoading}
                           />
+                          <div className="muted-hint">из {maxQty}</div>
                         </td>
                       <td className="text-end">
                         <Button
@@ -6296,7 +6352,7 @@ export function WarehouseOperations({
                 onClick={async () => {
                   if (!receiptDetail?.id) return;
                   const docLabel = receiptDocumentTypeDeleteLabel(resolveReceiptDocumentType(receiptDetail));
-                  if (!window.confirm(`Удалить ${docLabel} ${receiptDetail.receipt_number || receiptDetail.id}? Остатки будут пересчитаны.`)) return;
+                  if (!(await appConfirm(`Удалить ${docLabel} ${receiptDetail.receipt_number || receiptDetail.id}? Остатки будут пересчитаны.`, { danger: true }))) return;
                   setReceiptDeleteLoading(true);
                   try {
                     await receiptsApi.delete(receiptDetail.id);
@@ -6682,9 +6738,10 @@ export function WarehouseOperations({
                 onClick={async () => {
                   if (!inventoryDetailView?.session?.id) return;
                   if (
-                    !window.confirm(
-                      `Удалить инвентаризацию №${inventoryDetailView.session.id} и откатить остатки по её строкам?`
-                    )
+                    !(await appConfirm(
+                      `Удалить инвентаризацию №${inventoryDetailView.session.id} и откатить остатки по её строкам?`,
+                      { danger: true }
+                    ))
                   ) {
                     return;
                   }
@@ -6926,6 +6983,11 @@ export function WarehouseOperations({
           )}
             </div>
           </form>
+
+          <PackagingLabelScanField
+            idPrefix="warehouse-receipt-packaging-label"
+            onAccepted={acceptPrintedPackagingIntoReceipt}
+          />
 
           {lookupError && <div className="warehouse-ops-error">{lookupError}</div>}
           {opMessage && <div className="warehouse-ops-msg success">{opMessage}</div>}

@@ -1,3 +1,29 @@
+.packaging-label-scan--compact {
+  margin: 12px 0 4px;
+  padding: 12px 14px;
+  border: 1px dashed var(--border, #d1d5db);
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.02);
+}
+
+.packaging-label-scan__title {
+  margin: 0 0 4px;
+  font-weight: 600;
+  font-size: 14px;
+}
+
+.packaging-label-scan__hint {
+  margin: 0 0 10px;
+  color: var(--muted, #6b7280);
+  font-size: 13px;
+}
+
+.packaging-label-scan--compact .packaging-label-scan__scan,
+.packaging-label-scan--compact .packaging-label-scan__msg,
+.packaging-label-scan--compact .packaging-label-scan__card {
+  max-width: none;
+}
+
 .packaging-label-scan .subtitle {
   color: var(--muted, #6b7280);
   max-width: 42rem;

@@ -19,6 +19,7 @@ import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { purchasesApi } from '../../services/purchases.api';
 import { productsApi } from '../../services/products.api';
 import { PurchaseCargoReceive } from './PurchaseCargoReceive.jsx';
+import { PackagingLabelScanField } from '../Settings/PackagingLabelScanPrint.jsx';
 import { usersApi } from '../../services/users.api.js';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { useChestnyZnakEnabled } from '../../hooks/useChestnyZnakEnabled.js';
@@ -44,10 +45,11 @@ import { supplierPrefixesFromApiConfig } from '../../utils/supplierArticlePrefix
 import { useProductAddresses } from '../../hooks/useProductAddresses';
 import { ReceiptAssignCell } from '../../components/addressStorage/ReceiptAssignCell';
 import {
-  purchaseDetailPath,
+purchaseDetailPath,
   purchaseReceiptPath,
   purchasesListPath,
 } from './purchasePaths.js';
+import { appConfirm, toastSuccess } from '../../utils/uiFeedback.js';
 
 const RECEIPT_SCANNER_ID_LS = 'erm:purchase-receipt-scanner-id';
 
@@ -330,7 +332,7 @@ function PurchaseLineReduceControls({
           } else {
             msg = `Уменьшить ожидание на ${rb} шт.? Останется ждать ${ne} шт. по этой строке — позже можно принять их этой же закупкой.`;
           }
-          if (!window.confirm(msg)) return;
+          if (!await appConfirm(msg)) return;
           try {
             setBusy(itemId);
             setErr(null);
@@ -1134,12 +1136,26 @@ export function Purchases() {
       return false;
     }
     for (const it of normalizedItems) {
-      if (it.quantity < it.receivedQuantity) {
-        setErr(
-          `По товару #${it.productId} нельзя указать «ожидалось» меньше принятого (${it.receivedQuantity} шт.)`
-        );
-        return;
-      }
+      if (it.quantity >= it.receivedQuantity) continue;
+      // Приёмка сверх плана уже могла оставить received > expected — это не блокирует
+      // добавление других товаров. Ошибка только если ожидание реально уменьшили.
+      const origItem =
+        it.itemId != null
+          ? (orig.items || []).find((o) => Number(o.itemId) === Number(it.itemId))
+          : null;
+      const origQty = Math.max(0, Math.floor(Number(origItem?.quantity) || 0));
+      if (origItem && it.quantity >= origQty) continue;
+      const draft = (editItems || []).find((x) => String(x.productId) === String(it.productId));
+      const sku =
+        String(draft?.productSku || '').trim() ||
+        String(
+          (editSelectedProducts || []).find((p) => String(p.id) === String(it.productId))?.sku || ''
+        ).trim();
+      const label = sku || (it.productId ? `#${it.productId}` : '—');
+      setErr(
+        `По товару ${label} нельзя указать «ожидалось» меньше принятого (${it.receivedQuantity} шт.)`
+      );
+      return false;
     }
 
     setEditSaveBusy(true);
@@ -1242,6 +1258,7 @@ export function Purchases() {
       const data = await purchasesApi.getById(purchaseId);
       setDetail(data);
       syncPurchaseDraftFromDetail(data);
+      toastSuccess('Закупка сохранена');
       return true;
     } catch (e) {
       setErr(formatPurchaseApiError(e, 'Не удалось сохранить изменения закупки'));
@@ -1295,7 +1312,7 @@ export function Purchases() {
       const ok = await saveEditPurchase();
       if (!ok) {
         if (
-          !window.confirm(
+          !await appConfirm(
             'Не удалось сохранить изменения. Выйти без сохранения?'
           )
         ) {
@@ -1425,7 +1442,7 @@ export function Purchases() {
       const msg = completed
         ? `Отменить приёмку №${rid}? Остатки и «в пути» будут откачены; приёмка останется в списке со статусом «отменена».`
         : `Удалить приёмку №${rid} (сканирование)? Черновик и строки складской приёмки будут сняты.`;
-      if (!window.confirm(msg)) return;
+      if (!await appConfirm(msg)) return;
       const pid =
         detail?.purchase?.id ??
         receiptRow?.purchase_id ??
@@ -1557,6 +1574,7 @@ export function Purchases() {
       setCreateItems([{ productId: '', quantity: 1 }]);
       setCreateSelectedProducts([]);
       await reload();
+      toastSuccess('Закупка создана');
       if (res?.id) openDetail(res.id);
     } catch (e) {
       setErr(e.response?.data?.message || e.message || 'Не удалось создать закупку');
@@ -1845,6 +1863,36 @@ export function Purchases() {
     },
     [scannerId, scheduleReceiptRefresh]
   );
+
+  const acceptPrintedPackagingIntoPurchase = async ({ product, quantity }) => {
+    const rid = receipt?.receipt?.id;
+    const qty = Math.max(0, Math.floor(Number(quantity) || 0));
+    if (!rid) throw new Error('Нет открытой приёмки');
+    if (!product?.id || qty <= 0) throw new Error('У упаковки не задано количество штук');
+    const scanRes = await purchasesApi.addReceiptQuantity(rid, {
+      productId: product.id,
+      quantity: qty,
+      scannerId: scannerId || null,
+    });
+    const updatedProductId = Number(scanRes?.productId) || Number(product.id);
+    const updatedScannedQty = Number(scanRes?.scannedQuantity);
+    if (Number.isFinite(updatedProductId) && Number.isFinite(updatedScannedQty) && updatedScannedQty >= 0) {
+      setReceipt((prev) => {
+        if (!prev?.receipt) return prev;
+        const items = Array.isArray(prev.items) ? prev.items : [];
+        let hit = false;
+        const nextItems = items.map((it) => {
+          if (Number(it?.product_id) !== updatedProductId) return it;
+          hit = true;
+          return { ...it, scanned_quantity: updatedScannedQty };
+        });
+        return hit ? { ...prev, items: nextItems } : prev;
+      });
+    }
+    scheduleReceiptRefresh(rid);
+    playEventSound(SOUND_EVENTS.scan_ok);
+    return { added: qty };
+  };
 
   return (
     <>
@@ -2171,8 +2219,8 @@ export function Purchases() {
                     e.stopPropagation();
                     if (deletePurchaseBusy) return;
                     if (
-                      !window.confirm(
-                        `Удалить закупку №${detail.purchase.id} со всеми приёмками? Будет выполнена отмена: в журнал добавятся обратные проводки, приёмки останутся в истории. Остатки и «в пути» будут скорректированы; заказы из «В закупке» вернутся в «Новые», резерв снимется.`
+                      !await appConfirm(
+                        `Удалить закупку №${detail.purchase.id}? Снимется только непринятое «в пути». Уже проведённые приёмки и товар на складе останутся, закупка с такими приёмками не удаляется. Если приёмок не было, закупка удалится, а заказы из «В закупке» вернутся в «Новые».`
                       )
                     ) {
                       return;
@@ -2180,10 +2228,15 @@ export function Purchases() {
                     try {
                       setDeletePurchaseBusy(true);
                       setErr(null);
-                      await purchasesApi.deletePurchase(detail.purchase.id);
+                      const deleted = await purchasesApi.deletePurchase(detail.purchase.id);
                       setDetail(null);
                       navigate(purchasesListPath());
                       await reload();
+                      toastSuccess(
+                        deleted?.keptReceipts
+                          ? 'Непринятое ожидание снято. Приёмки и товар на складе оставлены.'
+                          : 'Закупка удалена'
+                      );
                     } catch (ex) {
                       setErr(formatPurchaseApiError(ex, 'Не удалось удалить закупку'));
                     } finally {
@@ -2198,7 +2251,7 @@ export function Purchases() {
                     if (createReceiptBusy) return;
                     if (String(detail?.purchase?.status || '') === 'archived') {
                       if (
-                        !window.confirm(
+                        !await appConfirm(
                           'Закупка в архиве (план уже принят). Создать приёмку сверх плана? Лишнее количество уйдёт на склад как перескан.'
                         )
                       ) {
@@ -3020,6 +3073,12 @@ export function Purchases() {
               </Button>
             </div>
             ) : null}
+            {isReceiptScanning ? (
+              <PackagingLabelScanField
+                idPrefix="purchase-receipt-packaging-label"
+                onAccepted={acceptPrintedPackagingIntoPurchase}
+              />
+            ) : null}
             {isReceiptScanning && isReceiptScannerMode && receiptRemoveMode ? (
               <p className="warehouse-ops-hint" style={{ marginBottom: 8 }}>
                 Режим удаления: следующий скан уменьшит принятое количество (ШК штуки −1, ШК коробки −шт. в упаковке).
@@ -3286,7 +3345,7 @@ export function Purchases() {
                 disabled={createReceiptBusy}
                 onClick={async () => {
                   if (
-                    !window.confirm(
+                    !await appConfirm(
                       'Удалить черновик со всеми отсканированными позициями и начать новую приёмку?'
                     )
                   ) {
