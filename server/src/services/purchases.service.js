@@ -2368,6 +2368,103 @@ async function findOrCreateWarehouseSplitPurchaseInTx(client, source, warehouseI
   return { purchaseId: Number(ins.rows[0].id), created: true };
 }
 
+/** Оставить в закупке только уже принятое. Непринятые строки убираем, частичные сжимаем до факта. */
+async function shrinkPurchaseToReceivedInTx(client, purchaseId) {
+  const lines = await client.query(
+    `SELECT id, product_id, expected_quantity, received_quantity, source_orders
+     FROM purchase_items WHERE purchase_id = $1 FOR UPDATE`,
+    [purchaseId]
+  );
+  const removedSources = [];
+  const droppedByProduct = new Map();
+  for (const row of lines.rows || []) {
+    const productId = Number(row.product_id);
+    const expected = Math.max(0, Math.floor(Number(row.expected_quantity) || 0));
+    const received = Math.max(0, Math.floor(Number(row.received_quantity) || 0));
+    const drop = Math.max(0, expected - received);
+    if (drop > 0 && Number.isFinite(productId) && productId > 0) {
+      droppedByProduct.set(productId, (droppedByProduct.get(productId) || 0) + drop);
+    }
+    if (received <= 0) {
+      removedSources.push(...parseSourceOrdersJson(row.source_orders));
+      await client.query(`DELETE FROM purchase_items WHERE id = $1`, [row.id]);
+      continue;
+    }
+    if (expected !== received) {
+      await client.query(
+        `UPDATE purchase_items
+         SET expected_quantity = $1, updated_at = CURRENT_TIMESTAMP
+         WHERE id = $2`,
+        [received, row.id]
+      );
+    }
+  }
+  return { removedSources, droppedByProduct };
+}
+
+/** Уменьшить «куплено» в расчёте FBO на снятый непринятый остаток. Принятое остаётся в прогрессе. */
+async function reduceCalcPurchasedByProductDropInTx(client, purchaseId, droppedByProduct) {
+  if (!droppedByProduct || droppedByProduct.size === 0) return;
+  const left = new Map(droppedByProduct);
+  const calcLinks = await client.query(
+    `SELECT id, session_id, items
+     FROM fbo_purchase_calc_purchase_links
+     WHERE purchase_id = $1`,
+    [purchaseId]
+  );
+  for (const link of calcLinks.rows || []) {
+    const sessionId = Number(link.session_id);
+    const items = Array.isArray(link.items) ? link.items : [];
+    const nextItems = [];
+    let changed = false;
+    for (const it of items) {
+      const rowKey = String(it?.rowKey ?? it?.row_key ?? '').trim();
+      const productId = Number(it?.productId ?? it?.product_id);
+      const qty = Math.max(0, parseInt(it?.quantity, 10) || 0);
+      const avail = Number.isFinite(productId) ? left.get(productId) || 0 : 0;
+      const reduce = Math.min(qty, avail);
+      if (reduce > 0 && Number.isFinite(productId)) left.set(productId, avail - reduce);
+      if (reduce > 0 && sessionId && rowKey) {
+        changed = true;
+        await client.query(
+          `UPDATE fbo_purchase_calc_row_state
+           SET purchased_qty = GREATEST(0, purchased_qty - $3),
+               updated_at = CURRENT_TIMESTAMP
+           WHERE session_id = $1 AND row_key = $2`,
+          [sessionId, rowKey, reduce]
+        );
+      }
+      const keep = qty - reduce;
+      if (keep > 0) nextItems.push({ ...it, quantity: keep });
+      else if (qty > 0) changed = true;
+    }
+    if (sessionId) {
+      await client.query(
+        `DELETE FROM fbo_purchase_calc_row_state
+         WHERE session_id = $1 AND purchased_qty <= 0`,
+        [sessionId]
+      );
+    }
+    if (!changed) continue;
+    if (!nextItems.length) {
+      await client.query(`DELETE FROM fbo_purchase_calc_purchase_links WHERE id = $1`, [link.id]);
+    } else {
+      await client.query(
+        `UPDATE fbo_purchase_calc_purchase_links SET items = $2::jsonb WHERE id = $1`,
+        [link.id, JSON.stringify(nextItems)]
+      );
+    }
+    if (sessionId) {
+      await client.query(
+        `UPDATE fbo_purchase_calc_sessions
+         SET status = 'open', completed_at = NULL, updated_at = CURRENT_TIMESTAMP
+         WHERE id = $1 AND status = 'completed'`,
+        [sessionId]
+      );
+    }
+  }
+}
+
 class PurchasesService {
   async updatePurchase(
     purchaseId,
@@ -5617,7 +5714,10 @@ class PurchasesService {
   }
 
   /**
-   * Удалить закупку со всеми приёмками: откаты остатков, снятие incoming, возврат связанных заказов из «В закупке» в «Новый».
+   * Удалить закупку.
+   * Проведённые приёмки и товар на складе не трогаем: снимается только непринятое «в пути».
+   * Закупка с такими приёмками остаётся. Без проведённых приёмок документ удаляется,
+   * заказы из «В закупке» возвращаются в «Новый».
    */
   async deletePurchase(purchaseId, { profileId } = {}) {
     const id = parseInt(purchaseId, 10);
@@ -5635,6 +5735,7 @@ class PurchasesService {
 
     let sourceList = [];
     let productIdsToTrim = [];
+    let keptReceipts = false;
     await transaction(async (client) => {
       await assertPurchaseInProfile(client, id, prof);
       const ph = await client.query('SELECT id FROM purchases WHERE id = $1 FOR UPDATE', [id]);
@@ -5660,11 +5761,9 @@ class PurchasesService {
         const rId = Number(rec.id);
         const rst = String(rec.status || '');
         if (rst === 'completed') {
-          const whRow = await client.query(`SELECT warehouse_receipt_id FROM purchase_receipts WHERE id = $1 FOR UPDATE`, [rId]);
-          const whId = whRow.rows?.[0]?.warehouse_receipt_id ?? null;
-          await reverseCompletedPurchaseReceiptInTx(client, rId, id);
-          await client.query(`DELETE FROM purchase_receipts WHERE id = $1`, [rId]);
-          await maybeDeleteOrphanWarehouseReceiptInTx(client, whId);
+          // Товар уже на складе. Удаление закупки не отменяет приёмку и не списывает остаток.
+          keptReceipts = true;
+          continue;
         } else if (rst === 'cancelled') {
           // Уже откатанная приёмка: только удаляем документ, без повторного сторно остатков.
           const whRow = await client.query(
@@ -5682,47 +5781,59 @@ class PurchasesService {
 
       const removalMovements = await removeRemainingIncomingForPurchaseInTx(client, id);
 
-      // Откат прогресса FBO-расчёта: иначе row_state остаётся «куплено», а документа уже нет.
-      const calcLinks = await client.query(
-        `SELECT session_id, items
-         FROM fbo_purchase_calc_purchase_links
-         WHERE purchase_id = $1`,
-        [id]
-      );
-      for (const link of calcLinks.rows || []) {
-        const sessionId = Number(link.session_id);
-        const items = Array.isArray(link.items) ? link.items : [];
-        for (const it of items) {
-          const rowKey = String(it?.rowKey ?? it?.row_key ?? '').trim();
-          const qty = Math.max(0, parseInt(it?.quantity, 10) || 0);
-          if (!sessionId || !rowKey || qty < 1) continue;
+      if (keptReceipts) {
+        // Документ и приёмки остаются. Снимаем только то, что ещё не принято.
+        const shrunk = await shrinkPurchaseToReceivedInTx(client, id);
+        await reduceCalcPurchasedByProductDropInTx(client, id, shrunk.droppedByProduct);
+        sourceList = shrunk.removedSources;
+        await revertInProcurementOrdersFromSourceListInTx(client, sourceList, {
+          profileId: prof,
+          excludePurchaseId: id,
+        });
+        await recalcPurchaseStatusAfterReceiptChangeInTx(client, id);
+      } else {
+        // Откат прогресса FBO-расчёта: иначе row_state остаётся «куплено», а документа уже нет.
+        const calcLinks = await client.query(
+          `SELECT session_id, items
+           FROM fbo_purchase_calc_purchase_links
+           WHERE purchase_id = $1`,
+          [id]
+        );
+        for (const link of calcLinks.rows || []) {
+          const sessionId = Number(link.session_id);
+          const items = Array.isArray(link.items) ? link.items : [];
+          for (const it of items) {
+            const rowKey = String(it?.rowKey ?? it?.row_key ?? '').trim();
+            const qty = Math.max(0, parseInt(it?.quantity, 10) || 0);
+            if (!sessionId || !rowKey || qty < 1) continue;
+            await client.query(
+              `UPDATE fbo_purchase_calc_row_state
+               SET purchased_qty = GREATEST(0, purchased_qty - $3),
+                   updated_at = CURRENT_TIMESTAMP
+               WHERE session_id = $1 AND row_key = $2`,
+              [sessionId, rowKey, qty]
+            );
+          }
           await client.query(
-            `UPDATE fbo_purchase_calc_row_state
-             SET purchased_qty = GREATEST(0, purchased_qty - $3),
-                 updated_at = CURRENT_TIMESTAMP
-             WHERE session_id = $1 AND row_key = $2`,
-            [sessionId, rowKey, qty]
+            `DELETE FROM fbo_purchase_calc_row_state
+             WHERE session_id = $1 AND purchased_qty <= 0`,
+            [sessionId]
+          );
+          await client.query(
+            `UPDATE fbo_purchase_calc_sessions
+             SET status = 'open', completed_at = NULL, updated_at = CURRENT_TIMESTAMP
+             WHERE id = $1 AND status = 'completed'`,
+            [sessionId]
           );
         }
-        await client.query(
-          `DELETE FROM fbo_purchase_calc_row_state
-           WHERE session_id = $1 AND purchased_qty <= 0`,
-          [sessionId]
-        );
-        await client.query(
-          `UPDATE fbo_purchase_calc_sessions
-           SET status = 'open', completed_at = NULL, updated_at = CURRENT_TIMESTAMP
-           WHERE id = $1 AND status = 'completed'`,
-          [sessionId]
-        );
-      }
 
-      sourceList = await collectAllSourceOrdersFromPurchaseInTx(client, id);
-      await revertInProcurementOrdersFromSourceListInTx(client, sourceList, {
-        profileId: prof,
-        excludePurchaseId: id,
-      });
-      await client.query(`DELETE FROM purchases WHERE id = $1`, [id]);
+        sourceList = await collectAllSourceOrdersFromPurchaseInTx(client, id);
+        await revertInProcurementOrdersFromSourceListInTx(client, sourceList, {
+          profileId: prof,
+          excludePurchaseId: id,
+        });
+        await client.query(`DELETE FROM purchases WHERE id = $1`, [id]);
+      }
       // Пока закупка не удалена, её непринятое ожидание ещё считается «в пути» склада.
       for (const m of removalMovements) {
         await stockMovementsRepositoryPG.refreshWarehouseSnapshot(client, m);
@@ -5742,7 +5853,7 @@ class PurchasesService {
       if (!k.endsWith('|')) uniq.set(k, o);
     }
 
-    return { ok: true, releasedOrders: [...uniq.values()] };
+    return { ok: true, keptReceipts, releasedOrders: [...uniq.values()] };
   }
 
   /**
