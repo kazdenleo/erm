@@ -2107,11 +2107,11 @@ class FboSupplyReserveService {
           }).catch((err) => logFboReserveFailure(`kit reserve item ${itemId}`, err));
         }
       } else {
-        const plan = nonKitPlan?.byItem instanceof Map ? nonKitPlan : null;
+        const byItem = nonKitPlan?.byItem instanceof Map ? nonKitPlan.byItem : null;
         for (const row of queue) {
           const itemId = String(row.supply_item_id);
           const supplyId = row.fbo_supply_id;
-          const cell = plan?.get(itemId);
+          const cell = byItem?.get(itemId);
           const fromOnHand = Math.max(0, Number(cell?.onHand) || 0);
           const fromIncoming = Math.max(0, Number(cell?.incoming) || 0);
           const add = fromOnHand + fromIncoming;
