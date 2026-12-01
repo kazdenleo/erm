@@ -902,6 +902,17 @@ class StockMovementsService {
       whFilter = await this.productsRepository.resolveOwnWarehouseId(warehouseId, profileId);
     }
 
+    // «В пути» под поставку пишется в резерв при просмотре истории, если закупка уже есть,
+    // а движения reserve ещё не было.
+    if (repositoryFactory.isUsingPostgreSQL()) {
+      try {
+        const { default: fboSupplyReserveService } = await import('./fboSupplyReserve.service.js');
+        await fboSupplyReserveService.rebalanceIfActiveQueue(idNum, whFilter, { profileId });
+      } catch {
+        /* история остатков не должна падать из‑за пересчёта резерва */
+      }
+    }
+
     const rows = await this.repository.findByProduct(productId, {
       limit: cap,
       profileId,

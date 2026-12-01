@@ -642,6 +642,15 @@ function scheduleProcurementReserveReapply(productIds, { label = 'procurement-re
           });
         });
       }
+      // После заказов: остаток «в пути» резервируем под поставки FBO (нал и путь).
+      try {
+        const { default: fboSupplyReserveService } = await import('./fboSupplyReserve.service.js');
+        for (const productId of pids) {
+          await fboSupplyReserveService.onSupplyStockEvent(productId, null, { immediate: true });
+        }
+      } catch (e) {
+        logger.warn(`[Purchases] ${label} FBO`, { message: e?.message || String(e) });
+      }
     }, { label });
   });
 }
@@ -2003,6 +2012,14 @@ function schedulePurchaseReserveCleanup({ orders = [], productIds = [], reason, 
         await ordersService
           .trimExcessReservesForProduct(prodId, { reason, meta })
           .catch(() => {});
+      }
+      try {
+        const { default: fboSupplyReserveService } = await import('./fboSupplyReserve.service.js');
+        for (const prodId of prodList) {
+          await fboSupplyReserveService.onSupplyStockEvent(prodId, null, { immediate: true });
+        }
+      } catch {
+        /* поставка подхватит остаток «в пути» на следующем событии склада */
       }
     })().catch((e) => {
       logger.warn('[Purchases] background reserve cleanup failed', {
