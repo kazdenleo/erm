@@ -110,6 +110,8 @@
 }
 
 .products-bulk-page > .app-page-title {
+  position: relative;
+  z-index: 30;
   padding: 6px 12px;
   margin-bottom: 8px;
   overflow: visible;
@@ -129,13 +131,65 @@
   margin-left: auto;
 }
 
-.products-bulk-add-rows {
-  display: inline-flex;
-  flex: 0 0 auto;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
+.products-bulk-add-hover {
+  position: relative;
+  display: inline-block;
+  vertical-align: middle;
 }
+
+.products-bulk-add-hover__menu {
+  display: none;
+  position: absolute;
+  top: 100%;
+  left: 0;
+  z-index: 40;
+  min-width: max(100%, 11.5rem);
+  padding-top: 6px;
+}
+
+.products-bulk-add-hover:not(:has(button:disabled)):hover .products-bulk-add-hover__menu,
+.products-bulk-add-hover:not(:has(button:disabled)):focus-within .products-bulk-add-hover__menu,
+.products-bulk-add-hover.is-open .products-bulk-add-hover__menu {
+  display: block;
+}
+
+.products-bulk-add-hover__panel {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px;
+  border: 1px solid rgba(0, 0, 0, 0.12);
+  border-radius: 8px;
+  background: #fff;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.14);
+}
+
+.products-bulk-add-hover__item {
+  display: block;
+  width: 100%;
+  white-space: nowrap;
+  text-align: left;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  padding: 7px 12px;
+  font-size: 13px;
+  line-height: 1.3;
+  color: inherit;
+  cursor: pointer;
+}
+
+.products-bulk-add-hover__item:hover,
+.products-bulk-add-hover__item:focus {
+  background: #f3f6fb;
+  outline: none;
+}
+
+.products-bulk-add-hover__item:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
 
 .products-bulk-empty {
   padding: 16px 12px;

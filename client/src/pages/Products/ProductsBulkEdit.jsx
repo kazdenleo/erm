@@ -5923,6 +5923,77 @@ function FillColumnIcon() {
   );
 }
 
+const BULK_ADD_ROW_COUNTS = [1, 5, 10];
+
+function bulkAddRowCountLabel(n) {
+  const v = Math.abs(Number(n) || 0);
+  const mod10 = v % 10;
+  const mod100 = v % 100;
+  if (mod10 === 1 && mod100 !== 11) return `${v} товар`;
+  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return `${v} товара`;
+  return `${v} товаров`;
+}
+
+function BulkAddRowsMenu({ disabled, onAdd, title, className = '' }) {
+  const rootRef = useRef(null);
+  const [open, setOpen] = useState(false);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const onDoc = (e) => {
+      if (!rootRef.current?.contains(e.target)) setOpen(false);
+    };
+    document.addEventListener('pointerdown', onDoc);
+    return () => document.removeEventListener('pointerdown', onDoc);
+  }, [open]);
+
+  return (
+    <div
+      ref={rootRef}
+      className={`products-bulk-add-hover ${open ? 'is-open' : ''} ${className}`.trim()}
+      onMouseEnter={() => {
+        if (!disabled) setOpen(true);
+      }}
+      onMouseLeave={() => setOpen(false)}
+    >
+      <Button
+        className="btn-shadow"
+        variant="primary"
+        size="small"
+        type="button"
+        disabled={disabled}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        title={title}
+        onClick={() => {
+          if (!disabled) setOpen((v) => !v);
+        }}
+      >
+        + Добавить товар
+      </Button>
+      <div className="products-bulk-add-hover__menu" role="menu">
+        <div className="products-bulk-add-hover__panel">
+          {BULK_ADD_ROW_COUNTS.map((n) => (
+            <button
+              key={n}
+              type="button"
+              role="menuitem"
+              className="products-bulk-add-hover__item"
+              disabled={disabled}
+              onClick={() => {
+                setOpen(false);
+                onAdd(n);
+              }}
+            >
+              {bulkAddRowCountLabel(n)}
+            </button>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function ProductsBulkEdit() {
   const location = useLocation();
   const navigate = useNavigate();
@@ -7465,46 +7536,10 @@ export function ProductsBulkEdit() {
     void loadProducts({ page: 1, limit: next });
   };
 
-  const renderAddRowsButtons = () => {
-    const disabled = saving || loading;
-    return (
-      <div className="products-bulk-add-rows">
-        <Button
-          className="btn-shadow"
-          variant="secondary"
-          size="small"
-          type="button"
-          onClick={() => addCreateRows(1)}
-          disabled={disabled}
-          title="Добавить пустую строку и заполнить карточку товара"
-        >
-          + Добавить товар
-        </Button>
-        <Button
-          className="btn-shadow"
-          variant="secondary"
-          size="small"
-          type="button"
-          onClick={() => addCreateRows(5)}
-          disabled={disabled}
-          title="Добавить 5 пустых строк"
-        >
-          + 5 строк
-        </Button>
-        <Button
-          className="btn-shadow"
-          variant="secondary"
-          size="small"
-          type="button"
-          onClick={() => addCreateRows(10)}
-          disabled={disabled}
-          title="Добавить 10 пустых строк"
-        >
-          + 10 строк
-        </Button>
-      </div>
-    );
-  };
+  const addRowsDisabled = saving || loading || !categoryScopeReady;
+  const addRowsTitle = categoryScopeReady
+    ? 'Добавить пустые строки и заполнить карточки'
+    : 'Сначала выберите категорию';
 
   const renderBulkListPager = (placement) => {
     if (createMode) return null;
@@ -9388,6 +9423,11 @@ export function ProductsBulkEdit() {
         subtitle={subtitle}
         actions={(
           <div className="d-flex flex-wrap align-items-center gap-2">
+            <BulkAddRowsMenu
+              disabled={addRowsDisabled}
+              title={addRowsTitle}
+              onAdd={addCreateRows}
+            />
             {categoryScopeReady && !loading ? (
               <>
                 {hasUnsavedChanges ? (
@@ -9491,7 +9531,6 @@ export function ProductsBulkEdit() {
                     </div>
                     {categoryScopeReady ? (
                       <>
-                    {renderAddRowsButtons()}
                     <div className="products-bulk-toolbar-search">
                       <input
                         id="bulk-products-search"
@@ -9929,7 +9968,11 @@ export function ProductsBulkEdit() {
                   : 'Выберите товары в списке или задайте фильтры и вернитесь сюда.'}
               </p>
               <div className="empty-state__actions">
-                {renderAddRowsButtons()}
+                <BulkAddRowsMenu
+                  disabled={addRowsDisabled}
+                  title={addRowsTitle}
+                  onAdd={addCreateRows}
+                />
                 {!createMode ? (
                   <button
                     type="button"
