@@ -133,10 +133,15 @@ async function saveSyncState(profileId, hash, source, nextOffset, windowFrom) {
 }
 
 async function productIdsByNm(profileId) {
+  // nmId лежит в wb_draft. В product_skus.sku для WB обычно артикул продавца, не nmId.
   const res = await query(
     `SELECT p.id,
-            NULLIF(TRIM(p.sku_wb), '') AS sku_wb,
-            NULLIF(TRIM(ps.sku), '') AS ps_sku
+            NULLIF(TRIM(p.wb_draft->>'nmId'), '') AS draft_nm,
+            NULLIF(TRIM(p.wb_draft->>'nmID'), '') AS draft_nm_alt,
+            NULLIF(TRIM(p.wb_draft->>'nm_id'), '') AS draft_nm_snake,
+            NULLIF(TRIM(ps.sku), '') AS ps_sku,
+            NULLIF(TRIM(ps.marketplace_product_id::text), '') AS mp_id,
+            NULLIF(TRIM(ps.mp_extra->>'nm_id'), '') AS extra_nm
        FROM products p
        LEFT JOIN product_skus ps ON ps.product_id = p.id AND ps.marketplace = 'wb'
       WHERE p.profile_id = $1
@@ -146,7 +151,14 @@ async function productIdsByNm(profileId) {
   const map = new Map();
   for (const row of res.rows || []) {
     const id = Number(row.id);
-    for (const raw of [row.sku_wb, row.ps_sku]) {
+    for (const raw of [
+      row.draft_nm,
+      row.draft_nm_alt,
+      row.draft_nm_snake,
+      row.ps_sku,
+      row.mp_id,
+      row.extra_nm,
+    ]) {
       const key = String(raw || '').trim();
       if (!/^\d+$/.test(key) || map.has(key)) continue;
       map.set(key, id);
