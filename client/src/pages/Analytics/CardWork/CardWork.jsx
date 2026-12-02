@@ -44,8 +44,7 @@ const REASON_PLAQUES = [
   { value: 'high_returns', label: 'Много возвратов' },
   { value: 'duplicate', label: 'Дубли' },
   { value: 'missing_cost', label: 'Без себестоимости' },
-  { value: 'certificate_missing', label: 'Без сертификата' },
-  { value: 'certificate_expiring', label: 'Истекающие сертификаты' },
+  { value: 'certificate', label: 'Сертификаты' },
 ];
 
 const NO_CATEGORY = '__no_category__';
@@ -342,8 +341,7 @@ export function CardWork() {
     if (
       reason === 'duplicate' ||
       reason === 'missing_cost' ||
-      reason === 'certificate_missing' ||
-      reason === 'certificate_expiring'
+      reason === 'certificate'
     ) {
       return [];
     }
@@ -380,14 +378,18 @@ export function CardWork() {
     () => (certIssues?.items || []).filter((p) => inCategory(p.categoryId)),
     [certIssues, inCategory]
   );
-  const certificateItems = useMemo(() => {
-    let list = certificateBase;
-    if (reason === 'certificate_missing') list = list.filter((p) => p.issue === 'missing');
-    if (reason === 'certificate_expiring') {
-      list = list.filter((p) => p.issue === 'expiring' || p.issue === 'expired');
-    }
-    return sortRows(list, certSort, CERT_SORT_GETTERS);
-  }, [certificateBase, reason, certSort]);
+  const certificateItems = useMemo(
+    () => sortRows(certificateBase, certSort, CERT_SORT_GETTERS),
+    [certificateBase, certSort]
+  );
+  const certificatesMissing = useMemo(
+    () => certificateItems.filter((p) => p.issue === 'missing'),
+    [certificateItems]
+  );
+  const certificatesEnding = useMemo(
+    () => certificateItems.filter((p) => p.issue === 'expiring' || p.issue === 'expired'),
+    [certificateItems]
+  );
   const plaqueCounts = useMemo(() => {
     const queueLoading = loading && data == null;
     const countCode = (code) =>
@@ -413,13 +415,11 @@ export function CardWork() {
         loading: costLoading && missingCost == null,
         value: missingCostItems.length,
       },
-      certificate_missing: {
+      certificate: {
         loading: certLoading && certIssues == null,
-        value: missingCert,
-      },
-      certificate_expiring: {
-        loading: certLoading && certIssues == null,
-        value: expiringCert,
+        value: missingCert + expiringCert,
+        missing: missingCert,
+        ending: expiringCert,
         detail: !certLoading && expiredCert > 0 ? `истёк: ${formatQty(expiredCert)}` : '',
       },
     };
@@ -442,7 +442,7 @@ export function CardWork() {
   }, []);
   const showDuplicates = reason === 'duplicate';
   const showMissingCost = reason === 'missing_cost';
-  const showCertificates = reason === 'certificate_missing' || reason === 'certificate_expiring';
+  const showCertificates = reason === 'certificate';
   const showMainTable = !showDuplicates && !showMissingCost && !showCertificates;
   const hideSoldQty =
     reason === 'low_content_rating' || reason === 'dim_mismatch' || reason === 'high_drr';
@@ -556,10 +556,23 @@ export function CardWork() {
               }}
             >
               <div className="product-dynamics__summary-card-label">{plaque.label}</div>
-              <div className="product-dynamics__summary-card-value">
-                {count.loading ? '…' : formatQty(count.value)}
-              </div>
-              {count.detail ? <div className="card-work__plaque-sub">{count.detail}</div> : null}
+              {plaque.value === 'certificate' ? (
+                <div className="card-work__cert-split">
+                  <div>
+                    <span>Без</span>
+                    <strong>{count.loading ? '…' : formatQty(count.missing)}</strong>
+                  </div>
+                  <div>
+                    <span>Заканчивается</span>
+                    <strong>{count.loading ? '…' : formatQty(count.ending)}</strong>
+                  </div>
+                  {count.detail ? <div className="card-work__plaque-sub">{count.detail}</div> : null}
+                </div>
+              ) : (
+                <div className="product-dynamics__summary-card-value">
+                  {count.loading ? '…' : formatQty(count.value)}
+                </div>
+              )}
             </div>
           );
         })}
@@ -884,94 +897,105 @@ export function CardWork() {
       {showCertificates ? (
         <section className="card-work__duplicates" aria-labelledby="card-work-cert-title">
           <h2 id="card-work-cert-title" className="card-work__section-title">
-            {reason === 'certificate_expiring' ? 'Истекающие сертификаты' : 'Без сертификата'}
+            Сертификаты
           </h2>
           <p className="card-work__section-lead">
-            {reason === 'certificate_expiring'
-              ? 'Документ истекает в ближайшие 6 месяцев или уже истёк. '
-              : 'Нет привязки к сертификату. '}
-            Период продаж на список не влияет. Привязка — в{' '}
+            Отдельно товары без привязанного сертификата и товары, у которых документ истекает в ближайшие
+            6 месяцев или уже истёк. Период продаж на список не влияет. Привязка — в{' '}
             <Link to="/settings/certificates">Настройки → Сертификаты</Link>.
           </p>
           {certLoading && certIssues == null ? (
             <p className="sales-analytics__empty">Загрузка…</p>
           ) : !certificateItems.length ? (
-            <p className="sales-analytics__empty">
-              {reason === 'certificate_expiring'
-                ? 'Нет истекающих и истёкших сертификатов.'
-                : 'Все карточки с привязанным сертификатом.'}
-            </p>
+            <p className="sales-analytics__empty">Все карточки с действующими сертификатами.</p>
           ) : (
-            <div className="sales-analytics__table-wrap">
-              <table className="sales-analytics__table card-work__dup-table">
-                <thead>
-                  <tr>
-                    <SortableTh sortKey="article" sort={certSort} onSort={toggleCertSort}>
-                      Артикул MySell
-                    </SortableTh>
-                    <SortableTh sortKey="productName" sort={certSort} onSort={toggleCertSort}>
-                      Карточка
-                    </SortableTh>
-                    <SortableTh sortKey="issue" sort={certSort} onSort={toggleCertSort}>
-                      Статус
-                    </SortableTh>
-                    <th>Документ</th>
-                    <SortableTh sortKey="daysLeft" sort={certSort} onSort={toggleCertSort}>
-                      Срок
-                    </SortableTh>
-                    <th className="card-work__dup-actions-col" />
-                  </tr>
-                </thead>
-                <tbody>
-                  {certificateItems.map((p) => (
-                    <tr
-                      key={`${p.productId}-${p.issue}-${p.certificateId || 'x'}`}
-                      className={
-                        p.issue === 'expired' || p.issue === 'missing'
-                          ? 'card-work__priority-high'
-                          : undefined
-                      }
-                    >
-                      <td>
-                        <Link className="card-work__link" to={productCardPath(p.productId)}>
-                          {p.sku || '—'}
-                        </Link>
-                      </td>
-                      <td>
-                        <Link className="card-work__link" to={productCardPath(p.productId)}>
-                          {p.productName || '—'}
-                        </Link>
-                        {p.brandName ? (
-                          <p className="card-work__hint">{p.brandName}</p>
-                        ) : null}
-                      </td>
-                      <td>
-                        <span
-                          className={`card-work__reason card-work__reason--certificate_${p.issue}`}
-                        >
-                          {p.issueLabel || p.issue}
-                        </span>
-                      </td>
-                      <td>{p.certificateNumber || '—'}</td>
-                      <td>
-                        {p.issue === 'missing'
-                          ? '—'
-                          : p.phaseLabel || p.validTo || '—'}
-                      </td>
-                      <td className="card-work__dup-actions-col">
-                        <Button
-                          variant="secondary"
-                          size="small"
-                          onClick={() => navigate('/settings/certificates')}
-                        >
-                          К сертификатам
-                        </Button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            [
+              {
+                title: 'Без сертификата',
+                rows: certificatesMissing,
+                empty: 'Нет товаров без сертификата.',
+              },
+              {
+                title: 'Заканчивается срок',
+                rows: certificatesEnding,
+                empty: 'Нет истекающих и истёкших сертификатов.',
+              },
+            ].map((group) => (
+              <div key={group.title}>
+                <h3 className="card-work__cert-group-title">
+                  {group.title}
+                  <span>{formatQty(group.rows.length)}</span>
+                </h3>
+                {group.rows.length ? (
+                  <div className="sales-analytics__table-wrap">
+                    <table className="sales-analytics__table card-work__dup-table">
+                      <thead>
+                        <tr>
+                          <SortableTh sortKey="article" sort={certSort} onSort={toggleCertSort}>
+                            Артикул MySell
+                          </SortableTh>
+                          <SortableTh sortKey="productName" sort={certSort} onSort={toggleCertSort}>
+                            Карточка
+                          </SortableTh>
+                          <SortableTh sortKey="issue" sort={certSort} onSort={toggleCertSort}>
+                            Статус
+                          </SortableTh>
+                          <th>Документ</th>
+                          <SortableTh sortKey="daysLeft" sort={certSort} onSort={toggleCertSort}>
+                            Срок
+                          </SortableTh>
+                          <th className="card-work__dup-actions-col" />
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {group.rows.map((p) => (
+                          <tr
+                            key={`${group.title}-${p.productId}-${p.issue}-${p.certificateId || 'x'}`}
+                            className={
+                              p.issue === 'expired' || p.issue === 'missing'
+                                ? 'card-work__priority-high'
+                                : undefined
+                            }
+                          >
+                            <td>
+                              <Link className="card-work__link" to={productCardPath(p.productId)}>
+                                {p.sku || '—'}
+                              </Link>
+                            </td>
+                            <td>
+                              <Link className="card-work__link" to={productCardPath(p.productId)}>
+                                {p.productName || '—'}
+                              </Link>
+                              {p.brandName ? <p className="card-work__hint">{p.brandName}</p> : null}
+                            </td>
+                            <td>
+                              <span
+                                className={`card-work__reason card-work__reason--certificate_${p.issue}`}
+                              >
+                                {p.issueLabel || p.issue}
+                              </span>
+                            </td>
+                            <td>{p.certificateNumber || '—'}</td>
+                            <td>{p.issue === 'missing' ? '—' : p.phaseLabel || p.validTo || '—'}</td>
+                            <td className="card-work__dup-actions-col">
+                              <Button
+                                variant="secondary"
+                                size="small"
+                                onClick={() => navigate('/settings/certificates')}
+                              >
+                                К сертификатам
+                              </Button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : (
+                  <p className="sales-analytics__empty">{group.empty}</p>
+                )}
+              </div>
+            ))
           )}
         </section>
       ) : null}
@@ -1014,8 +1038,8 @@ export function CardWork() {
         Дубли — несколько карточек с одинаковым полем одного типа (MySell↔MySell, артикул продавца↔продавца,
         артикул производителя↔производителя, ШК↔ШК). Разные типы не склеиваем. Список дублей не зависит от периода.
         Без себестоимости — в карточке не задан cost (пусто или ≤ 0); период продаж не влияет.
-        Без сертификата — нет привязки к документу. Истекающие сертификаты — срок в ближайшие 6 месяцев
-        или уже истёк; если среди них есть истёкшие, их число подписано на плашке.
+        Сертификаты — один раздел: отдельно карточки без документа и карточки, у которых срок истекает
+        в ближайшие 6 месяцев или уже истёк. Если среди заканчивающихся есть истёкшие, их число подписано на плашке.
         Уведомления в колокольчике: за полгода раз в месяц, в последний месяц и после истечения — каждый день.
         Категория оставляет товары выбранной категории и вложенных. «Без категории» — карточки без категории MySell.
         «Исправить» открывает форму правки. Клик по артикулу открывает карточку товара.
