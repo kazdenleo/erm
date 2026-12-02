@@ -4,7 +4,7 @@
  * Жёсткий резерв закрывается и наличием, и «в пути» (reserve_from_on_hand / reserve_from_incoming).
  */
 
-import { query } from '../config/database.js';
+import { getClient, query } from '../config/database.js';
 import repositoryFactory from '../config/repository-factory.js';
 import { runReserveDbLimited } from '../utils/reserveDbLimiter.js';
 import { trySessionAdvisoryLock } from '../utils/sessionAdvisoryLock.js';
@@ -25,6 +25,7 @@ import {
   batchIsKitProductIds,
   isKitProductId,
   recalculateKitsForComponent,
+  resolveComplementaryKitReserveUnits,
 } from './kitStock.service.js';
 
 const FBO_RESERVE_ACTIVE_STATUSES = [
@@ -160,6 +161,23 @@ export function splitFboReserveNet(net, metaOnHand, metaIncoming) {
   const onHand = Math.min(n, metaOh + untagged);
   const incoming = Math.max(0, n - onHand);
   return { onHand, incoming, net: n };
+}
+
+/**
+ * Разница между текущим и нужным резервом строки.
+ * Совпадающую часть не снимаем: пересчёт дописывает или отдаёт только дельту.
+ */
+export function adjustFboReserveSplit(current = {}, target = {}) {
+  const curOh = Math.max(0, Math.floor(Number(current.onHand) || 0));
+  const curInc = Math.max(0, Math.floor(Number(current.incoming) || 0));
+  const tgtOh = Math.max(0, Math.floor(Number(target.onHand) || 0));
+  const tgtInc = Math.max(0, Math.floor(Number(target.incoming) || 0));
+  return {
+    releaseOnHand: Math.max(0, curOh - tgtOh),
+    releaseIncoming: Math.max(0, curInc - tgtInc),
+    addOnHand: Math.max(0, tgtOh - curOh),
+    addIncoming: Math.max(0, tgtInc - curInc),
+  };
 }
 
 /** При снятии сначала отдаём «в пути», остаток — с наличия. */
@@ -626,6 +644,33 @@ async function batchGetFboItemReserveSplits(itemIds) {
   return result;
 }
 
+/** Нетто и метки «нал / путь» отдельно по товару строки (комплект и комплектующие не смешиваются). */
+async function batchGetFboItemProductReserveSplits(itemIds) {
+  const ids = [...new Set((itemIds || []).map((id) => String(id)).filter(Boolean))];
+  const result = new Map();
+  if (!ids.length) return result;
+  const r = await query(
+    `SELECT meta->>'fbo_supply_item_id' AS item_id,
+            product_id,
+            GREATEST(0, COALESCE(SUM(${NET_RESERVED_MOVEMENT_ROW_CASE_SQL}), 0))::int AS net,
+            COALESCE(${FBO_META_ON_HAND_SUM_SQL}, 0)::int AS meta_oh,
+            COALESCE(${FBO_META_INCOMING_SUM_SQL}, 0)::int AS meta_inc
+     FROM stock_movements
+     WHERE type IN ('reserve', 'unreserve')
+       AND meta->>'fbo_supply_item_id' = ANY($1::text[])
+     GROUP BY meta->>'fbo_supply_item_id', product_id`,
+    [ids]
+  );
+  for (const row of r.rows || []) {
+    const itemId = String(row.item_id || '');
+    const productId = Number(row.product_id);
+    if (!itemId || !Number.isFinite(productId)) continue;
+    if (!result.has(itemId)) result.set(itemId, new Map());
+    result.get(itemId).set(productId, splitFboReserveNet(row.net, row.meta_oh, row.meta_inc));
+  }
+  return result;
+}
+
 let fboSupplyReserveServiceRef = null;
 
 function scheduleFboIncomingBackfill(productId, profileId) {
@@ -842,11 +887,15 @@ async function applyFboReserveDelta({
     ...extraMeta,
   };
   const explicitSplit = fromOnHand != null || fromIncoming != null;
+  if (explicitSplit) {
+    meta.reserve_from_on_hand = Math.max(0, Math.floor(Number(fromOnHand) || 0));
+    meta.reserve_from_incoming = Math.max(0, Math.floor(Number(fromIncoming) || 0));
+  }
   if (d > 0) {
-    const onHand = explicitSplit ? Math.max(0, Math.floor(Number(fromOnHand) || 0)) : d;
-    const incoming = explicitSplit ? Math.max(0, Math.floor(Number(fromIncoming) || 0)) : 0;
-    meta.reserve_from_on_hand = onHand;
-    meta.reserve_from_incoming = incoming;
+    if (!explicitSplit) {
+      meta.reserve_from_on_hand = d;
+      meta.reserve_from_incoming = 0;
+    }
     await stockMovementsService.applyChange(productId, {
       delta: -d,
       type: 'reserve',
@@ -1164,7 +1213,7 @@ function onHandHeadroomFromSnap(snap) {
  * FIFO комплекта: сначала нал, затем «в пути» (целый SKU, потом комплектующие).
  * Пулы incoming уменьшаются отдельно, чтобы следующая строка не заняла их повторно.
  */
-export function simulateKitReserveFromPools(sim, wanted) {
+export function simulateKitReserveFromPools(sim, wanted, allocOut = null) {
   const qty = Math.max(0, parseInt(wanted, 10) || 0);
   if (qty <= 0 || !sim) return 0;
   const components = sim.components || [];
@@ -1207,6 +1256,7 @@ export function simulateKitReserveFromPools(sim, wanted) {
       if (takeIncoming > 0) componentPoolsDecrement(sim.componentIncomingPools, compId, takeIncoming);
     }
   }
+  if (allocOut && typeof allocOut === 'object') Object.assign(allocOut, alloc);
   return alloc.kitsToReserve;
 }
 
@@ -1238,95 +1288,201 @@ async function incomingMetaByProductForItems(productIds, warehouseIds, itemIds) 
  * true, если текущий нетто-резерв по очереди уже совпадает с тем, что даст wipe+reapply.
  * Тогда движения «Пересчёт −N / Резерв +N» не пишем.
  */
+/**
+ * Сколько комплектов должна держать каждая строка очереди.
+ * Пулы считаются так, будто резерв этой очереди уже свободен, — это цель, не дельта.
+ */
+async function planKitQueueDesiredUnits(pid, queue, profileDeductionWh) {
+  const itemIds = queue.map((row) => String(row.supply_item_id));
+  const netsByItem = await batchGetFboItemReserveNetByProductWarehouse(itemIds);
+  const current = await batchGetReservedKitUnitsForFboItems(
+    queue.map((row) => ({
+      kitProductId: pid,
+      fboSupplyItemId: row.supply_item_id,
+      lineQty: row.quantity,
+    }))
+  );
+  const allWhs = [
+    ...new Set(
+      queue
+        .map((row) =>
+          resolveFboDeductionWarehouseIdForRow(profileDeductionWh, row.deduction_warehouse_id)
+        )
+        .filter((wh) => wh != null)
+    ),
+  ];
+  if (!allWhs.length) return null;
+
+  const components = await getKitComponents(pid);
+  const poolPids = [
+    Number(pid),
+    ...components
+      .map((c) => Number(c.component_product_id))
+      .filter((id) => Number.isFinite(id) && id > 0),
+  ];
+  const queueNetByProductWh = new Map();
+  let outsideWarehouse = false;
+  for (const itemId of itemIds) {
+    for (const { productId, warehouseId, net } of netsByItem.get(itemId) || []) {
+      if (net <= 0) continue;
+      if (warehouseId == null || !allWhs.includes(warehouseId)) {
+        outsideWarehouse = true;
+        continue;
+      }
+      const p = Number(productId);
+      if (!queueNetByProductWh.has(p)) queueNetByProductWh.set(p, new Map());
+      const byWh = queueNetByProductWh.get(p);
+      byWh.set(warehouseId, (byWh.get(warehouseId) || 0) + net);
+    }
+  }
+  const snapshots = await loadSupplySnapshots(poolPids, allWhs);
+  const poolsFor = (productId) =>
+    sumFreePoolsFromSnapshots(
+      productId,
+      allWhs,
+      snapshots,
+      queueNetByProductWh.get(Number(productId))
+    );
+  const componentPools = new Map();
+  const componentIncomingPools = new Map();
+  const incomingAtStart = new Map();
+  for (const c of components) {
+    const cid = Number(c.component_product_id);
+    if (!Number.isFinite(cid) || cid < 1) continue;
+    const pools = poolsFor(cid);
+    componentPools.set(cid, pools.onHand);
+    componentIncomingPools.set(cid, pools.incoming);
+    incomingAtStart.set(cid, pools.incoming);
+  }
+  const whole = poolsFor(pid);
+  incomingAtStart.set(Number(pid), whole.incoming);
+  const sim = {
+    components,
+    wholeRemaining: whole.onHand,
+    wholeIncomingRemaining: whole.incoming,
+    componentPools,
+    componentIncomingPools,
+  };
+  const desired = new Map();
+  const allocByItem = new Map();
+  for (const row of queue) {
+    const target = Math.max(0, parseInt(row.quantity, 10) || 0);
+    const alloc = {};
+    const units = simulateKitReserveFromPools(sim, target, alloc);
+    const itemId = String(row.supply_item_id);
+    desired.set(itemId, units);
+    allocByItem.set(itemId, alloc);
+  }
+  return {
+    desired,
+    allocByItem,
+    current,
+    components,
+    poolPids,
+    allWhs,
+    itemIds,
+    incomingAtStart,
+    sim,
+    outsideWarehouse,
+    netsByItem,
+  };
+}
+
+function kitUnitsHeldOnNets(kitId, components, nets) {
+  const whole = (nets || [])
+    .filter((n) => Number(n.productId) === Number(kitId))
+    .reduce((sum, n) => sum + Math.max(0, Number(n.net) || 0), 0);
+  let compKits = components?.length ? Infinity : 0;
+  for (const c of components || []) {
+    const per = Math.max(1, Math.floor(Number(c.quantity) || 1));
+    const cid = Number(c.component_product_id);
+    const have = (nets || [])
+      .filter((n) => Number(n.productId) === cid)
+      .reduce((sum, n) => sum + Math.max(0, Number(n.net) || 0), 0);
+    compKits = Math.min(compKits, Math.floor(have / per));
+  }
+  if (compKits === Infinity) compKits = 0;
+  return { whole, compKits };
+}
+
+/** Снимает только лишние штуки относительно плана строки. Совпадающий резерв не трогает. */
+async function releaseKitReserveDownToPlan({
+  kitId,
+  row,
+  components,
+  nets,
+  extraMeta,
+  fromWhole = 0,
+  fromComponents = 0,
+}) {
+  const reason = fboReserveReason('rebalance', row.fbo_supply_id, row.external_shipment_number);
+  const releasePieces = async (productId, pieces) => {
+    let remain = Math.max(0, Math.floor(pieces) || 0);
+    for (const net of nets) {
+      if (remain <= 0) break;
+      if (Number(net.productId) !== Number(productId) || net.net <= 0) continue;
+      const take = Math.min(remain, net.net);
+      await applyFboReserveDelta({
+        productId,
+        warehouseId: net.warehouseId,
+        supplyId: row.fbo_supply_id,
+        supplyItemId: row.supply_item_id,
+        delta: -take,
+        reason,
+        extraMeta,
+      });
+      net.net -= take;
+      remain -= take;
+    }
+  };
+  const plannedCompKits = Math.max(0, Math.floor(Number(fromComponents) || 0));
+  for (const c of components || []) {
+    const per = Math.max(1, Math.floor(Number(c.quantity) || 1));
+    const cid = Number(c.component_product_id);
+    if (!Number.isFinite(cid) || cid < 1) continue;
+    const have = nets
+      .filter((n) => Number(n.productId) === cid)
+      .reduce((sum, n) => sum + (Number(n.net) || 0), 0);
+    const extra = have - plannedCompKits * per;
+    if (extra > 0) await releasePieces(cid, extra);
+  }
+  const wholeHave = nets
+    .filter((n) => Number(n.productId) === Number(kitId))
+    .reduce((sum, n) => sum + (Number(n.net) || 0), 0);
+  const wholeExtra = wholeHave - Math.max(0, Math.floor(Number(fromWhole) || 0));
+  if (wholeExtra > 0) await releasePieces(Number(kitId), wholeExtra);
+}
+
 async function fboQueueAllocationAlreadyMatches(pid, queue, isKit, profileDeductionWh) {
   if (!queue.length) return false;
 
   const itemIds = queue.map((row) => String(row.supply_item_id));
-  const netsByItem = await batchGetFboItemReserveNetByProductWarehouse(itemIds);
 
   if (isKit) {
-    const currentMap = await batchGetReservedKitUnitsForFboItems(
-      queue.map((row) => ({
-        kitProductId: pid,
-        fboSupplyItemId: row.supply_item_id,
-        lineQty: row.quantity,
-      }))
-    );
-    const allWhs = [
-      ...new Set(
-        queue
-          .map((row) =>
-            resolveFboDeductionWarehouseIdForRow(profileDeductionWh, row.deduction_warehouse_id)
-          )
-          .filter((wh) => wh != null)
-      ),
-    ];
-    if (!allWhs.length) return false;
-
-    const components = await getKitComponents(pid);
-    const poolPids = [
-      Number(pid),
-      ...components
-        .map((c) => Number(c.component_product_id))
-        .filter((id) => Number.isFinite(id) && id > 0),
-    ];
-    const queueNetByProductWh = new Map();
-    for (const itemId of itemIds) {
-      for (const { productId, warehouseId, net } of netsByItem.get(itemId) || []) {
-        if (net <= 0) continue;
-        if (warehouseId == null || !allWhs.includes(warehouseId)) return false;
-        const p = Number(productId);
-        if (!queueNetByProductWh.has(p)) queueNetByProductWh.set(p, new Map());
-        const byWh = queueNetByProductWh.get(p);
-        byWh.set(warehouseId, (byWh.get(warehouseId) || 0) + net);
-      }
-    }
-    const snapshots = await loadSupplySnapshots(poolPids, allWhs);
-    const poolsFor = (productId) =>
-      sumFreePoolsFromSnapshots(
-        productId,
-        allWhs,
-        snapshots,
-        queueNetByProductWh.get(Number(productId))
-      );
-    const componentPools = new Map();
-    const componentIncomingPools = new Map();
-    const incomingAtStart = new Map();
-    for (const c of components) {
-      const cid = Number(c.component_product_id);
-      if (!Number.isFinite(cid) || cid < 1) continue;
-      const pools = poolsFor(cid);
-      componentPools.set(cid, pools.onHand);
-      componentIncomingPools.set(cid, pools.incoming);
-      incomingAtStart.set(cid, pools.incoming);
-    }
-    const whole = poolsFor(pid);
-    incomingAtStart.set(Number(pid), whole.incoming);
-    const sim = {
-      components,
-      wholeRemaining: whole.onHand,
-      wholeIncomingRemaining: whole.incoming,
-      componentPools,
-      componentIncomingPools,
-    };
+    const plan = await planKitQueueDesiredUnits(pid, queue, profileDeductionWh);
+    if (!plan || plan.outsideWarehouse) return false;
     for (const row of queue) {
-      const target = Math.max(0, parseInt(row.quantity, 10) || 0);
-      const desired = simulateKitReserveFromPools(sim, target);
-      const current = currentMap.get(String(row.supply_item_id)) || 0;
-      if (desired !== current) return false;
+      const id = String(row.supply_item_id);
+      if ((plan.desired.get(id) || 0) !== (plan.current.get(id) || 0)) return false;
     }
-    const metaIncoming = await incomingMetaByProductForItems(poolPids, allWhs, itemIds);
-    for (const productId of poolPids) {
-      const start = incomingAtStart.get(productId) || 0;
+    const metaIncoming = await incomingMetaByProductForItems(
+      plan.poolPids,
+      plan.allWhs,
+      plan.itemIds
+    );
+    for (const productId of plan.poolPids) {
+      const start = plan.incomingAtStart.get(productId) || 0;
       const left =
         Number(productId) === Number(pid)
-          ? sim.wholeIncomingRemaining || 0
-          : sim.componentIncomingPools?.get(productId) || 0;
+          ? plan.sim.wholeIncomingRemaining || 0
+          : plan.sim.componentIncomingPools?.get(productId) || 0;
       const planned = Math.max(0, start - left);
       if ((metaIncoming.get(productId) || 0) !== planned) return false;
     }
     return true;
   }
+
+  const netsByItem = await batchGetFboItemReserveNetByProductWarehouse(itemIds);
 
   const queueWhIds = [
     ...new Set(
@@ -1677,9 +1833,12 @@ class FboSupplyReserveService {
       }
     }
     const kitReservedByItem = await batchGetReservedKitUnitsForFboItems(kitQueueEntries);
+    const allQueueRows = [...queuesByProduct.values()].flat();
     const journalSplitByItem = await batchGetFboItemReserveSplits(
-      [...queuesByProduct.values()].flat().map((row) => row.supply_item_id)
+      allQueueRows.map((row) => row.supply_item_id)
     );
+    const kitItemIds = kitQueueEntries.map((row) => row.fboSupplyItemId);
+    const kitProductSplits = await batchGetFboItemProductReserveSplits(kitItemIds);
     const incomingBackfillProducts = new Set();
 
     /** Прямые закупки самого SKU (не комплектующих) — по каждому product_id. */
@@ -1697,41 +1856,52 @@ class FboSupplyReserveService {
         const itemId = String(row.supply_item_id);
         const qty = Math.max(0, parseInt(row.quantity, 10) || 0);
 
-        const reservedFromStock = isKit
-          ? kitReservedByItem.get(itemId) || 0
-          : netReservedByItem.get(itemId) || 0;
-
-        const gap = Math.max(0, qty - reservedFromStock);
-        let reservedFromIncoming = 0;
-        if (gap > 0) {
-          const directPool = directIncomingPools.get(productId) || 0;
-          const fromDirect = Math.min(gap, directPool);
-          if (fromDirect > 0) {
-            directIncomingPools.set(productId, Math.max(0, directPool - fromDirect));
-            reservedFromIncoming += fromDirect;
-          }
-          const still = gap - fromDirect;
-          if (still > 0 && isKit && components.length) {
-            reservedFromIncoming += takeKitsCoveredByIncomingWithStock(
-              components,
-              componentFreePools,
-              componentIncomingPools,
-              still
+        if (isKit) {
+          const covered = kitReservedByItem.get(itemId) || 0;
+          const byProduct = kitProductSplits.get(itemId) || new Map();
+          let incomingKits = components.length ? Infinity : 0;
+          for (const c of components) {
+            const per = Math.max(1, Math.floor(Number(c.quantity) || 1));
+            const cid = Number(c.component_product_id);
+            const split = byProduct.get(cid) || { incoming: 0 };
+            incomingKits = Math.min(
+              incomingKits,
+              Math.floor(Math.max(0, Number(split.incoming) || 0) / per)
             );
           }
+          if (incomingKits === Infinity) incomingKits = 0;
+          const whole = byProduct.get(Number(productId)) || { incoming: 0 };
+          const path = Math.min(covered, incomingKits + Math.max(0, Number(whole.incoming) || 0));
+          breakdown.set(itemId, {
+            reservedFromStock: Math.max(0, covered - path),
+            reservedFromIncoming: path,
+          });
+          if (qty > covered) {
+            const still = qty - covered;
+            const fromDirect = Math.min(still, directIncomingPools.get(productId) || 0);
+            const fromParts =
+              still > fromDirect && components.length
+                ? takeKitsCoveredByIncomingWithStock(
+                    components,
+                    componentFreePools,
+                    componentIncomingPools,
+                    still - fromDirect
+                  )
+                : 0;
+            if (fromDirect + fromParts > 0) incomingBackfillProducts.add(productId);
+          }
+          continue;
         }
 
         const journal = journalSplitByItem.get(itemId) || { onHand: 0, incoming: 0 };
-        if (!isKit && (journal.incoming || 0) > 0) {
-          breakdown.set(itemId, {
-            reservedFromStock: journal.onHand,
-            reservedFromIncoming: journal.incoming,
-          });
-        } else {
-          if (reservedFromIncoming > 0 && (journal.incoming || 0) <= 0) {
-            incomingBackfillProducts.add(productId);
-          }
-          breakdown.set(itemId, { reservedFromStock, reservedFromIncoming });
+        const net = netReservedByItem.get(itemId) || 0;
+        const path = Math.min(net, Math.max(0, Number(journal.incoming) || 0));
+        breakdown.set(itemId, {
+          reservedFromStock: Math.max(0, net - path),
+          reservedFromIncoming: path,
+        });
+        if (qty > net && (directIncomingPools.get(productId) || 0) > 0) {
+          incomingBackfillProducts.add(productId);
         }
       }
     }
@@ -2028,7 +2198,46 @@ class FboSupplyReserveService {
     }
   }
 
-  async _rebalanceReservesForProductInner(pid, { profileId, skipMarketplaceSync = false } = {}) {
+  async _withFboRebalanceLock(pid, fn) {
+    const id = Number(pid);
+    if (!Number.isFinite(id) || id < 1 || id > 2147483647) return fn();
+    const client = await getClient();
+    let locked = false;
+    try {
+      await client.query(`SELECT set_config('lock_timeout', '30s', false)`);
+      await client.query(`SELECT pg_advisory_lock($1::int, $2::int)`, [74021, id]);
+      locked = true;
+      return await fn();
+    } catch (err) {
+      if (String(err?.code) === '55P03' || /lock timeout/i.test(String(err?.message || ''))) {
+        logFboReserveFailure(`rebalance lock product ${id}`, err);
+        return;
+      }
+      throw err;
+    } finally {
+      if (locked) {
+        try {
+          await client.query(`SELECT pg_advisory_unlock($1::int, $2::int)`, [74021, id]);
+        } catch (unlockErr) {
+          logFboReserveFailure(`rebalance unlock product ${id}`, unlockErr);
+        }
+      }
+      try {
+        await client.query(`SELECT set_config('lock_timeout', '0', false)`);
+      } catch {
+        /* соединение всё равно вернётся в пул */
+      }
+      client.release();
+    }
+  }
+
+  async _rebalanceReservesForProductInner(pid, opts = {}) {
+    if (opts._rebalanceLockHeld !== true) {
+      return this._withFboRebalanceLock(pid, () =>
+        this._rebalanceReservesForProductInner(pid, { ...opts, _rebalanceLockHeld: true })
+      );
+    }
+    const { profileId, skipMarketplaceSync = false } = opts;
     const applyMeta =
       skipMarketplaceSync === true
         ? { skip_marketplace_sync: true, fbo_bulk_rebalance: true }
@@ -2041,8 +2250,8 @@ class FboSupplyReserveService {
       fbo_rebalance_unreserve: true,
     };
 
-    // Без runWithProductStockLock: applyChange уже берёт pg_advisory_xact_lock по product_id.
-    // Сессионная advisory-блокировка здесь вешала бы applyChange на другом соединении.
+    // Блокировка пересчёта — pg_advisory_lock(74021, product_id) на отдельном соединении.
+    // Ключ не совпадает с product_id: applyChange берёт pg_advisory_xact_lock(product_id).
     const queue = await findFboReserveQueueByProduct(pid, profileId);
     const allItemIds = new Set(queue.map((r) => String(r.supply_item_id)));
     const isKit = await isKitProductId(pid);
@@ -2065,76 +2274,130 @@ class FboSupplyReserveService {
           });
 
     if (!allocationMatches && (isKit || nonKitPlan)) {
-      const unreserveQueue = [...queue].sort(compareSupplyRowsForUnreserve);
-      const unreserveItemIds = unreserveQueue.map((row) => String(row.supply_item_id));
-      const unreserveNetsByItem = await batchGetFboItemReserveNetByProductWarehouse(unreserveItemIds);
-      for (const row of unreserveQueue) {
-        const itemId = row.supply_item_id;
-        const nets = unreserveNetsByItem.get(String(itemId)) || [];
-        for (const { productId, warehouseId, net } of nets) {
-          if (net <= 0) continue;
-          await applyFboReserveDelta({
-            productId,
-            warehouseId,
-            supplyId: row.fbo_supply_id,
-            supplyItemId: itemId,
-            delta: -net,
-            reason: fboReserveReason('rebalance', row.fbo_supply_id, row.external_shipment_number),
-            extraMeta: unreserveMeta,
-          }).catch((err) => logFboReserveFailure(`unreserve item ${itemId}`, err));
-        }
-      }
-
       if (isKit) {
-        for (const row of queue) {
-          const itemId = row.supply_item_id;
-          const supplyId = row.fbo_supply_id;
-          const target = Math.max(0, parseInt(row.quantity, 10) || 0);
-          if (target <= 0) continue;
-          const label = formatFboSupplyMovementLabel(supplyId, row.external_shipment_number);
-          const rowWh = resolveFboDeductionWarehouseIdForRow(
-            profileDeductionWh,
-            row.deduction_warehouse_id
-          );
-          const stockWhs = rowWh != null ? [rowWh] : [];
-          await applyKitFboReserve(pid, target, {
-            supplyId,
-            supplyItemId: itemId,
-            stockWarehouseIds: stockWhs,
-            deductionWarehouseId: rowWh,
-            label,
-            applyMeta,
-          }).catch((err) => logFboReserveFailure(`kit reserve item ${itemId}`, err));
+        const plan = await planKitQueueDesiredUnits(pid, queue, profileDeductionWh).catch((err) => {
+          logFboReserveFailure(`kit plan product ${pid}`, err);
+          return null;
+        });
+        if (plan) {
+          let netsByItem = plan.netsByItem;
+          if (plan.outsideWarehouse) {
+            for (const row of queue) {
+              const itemId = String(row.supply_item_id);
+              for (const net of netsByItem.get(itemId) || []) {
+                if (net.net <= 0) continue;
+                if (net.warehouseId != null && plan.allWhs.includes(net.warehouseId)) continue;
+                await applyFboReserveDelta({
+                  productId: net.productId,
+                  warehouseId: net.warehouseId,
+                  supplyId: row.fbo_supply_id,
+                  supplyItemId: row.supply_item_id,
+                  delta: -net.net,
+                  reason: fboReserveReason(
+                    'rebalance',
+                    row.fbo_supply_id,
+                    row.external_shipment_number
+                  ),
+                  extraMeta: unreserveMeta,
+                }).catch((err) => logFboReserveFailure(`unreserve foreign item ${itemId}`, err));
+              }
+            }
+            netsByItem = await batchGetFboItemReserveNetByProductWarehouse(plan.itemIds);
+          }
+          const adds = [];
+          for (const row of queue) {
+            const itemId = String(row.supply_item_id);
+            const alloc = plan.allocByItem.get(itemId) || {};
+            const lineQty = Math.max(0, parseInt(row.quantity, 10) || 0);
+            const nets = netsByItem.get(itemId) || [];
+            await releaseKitReserveDownToPlan({
+              kitId: pid,
+              row,
+              components: plan.components,
+              nets,
+              extraMeta: unreserveMeta,
+              fromWhole: alloc.fromWhole,
+              fromComponents: alloc.fromComponents,
+            }).catch((err) => logFboReserveFailure(`kit excess item ${itemId}`, err));
+            const held = kitUnitsHeldOnNets(pid, plan.components, nets);
+            const remain = resolveComplementaryKitReserveUnits(held.whole, held.compKits, lineQty);
+            const gap = Math.max(0, (Number(alloc.kitsToReserve) || 0) - remain);
+            if (gap > 0) adds.push({ row, gap });
+          }
+          for (const { row, gap } of adds) {
+            const rowWh = resolveFboDeductionWarehouseIdForRow(
+              profileDeductionWh,
+              row.deduction_warehouse_id
+            );
+            await applyKitFboReserve(pid, gap, {
+              supplyId: row.fbo_supply_id,
+              supplyItemId: row.supply_item_id,
+              stockWarehouseIds: rowWh != null ? [rowWh] : [],
+              deductionWarehouseId: rowWh,
+              label: formatFboSupplyMovementLabel(row.fbo_supply_id, row.external_shipment_number),
+              applyMeta,
+            }).catch((err) => logFboReserveFailure(`kit reserve item ${row.supply_item_id}`, err));
+          }
         }
       } else {
         const byItem = nonKitPlan?.byItem instanceof Map ? nonKitPlan.byItem : null;
+        const netsByItem = await batchGetFboItemReserveNetByProductWarehouse(
+          queue.map((row) => String(row.supply_item_id))
+        );
         for (const row of queue) {
           const itemId = String(row.supply_item_id);
-          const supplyId = row.fbo_supply_id;
           const cell = byItem?.get(itemId);
-          const fromOnHand = Math.max(0, Number(cell?.onHand) || 0);
-          const fromIncoming = Math.max(0, Number(cell?.incoming) || 0);
-          const add = fromOnHand + fromIncoming;
-          if (add <= 0) continue;
-          const rowWh = cell?.warehouseId ?? resolveFboDeductionWarehouseIdForRow(
-            profileDeductionWh,
-            row.deduction_warehouse_id
-          );
-          if (rowWh == null) continue;
-          try {
+          const home = cell?.warehouseId ?? null;
+          for (const net of netsByItem.get(itemId) || []) {
+            if (net.net <= 0) continue;
+            const sameHome = home != null && net.warehouseId === home && Number(net.productId) === Number(pid);
+            if (sameHome) continue;
             await applyFboReserveDelta({
-              productId: pid,
-              warehouseId: rowWh,
-              supplyId,
-              supplyItemId: itemId,
-              delta: add,
-              reason: fboReserveReason('reserve', supplyId, row.external_shipment_number),
-              extraMeta: applyMeta,
-              fromOnHand,
-              fromIncoming,
-            });
+              productId: net.productId,
+              warehouseId: net.warehouseId,
+              supplyId: row.fbo_supply_id,
+              supplyItemId: row.supply_item_id,
+              delta: -net.net,
+              reason: fboReserveReason('rebalance', row.fbo_supply_id, row.external_shipment_number),
+              extraMeta: unreserveMeta,
+            }).catch((err) => logFboReserveFailure(`unreserve foreign item ${itemId}`, err));
+          }
+          if (home == null || !cell) continue;
+          const adj = adjustFboReserveSplit(
+            { onHand: cell.currentOnHand, incoming: cell.currentIncoming },
+            { onHand: cell.onHand, incoming: cell.incoming }
+          );
+          const release = adj.releaseOnHand + adj.releaseIncoming;
+          const add = adj.addOnHand + adj.addIncoming;
+          try {
+            if (release > 0) {
+              await applyFboReserveDelta({
+                productId: pid,
+                warehouseId: home,
+                supplyId: row.fbo_supply_id,
+                supplyItemId: row.supply_item_id,
+                delta: -release,
+                fromOnHand: adj.releaseOnHand,
+                fromIncoming: adj.releaseIncoming,
+                reason: fboReserveReason('rebalance', row.fbo_supply_id, row.external_shipment_number),
+                extraMeta: unreserveMeta,
+              });
+            }
+            if (add > 0) {
+              await applyFboReserveDelta({
+                productId: pid,
+                warehouseId: home,
+                supplyId: row.fbo_supply_id,
+                supplyItemId: row.supply_item_id,
+                delta: add,
+                fromOnHand: adj.addOnHand,
+                fromIncoming: adj.addIncoming,
+                reason: fboReserveReason('reserve', row.fbo_supply_id, row.external_shipment_number),
+                extraMeta: applyMeta,
+              });
+            }
           } catch (err) {
-            logFboReserveFailure(`product ${pid} item ${itemId} wh ${rowWh}`, err);
+            logFboReserveFailure(`product ${pid} item ${itemId} wh ${home}`, err);
           }
         }
       }

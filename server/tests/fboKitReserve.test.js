@@ -6,6 +6,7 @@ import {
   resolveComplementaryKitReserveUnits,
 } from '../src/services/kitStock.service.js';
 import {
+  adjustFboReserveSplit,
   fboReserveStatusRank,
   freePoolsReturningQueueNet,
   simulateKitReserveFromPools,
@@ -114,4 +115,23 @@ test('fboReserveStatusRank: ready before collecting/new in reserve queue', () =>
   assert.ok(fboReserveStatusRank('ready_for_supply') < fboReserveStatusRank('new'));
   assert.ok(fboReserveStatusRank('packing') < fboReserveStatusRank('collecting'));
   assert.ok(fboReserveStatusRank('collecting') < fboReserveStatusRank('new'));
+});
+
+test('adjustFboReserveSplit: двигает только разницу, общий резерв не обнуляет', () => {
+  assert.deepEqual(
+    adjustFboReserveSplit({ onHand: 32, incoming: 74 }, { onHand: 32, incoming: 74 }),
+    { releaseOnHand: 0, releaseIncoming: 0, addOnHand: 0, addIncoming: 0 }
+  );
+  assert.deepEqual(
+    adjustFboReserveSplit({ onHand: 32, incoming: 74 }, { onHand: 20, incoming: 74 }),
+    { releaseOnHand: 12, releaseIncoming: 0, addOnHand: 0, addIncoming: 0 }
+  );
+  assert.deepEqual(
+    adjustFboReserveSplit({ onHand: 5, incoming: 0 }, { onHand: 2, incoming: 3 }),
+    { releaseOnHand: 3, releaseIncoming: 0, addOnHand: 0, addIncoming: 3 }
+  );
+  assert.deepEqual(
+    adjustFboReserveSplit({ onHand: 0, incoming: 0 }, { onHand: 4, incoming: 8 }),
+    { releaseOnHand: 0, releaseIncoming: 0, addOnHand: 4, addIncoming: 8 }
+  );
 });
