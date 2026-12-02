@@ -361,9 +361,18 @@ class TnVedProductApplyService {
     const digits = normalizeTnVedDigits(code);
     if (!Number.isFinite(id) || id <= 0 || !digits) return [];
     const targets = await this._resolveTargets(id, opts);
-    if (!targets) return [];
 
     const found = new Set();
+    const byProductCode = await query(
+      `SELECT id
+         FROM products
+        WHERE user_category_id = $1
+          AND regexp_replace(COALESCE(tn_ved_code, ''), '\\D', '', 'g') = $2`,
+      [id, digits]
+    );
+    for (const row of byProductCode.rows || []) found.add(Number(row.id));
+    if (!targets) return [...found].filter((n) => Number.isFinite(n) && n > 0);
+
     const erpIds = targets.erpIds.map(Number).filter((n) => Number.isFinite(n) && n > 0);
     if (erpIds.length) {
       const r = await query(
@@ -405,11 +414,28 @@ class TnVedProductApplyService {
     if (!Number.isFinite(id) || id <= 0) return { ok: false };
     this._targetsCache.delete(String(id));
 
-    const targets = await this._resolveTargets(id, opts);
-    if (!targets) return { ok: false };
-
     const touchedIds = new Set();
     const previousCode = normalizeTnVedDigits(opts.previousCode);
+    const productCodeRows = await query(
+      `UPDATE products
+          SET tn_ved_code = $2, updated_at = CURRENT_TIMESTAMP
+        WHERE user_category_id = $1
+          AND (
+            tn_ved_code IS NULL
+            OR BTRIM(tn_ved_code) = ''
+            OR regexp_replace(COALESCE(tn_ved_code, ''), '\\D', '', 'g') = $3
+          )
+          AND regexp_replace(COALESCE(tn_ved_code, ''), '\\D', '', 'g') IS DISTINCT FROM $2
+        RETURNING id`,
+      [id, normalized, previousCode || '']
+    );
+    for (const row of productCodeRows.rows || []) touchedIds.add(Number(row.id));
+
+    const targets = await this._resolveTargets(id, opts);
+    if (!targets) {
+      return { ok: true, productIds: [...touchedIds].filter((n) => Number.isFinite(n) && n > 0) };
+    }
+
     let replaced = { erp: 0, ozon: 0, wb: 0, ym: 0 };
     if (previousCode && previousCode !== normalized) {
       replaced.erp = await this._replaceErpPreviousCode(
