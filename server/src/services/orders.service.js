@@ -3039,6 +3039,7 @@ class OrdersService {
         if (e?.statusCode === 400) return;
         throw e;
       }
+      await this.refreshOrderReserveSnapshot(id).catch(() => {});
       this._scheduleAutoSendToAssemblyAfterReserve(orderRow);
       return;
     }
@@ -3088,6 +3089,7 @@ class OrdersService {
       orderIdStr || String(id),
       { warehouse_id: warehouseId, strict_warehouse: strictWh }
     ).catch(() => {});
+    await this.refreshOrderReserveSnapshot(id).catch(() => {});
     this._scheduleAutoSendToAssemblyAfterReserve(orderRow);
   }
 
@@ -4116,6 +4118,33 @@ class OrdersService {
     return { checked, reapplied, profiles: (profiles || []).length };
   }
 
+  /**
+   * Список читает reserved_qty со снимка. Если журнал уже держит резерв, а снимок пустой,
+   * плашка в таблице не появляется. Для строк текущей страницы дописываем снимок из журнала.
+   */
+  async _syncPageReserveSnapshots(items) {
+    if (!repositoryFactory.isUsingPostgreSQL() || !Array.isArray(items) || !items.length) return;
+    const active = new Set(['new', 'in_procurement', 'in_assembly', 'wb_assembly', 'assembled']);
+    const candidates = [];
+    for (const o of items) {
+      const st = String(o?.status || '').trim().toLowerCase();
+      if (!active.has(st)) continue;
+      const snap = Number(o.reservedQty ?? o.reserved_qty) || 0;
+      const need = Math.max(1, Number(o.quantity) || 1);
+      if (snap >= need) continue;
+      candidates.push({ o, snap });
+    }
+    if (!candidates.length) return;
+    const rows = candidates.map((c) => c.o);
+    await this._enrichOrdersReserveMetricsListOnly(rows);
+    const changed = candidates
+      .filter(({ o, snap }) => (Number(o.reservedQty ?? o.reserved_qty) || 0) !== snap)
+      .map(({ o }) => o);
+    if (changed.length) {
+      await this.persistReserveSnapshotsFromEnriched(changed);
+    }
+  }
+
   async getPage(options = {}) {
     if (repositoryFactory.isUsingPostgreSQL()) {
       const countPromise =
@@ -4126,6 +4155,13 @@ class OrdersService {
       // Снимок резерва уже в колонках orders.*; авторезерв при открытии списка отключён
       // (делается при синке нового заказа / поступлении остатка).
       const items = await this._expandOrderGroupSiblings(rawItems, options.profileId);
+      try {
+        await this._syncPageReserveSnapshots(items);
+      } catch (e) {
+        logger.warn('[Orders] sync page reserve snapshots failed', {
+          message: e?.message || String(e),
+        });
+      }
       await this._enrichListAssemblyComposition(items, options);
       await this.enrichOrdersProcurementSuppliers(items, options.profileId);
       return { items, total: total ?? items.length };
