@@ -104,6 +104,41 @@ describe('resolveMarketplaceDimensionsMm / volume', () => {
     expect(resolveMarketplaceVolumeLiters(product, 'wb')).toBe(2.52);
   });
 
+  test('WB: замер склада в карточке важнее связи с Основным', () => {
+    const product = {
+      length: 200,
+      width: 100,
+      height: 50,
+      mp_field_links: { dimensions: ['wb'] },
+      wb_attributes: { 90849: 10, 90745: 10, 90846: 10 },
+      wb_draft: {
+        dimensionsSource: 'wb_warehouse',
+        dimensions: { length: 350, width: 200, height: 100 },
+      },
+    };
+    const dims = resolveMarketplaceDimensionsMm(product, 'wb');
+    expect(dims.source).toBe('wb_warehouse_measurement');
+    expect(dims).toMatchObject({ length: 350, width: 200, height: 100 });
+    expect(resolveMarketplaceVolumeLiters(product, 'wb')).toBe(7);
+  });
+
+  test('Ozon: закреплённый замер важнее связи с Основным', () => {
+    const product = {
+      length: 100,
+      width: 100,
+      height: 100,
+      mp_field_links: { dimensions: ['ozon'] },
+      ozon_draft: {
+        dimensionsLocked: true,
+        measurement: { length: 400, width: 200, height: 100 },
+        dimensions: { length: 100, width: 100, height: 100 },
+      },
+    };
+    const dims = resolveMarketplaceDimensionsMm(product, 'ozon');
+    expect(dims.source).toBe('ozon_warehouse_measurement');
+    expect(resolveMarketplaceVolumeLiters(product, 'ozon')).toBe(8);
+  });
+
   test('WB: linked ERP preferred over pack attrs', () => {
     const product = {
       length: 350,

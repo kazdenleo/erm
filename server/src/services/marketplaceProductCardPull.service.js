@@ -15,7 +15,12 @@ import {
 } from '../utils/ozonComplexAttributes.js';
 import { cmToMm, ymWeightDimensionsToErp } from '../utils/productMpFieldLinks.js';
 import { assignEmptyErpPackDims } from '../utils/packDimensionsDiff.js';
-import { WB_ITEM_DIM_CHARC, WB_PACK_DIM_CHARC, isWbDedicatedDimCharcId } from '../utils/marketplaceDimensions.js';
+import {
+  WB_ITEM_DIM_CHARC,
+  WB_PACK_DIM_CHARC,
+  isWbDedicatedDimCharcId,
+  isWbWarehouseCard,
+} from '../utils/marketplaceDimensions.js';
 import {
   barcodesFromWbSizes,
   barcodesFromOzonCard,
@@ -626,8 +631,11 @@ function mapWbCardToUpdates(product, data) {
   if (wMm != null && isEmptyVal(product.width)) updates.width = wMm;
   if (hMm != null && isEmptyVal(product.height)) updates.height = hMm;
 
-  // Всегда сохраняем габариты упаковки WB (Content API dimensions) в wb_draft
-  if (lMm != null || wMm != null || hMm != null || wG != null) {
+  // Замер склада уже в карточке — импорт Content API его не затирает, цены остаются по факту.
+  const keepWarehouseDims = isWbWarehouseCard(parseJsonObject(product.wb_draft));
+
+  // Габариты упаковки WB (Content API dimensions) в wb_draft
+  if (!keepWarehouseDims && (lMm != null || wMm != null || hMm != null || wG != null)) {
     const prevDraft = parseJsonObject(product.wb_draft);
     const prevDims =
       prevDraft.dimensions && typeof prevDraft.dimensions === 'object' ? prevDraft.dimensions : {};
@@ -676,7 +684,7 @@ function mapWbCardToUpdates(product, data) {
   const lengthCm = toNumber(length);
   const widthCm = toNumber(width);
   const heightCm = toNumber(height);
-  if (lengthCm != null && widthCm != null && heightCm != null) {
+  if (!keepWarehouseDims && lengthCm != null && widthCm != null && heightCm != null) {
     mergedAttrs = {
       ...mergedAttrs,
       [WB_PACK_DIM_CHARC.length]: String(lengthCm),

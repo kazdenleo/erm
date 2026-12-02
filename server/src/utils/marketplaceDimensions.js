@@ -1,7 +1,7 @@
 /**
  * Габариты для логистики/мин. цен:
- * Ozon — связь → ERP; иначе ozon_draft; иначе attrs; иначе упаковка ERP (L×W×H);
- * WB — связь → ERP; иначе pack attrs / wb_draft; иначе упаковка ERP;
+ * Ozon — закреплённый замер склада; иначе связь → ERP; иначе ozon_draft; иначе упаковка ERP;
+ * WB — замер склада; иначе связь → ERP; иначе pack attrs / wb_draft; иначе упаковка ERP;
  * YM — связь → ERP; иначе ym_draft.weightDimensions; иначе упаковка ERP.
  * products.volume как fallback не используем (только явное L×W×H).
  */
@@ -119,9 +119,30 @@ function isDimensionsLinked(product, mp) {
   return false;
 }
 
-/** Ozon: упаковка как в push — связь → ERP; иначе draft; иначе упаковка ERP.
+function measurementBoxMm(src) {
+  if (!src || typeof src !== 'object') return null;
+  const length = num(src.length);
+  const width = num(src.width);
+  const height = num(src.height);
+  if (length == null || width == null || height == null) return null;
+  return { length, width, height };
+}
+
+/** Замер склада WB уже записан в карточку и должен побеждать связь с «Основным». */
+export function isWbWarehouseCard(draft) {
+  const src = String(draft?.dimensionsSource || '');
+  return src === 'wb_warehouse' || src === 'wb_penalty';
+}
+
+/** Ozon: упаковка как в push — закреплённый замер; иначе связь → ERP; иначе draft; иначе упаковка ERP.
  * 9802/6605/6606 не берём: в части типов это «Длина/Ширина/Высота, мм» товара. */
 export function extractOzonDimensionsMm(product) {
+  const lockedDraft = parseDraft(product?.ozon_draft);
+  if (lockedDraft?.dimensionsLocked === true) {
+    const measured = measurementBoxMm(lockedDraft.measurement) || measurementBoxMm(lockedDraft.dimensions);
+    if (measured) return { ...measured, source: 'ozon_warehouse_measurement' };
+  }
+
   if (isDimensionsLinked(product, 'ozon')) {
     const length = num(product?.length);
     const width = num(product?.width);
@@ -352,11 +373,17 @@ export function formatVolumeLitersLabel(length, width, height, unit = 'mm', opts
 }
 
 /**
- * WB: упаковка — при связи dimensions↔wb → ERP (как push/UI);
+ * WB: упаковка — замер склада в карточке; иначе связь dimensions↔wb → ERP;
  * иначе атрибуты 90849/90745/90846 (см) или wb_draft.dimensions (мм).
  * Габариты «предмета» для логистики не используем.
  */
 export function extractWbDimensionsMm(product) {
+  const warehouseDraft = parseDraft(product?.wb_draft);
+  if (isWbWarehouseCard(warehouseDraft)) {
+    const measured = measurementBoxMm(warehouseDraft.dimensions);
+    if (measured) return { ...measured, source: 'wb_warehouse_measurement' };
+  }
+
   if (isDimensionsLinked(product, 'wb') || isDimensionsLinked(product, 'wildberries')) {
     const length = num(product?.length);
     const width = num(product?.width);

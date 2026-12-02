@@ -9,6 +9,7 @@ import logger from '../utils/logger.js';
 import { query } from '../config/database.js';
 import repositoryFactory from '../config/repository-factory.js';
 import integrationsService from './integrations.service.js';
+import { WB_PACK_DIM_CHARC, mmToWbWholeCm } from '../utils/marketplaceDimensions.js';
 
 const WB_ANALYTICS_BASE = 'https://seller-analytics-api.wildberries.ru';
 const PAGE_LIMIT = 1000;
@@ -279,6 +280,118 @@ async function wbTokensForProfile(profileId) {
   return [...tokens.keys()];
 }
 
+function parseJsonObject(raw) {
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) return raw;
+  if (typeof raw === 'string') {
+    try {
+      const o = JSON.parse(raw);
+      return o && typeof o === 'object' && !Array.isArray(o) ? o : {};
+    } catch {
+      return {};
+    }
+  }
+  return {};
+}
+
+function factTime(row) {
+  const t = row?.measured_at ? new Date(row.measured_at).getTime() : 0;
+  return Number.isFinite(t) ? t : 0;
+}
+
+/** Из двух отчётов WB берём более поздний замер; при равенстве — удержание, по нему считают логистику. */
+function pickCardMeasurement(penalty, warehouse) {
+  if (!penalty) return warehouse || null;
+  if (!warehouse) return penalty;
+  const pt = factTime(penalty);
+  const wt = factTime(warehouse);
+  if (wt > pt) return warehouse;
+  return penalty;
+}
+
+/**
+ * Пишет замер склада в габариты карточки WB (мм + атрибуты упаковки в см).
+ * «Основное» не меняется. Цены потом берут этот объём, даже если габариты связаны с «Основным».
+ */
+export async function applyStoredWbMeasurements(profileId) {
+  const pid = Number(profileId);
+  if (!Number.isFinite(pid) || pid < 1) return { updated: 0 };
+  const res = await query(
+    `SELECT DISTINCT ON (product_id, source)
+            product_id, source, length_mm, width_mm, height_mm, measured_at
+       FROM product_mp_dimension_facts
+      WHERE profile_id = $1
+        AND marketplace = 'wb'
+        AND product_id IS NOT NULL
+        AND length_mm IS NOT NULL
+        AND width_mm IS NOT NULL
+        AND height_mm IS NOT NULL
+      ORDER BY product_id, source, measured_at DESC NULLS LAST, updated_at DESC`,
+    [pid]
+  );
+  const byProduct = new Map();
+  for (const row of res.rows || []) {
+    const id = Number(row.product_id);
+    const cur = byProduct.get(id) || {};
+    if (row.source === 'wb_penalty') cur.penalty = row;
+    else if (row.source === 'wb_warehouse') cur.warehouse = row;
+    byProduct.set(id, cur);
+  }
+  let updated = 0;
+  for (const [productId, pair] of byProduct) {
+    const fact = pickCardMeasurement(pair.penalty, pair.warehouse);
+    if (!fact) continue;
+    const length = Math.round(Number(fact.length_mm));
+    const width = Math.round(Number(fact.width_mm));
+    const height = Math.round(Number(fact.height_mm));
+    if (!(length > 0 && width > 0 && height > 0)) continue;
+    const product = await query(
+      `SELECT wb_draft, wb_attributes FROM products WHERE id = $1 AND profile_id = $2`,
+      [productId, pid]
+    );
+    const row = product.rows?.[0];
+    if (!row) continue;
+    const draft = parseJsonObject(row.wb_draft);
+    const prevDims = draft.dimensions && typeof draft.dimensions === 'object' ? draft.dimensions : {};
+    const sameBox =
+      Number(prevDims.length) === length &&
+      Number(prevDims.width) === width &&
+      Number(prevDims.height) === height &&
+      (draft.dimensionsSource === 'wb_penalty' || draft.dimensionsSource === 'wb_warehouse');
+    if (sameBox) continue;
+    const attrs = parseJsonObject(row.wb_attributes);
+    const lengthCm = mmToWbWholeCm(length);
+    const widthCm = mmToWbWholeCm(width);
+    const heightCm = mmToWbWholeCm(height);
+    const nextDraft = {
+      ...draft,
+      dimensions: {
+        ...prevDims,
+        length,
+        width,
+        height,
+      },
+      dimensionsSource: fact.source,
+      dimensionsMeasuredAt: fact.measured_at || new Date().toISOString(),
+    };
+    const nextAttrs = {
+      ...attrs,
+      [WB_PACK_DIM_CHARC.length]: String(lengthCm),
+      [WB_PACK_DIM_CHARC.width]: String(widthCm),
+      [WB_PACK_DIM_CHARC.height]: String(heightCm),
+    };
+    await query(
+      `UPDATE products
+          SET wb_draft = $1::jsonb,
+              wb_attributes = $2::jsonb,
+              updated_at = NOW()
+        WHERE id = $3 AND profile_id = $4`,
+      [JSON.stringify(nextDraft), JSON.stringify(nextAttrs), productId, pid]
+    );
+    updated += 1;
+  }
+  return { updated };
+}
+
 export async function syncWbDimensionFactsForProfile(profileId) {
   const pid = Number(profileId);
   if (!Number.isFinite(pid) || pid < 1) return { ok: false, skipped: true };
@@ -328,7 +441,15 @@ export async function syncWbDimensionFactsForProfile(profileId) {
     cabinets += 1;
   }
 
-  return { ok: errors.length === 0, cabinets, stored, errors };
+  let cards = { updated: 0 };
+  try {
+    cards = await applyStoredWbMeasurements(pid);
+  } catch (e) {
+    errors.push(`cards:${e?.message || e}`);
+    logger.warn('[WB dims] card apply failed', { profileId: pid, error: e?.message || String(e) });
+  }
+
+  return { ok: errors.length === 0, cabinets, stored, errors, cardsUpdated: cards.updated };
 }
 
-export default { syncWbDimensionFactsForProfile, normalizeWbMeasurementReport };
+export default { syncWbDimensionFactsForProfile, applyStoredWbMeasurements, normalizeWbMeasurementReport };
