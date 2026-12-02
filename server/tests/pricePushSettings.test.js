@@ -16,8 +16,12 @@ describe('pricePushSettings', () => {
     const s = parsePricePushSettings({});
     expect(s.pushFbs).toBe(true);
     expect(s.pushFbo).toBe(true);
-    // Default legacy: all MP on + min only → Ozon min; WB/YM without selling stay off for content
-    expect(s.marketplacePush.ozon).toEqual({ pushMinPrice: true, pushSellingPrice: false });
+    // Default legacy: all MP on + min only → Ozon min; себестоимость Ozon включена
+    expect(s.marketplacePush.ozon).toEqual({
+      pushMinPrice: true,
+      pushSellingPrice: false,
+      pushCost: true,
+    });
     expect(s.marketplacePush.wb.pushMinPrice).toBe(false);
     expect(s.marketplacePush.ym.pushMinPrice).toBe(false);
     expect(s.pushOzon).toBe(true);
@@ -33,10 +37,22 @@ describe('pricePushSettings', () => {
         ym: { pushMinPrice: true, pushSellingPrice: true },
       },
     });
-    expect(s.marketplacePush.ozon).toEqual({ pushMinPrice: true, pushSellingPrice: false });
-    expect(s.marketplacePush.wb).toEqual({ pushMinPrice: false, pushSellingPrice: true });
-    // YM min forced off (no API field)
-    expect(s.marketplacePush.ym).toEqual({ pushMinPrice: false, pushSellingPrice: true });
+    expect(s.marketplacePush.ozon).toEqual({
+      pushMinPrice: true,
+      pushSellingPrice: false,
+      pushCost: true,
+    });
+    expect(s.marketplacePush.wb).toEqual({
+      pushMinPrice: false,
+      pushSellingPrice: true,
+      pushCost: false,
+    });
+    // YM min/cost forced off (нет поля в API)
+    expect(s.marketplacePush.ym).toEqual({
+      pushMinPrice: false,
+      pushSellingPrice: true,
+      pushCost: false,
+    });
     expect(s.pushOzon).toBe(true);
     expect(s.pushWb).toBe(true);
     expect(s.pushYm).toBe(true);
@@ -73,6 +89,7 @@ describe('pricePushSettings', () => {
     expect(parsePricePushSettings({ syncSellingPriceToMin: false }).marketplacePush.ozon).toEqual({
       pushMinPrice: true,
       pushSellingPrice: false,
+      pushCost: true,
     });
   });
 
@@ -95,7 +112,7 @@ describe('pricePushSettings', () => {
     expect(
       hasPricePushMarketplaceEnabled({
         marketplacePush: {
-          ozon: { pushMinPrice: false, pushSellingPrice: false },
+          ozon: { pushMinPrice: false, pushSellingPrice: false, pushCost: false },
           wb: { pushSellingPrice: false },
           ym: { pushSellingPrice: false },
         },
@@ -118,7 +135,7 @@ describe('pricePushSettings', () => {
       resolvePushMarketplacesAllowList(
         {
           marketplacePush: {
-            ozon: { pushMinPrice: false, pushSellingPrice: false },
+            ozon: { pushMinPrice: false, pushSellingPrice: false, pushCost: false },
             wb: { pushSellingPrice: false },
             ym: { pushSellingPrice: false },
           },

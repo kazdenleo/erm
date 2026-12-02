@@ -29,9 +29,9 @@ function extractProductList(response) {
 
 function defaultMarketplacePush() {
   return {
-    ozon: { pushMinPrice: true, pushSellingPrice: false },
-    wb: { pushMinPrice: false, pushSellingPrice: false },
-    ym: { pushMinPrice: false, pushSellingPrice: false },
+    ozon: { pushMinPrice: true, pushSellingPrice: false, pushCost: true },
+    wb: { pushMinPrice: false, pushSellingPrice: false, pushCost: false },
+    ym: { pushMinPrice: false, pushSellingPrice: false, pushCost: false },
   };
 }
 
@@ -42,27 +42,30 @@ function normalizeMarketplacePushFromApi(data) {
       ozon: {
         pushMinPrice: mp.ozon?.pushMinPrice === true,
         pushSellingPrice: mp.ozon?.pushSellingPrice === true,
+        pushCost: mp.ozon?.pushCost !== false,
       },
       wb: {
         pushMinPrice: false,
         pushSellingPrice: mp.wb?.pushSellingPrice === true,
+        pushCost: false,
       },
       ym: {
         pushMinPrice: false,
         pushSellingPrice: mp.ym?.pushSellingPrice === true,
+        pushCost: false,
       },
     };
   }
-  // Legacy: глобальные тумблеры × включённые МП
+  // Legacy: глобальные тумблеры × включённые МП. Себестоимость Ozon раньше уходила вместе с ценами.
   const min = data?.pushMinPrice !== false;
   const selling = data?.pushSellingPrice === true;
   const ozon = data?.pushOzon !== false;
   const wb = data?.pushWb !== false;
   const ym = data?.pushYm !== false;
   return {
-    ozon: { pushMinPrice: ozon && min, pushSellingPrice: ozon && selling },
-    wb: { pushMinPrice: false, pushSellingPrice: wb && selling },
-    ym: { pushMinPrice: false, pushSellingPrice: ym && selling },
+    ozon: { pushMinPrice: ozon && min, pushSellingPrice: ozon && selling, pushCost: ozon },
+    wb: { pushMinPrice: false, pushSellingPrice: wb && selling, pushCost: false },
+    ym: { pushMinPrice: false, pushSellingPrice: ym && selling, pushCost: false },
   };
 }
 
@@ -70,6 +73,7 @@ function describeMpModes(row, label) {
   const parts = [];
   if (row?.pushMinPrice) parts.push('мин.');
   if (row?.pushSellingPrice) parts.push('продажа');
+  if (row?.pushCost) parts.push('себест.');
   if (!parts.length) return null;
   return `${label}: ${parts.join('+')}`;
 }
@@ -94,14 +98,17 @@ function buildScopePayload(
       ozon: {
         pushMinPrice: mp.ozon?.pushMinPrice === true,
         pushSellingPrice: mp.ozon?.pushSellingPrice === true,
+        pushCost: mp.ozon?.pushCost === true,
       },
       wb: {
         pushMinPrice: false,
         pushSellingPrice: mp.wb?.pushSellingPrice === true,
+        pushCost: false,
       },
       ym: {
         pushMinPrice: false,
         pushSellingPrice: mp.ym?.pushSellingPrice === true,
+        pushCost: false,
       },
     },
     categoryIds:
@@ -410,6 +417,7 @@ export function PricesPushSettingsPanel({
   const hasMarketplace =
     marketplacePush.ozon.pushMinPrice ||
     marketplacePush.ozon.pushSellingPrice ||
+    marketplacePush.ozon.pushCost ||
     marketplacePush.wb.pushSellingPrice ||
     marketplacePush.ym.pushSellingPrice;
 
@@ -434,7 +442,7 @@ export function PricesPushSettingsPanel({
   const pushDisabledReason = (() => {
     if (!hasEnabledOrg) return 'Включите отправку хотя бы для одной организации.';
     if (!hasMarketplace) {
-      return 'Включите мин. цену и/или продажные хотя бы для одного маркетплейса.';
+      return 'Включите мин. цену, продажные или себестоимость хотя бы для одного маркетплейса.';
     }
     if (!hasScheme) {
       return 'FBS и FBO выключены — цены на маркетплейсы не отправляются. Включите хотя бы одну схему или оставьте так, если пуш не нужен.';
@@ -708,7 +716,7 @@ export function PricesPushSettingsPanel({
         <div
           style={{
             display: 'grid',
-            gridTemplateColumns: 'minmax(120px, 1.2fr) 1fr 1fr',
+            gridTemplateColumns: 'minmax(120px, 1.2fr) 1fr 1fr 1fr',
             gap: '8px 12px',
             alignItems: 'center',
             fontSize: '13px',
@@ -717,6 +725,7 @@ export function PricesPushSettingsPanel({
           <span className="text-muted small">Маркетплейс</span>
           <span className="text-muted small">Мин. цена</span>
           <span className="text-muted small">Продажные</span>
+          <span className="text-muted small">Себестоимость</span>
 
           <span>Ozon</span>
           <div className="form-check form-switch mb-0">
@@ -737,6 +746,17 @@ export function PricesPushSettingsPanel({
               id="prices-push-ozon-selling"
               checked={marketplacePush.ozon.pushSellingPrice === true}
               onChange={(e) => setMpMode('ozon', 'pushSellingPrice', e.target.checked)}
+            />
+          </div>
+          <div className="form-check form-switch mb-0">
+            <input
+              className="form-check-input"
+              type="checkbox"
+              role="switch"
+              id="prices-push-ozon-cost"
+              checked={marketplacePush.ozon.pushCost === true}
+              onChange={(e) => setMpMode('ozon', 'pushCost', e.target.checked)}
+              title="Себестоимость карточки → Ozon net_price"
             />
           </div>
 
@@ -762,6 +782,17 @@ export function PricesPushSettingsPanel({
               onChange={(e) => setMpMode('wb', 'pushSellingPrice', e.target.checked)}
             />
           </div>
+          <div className="form-check form-switch mb-0">
+            <input
+              className="form-check-input"
+              type="checkbox"
+              role="switch"
+              id="prices-push-wb-cost"
+              checked={false}
+              disabled
+              title="В API Wildberries нет поля себестоимости"
+            />
+          </div>
 
           <span>Яндекс.Маркет</span>
           <div className="form-check form-switch mb-0">
@@ -772,7 +803,7 @@ export function PricesPushSettingsPanel({
               id="prices-push-ym-min"
               checked={false}
               disabled
-              title="В API Я.Маркета нет отдельного поля минимальной цены ERP"
+              title="В API Я.Маркета нет отдельного поля минимальной цены MySell"
             />
           </div>
           <div className="form-check form-switch mb-0">
@@ -785,10 +816,22 @@ export function PricesPushSettingsPanel({
               onChange={(e) => setMpMode('ym', 'pushSellingPrice', e.target.checked)}
             />
           </div>
+          <div className="form-check form-switch mb-0">
+            <input
+              className="form-check-input"
+              type="checkbox"
+              role="switch"
+              id="prices-push-ym-cost"
+              checked={false}
+              disabled
+              title="В API Яндекс.Маркета нет поля себестоимости"
+            />
+          </div>
         </div>
         <p className="text-muted small mt-2 mb-0">
           Можно комбинировать: например, на Ozon — только мин. цена, на WB/Яндекс — только
-          продажные. Мин. цена есть только у Ozon (поле min_price).
+          продажные. Мин. цена и себестоимость (net_price) есть у Ozon. У WB и Яндекс в API нет
+          отдельного поля себестоимости.
         </p>
         {!hasMarketplace && (
           <p className="small mt-2 mb-0" style={{ color: 'var(--warning, #eab308)' }}>
@@ -1023,7 +1066,7 @@ export function PricesPushSettingsPanel({
           {hasScheme && hasMarketplace
             ? 'По расписанию цены отправляются автоматически на выбранные маркетплейсы. Нажмите кнопку ниже, чтобы отправить сейчас.'
             : !hasMarketplace
-              ? 'Ничего не выбрано по МП — автоматическая и ручная отправка не выполняются. Включите мин. цену и/или продажные хотя бы для одного маркетплейса.'
+              ? 'Ничего не выбрано по МП — автоматическая и ручная отправка не выполняются. Включите мин. цену, продажные или себестоимость хотя бы для одного маркетплейса.'
               : 'Схемы FBS/FBO выключены — автоматическая и ручная отправка цен на МП не выполняются. Включите схему или сохраните настройки как есть.'}
         </p>
         <Button

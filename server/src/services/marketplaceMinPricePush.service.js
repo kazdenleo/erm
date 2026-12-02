@@ -225,6 +225,49 @@ export function resolveOzonPushTargetPrice(
 }
 
 /**
+ * Ozon: для цены 400–10000 ₽ зачёркнутая должна давать скидку > 5%,
+ * иначе import/prices → discount_for_average_price_is_too_small.
+ */
+export function ozonStrikethroughDiscountOk(price, oldPrice) {
+  const p = Number(price);
+  const o = Number(oldPrice);
+  if (!Number.isFinite(p) || p <= 0) return false;
+  if (!Number.isFinite(o) || o <= 0) return true; // нет зачёркнутой
+  if (o <= p) return true;
+  if (p < 400 || p > 10000) return true;
+  return (o - p) / o > 0.05;
+}
+
+/**
+ * Какую old_price слать в import/prices при пуше продажной.
+ * Если текущая зачёркнутая на МП «прижимает» новую цену правилом 5% — сбрасываем в 0.
+ */
+export function resolveOzonOldPriceForImport({
+  targetPrice,
+  erpBefore = null,
+  currentMpOldPrice = null,
+}) {
+  const target = floorRub(targetPrice);
+  if (target == null) return null;
+  const erp = floorRub(erpBefore);
+  if (erp != null && erp > target && ozonStrikethroughDiscountOk(target, erp)) {
+    return erp;
+  }
+  const mpOld = floorRub(currentMpOldPrice);
+  if (mpOld != null && mpOld > target && ozonStrikethroughDiscountOk(target, mpOld)) {
+    return mpOld;
+  }
+  // Иначе Ozon оставит старую зачёркнутую и отклонит повышение цены.
+  if (mpOld != null && mpOld > target && !ozonStrikethroughDiscountOk(target, mpOld)) {
+    return 0;
+  }
+  if (erp != null && erp > target && !ozonStrikethroughDiscountOk(target, erp)) {
+    return 0;
+  }
+  return null;
+}
+
+/**
  * Payload для Ozon import/prices.
  * pushMinPrice / pushSellingPrice независимы; declared_price — только если передан явно.
  */
@@ -240,8 +283,14 @@ export function buildOzonPriceImportEntry({
   declaredPrice = null,
   /** Текущая цена продажи на Ozon (если продажную не пушим) */
   currentMpPrice = null,
+  /** Текущая зачёркнутая на Ozon — нужна, чтобы не словить правило скидки > 5% */
+  currentMpOldPrice = null,
+  /** Текущий min_price на Ozon (для cost-only / selling-only без смены пола) */
+  currentMpMinPrice = null,
   pushMinPrice,
   pushSellingPrice,
+  /** Себестоимость → net_price */
+  pushCost,
   syncSellingPriceToMin,
 }) {
   const modes = resolvePushPriceModes({
@@ -249,10 +298,17 @@ export function buildOzonPriceImportEntry({
     pushSellingPrice,
     syncSellingPriceToMin,
   });
-  if (!modes.pushMinPrice && !modes.pushSellingPrice) return null;
+  const sendCost = pushCost === true;
+  if (!modes.pushMinPrice && !modes.pushSellingPrice && !sendCost) return null;
 
   const floorVal = floorRub(floor);
-  const targetPrice = resolveOzonPushTargetPrice(floor, sellingTarget, modes, currentMpPrice);
+  let targetPrice = resolveOzonPushTargetPrice(floor, sellingTarget, modes, currentMpPrice);
+  // Только себестоимость: цену на МП не меняем — берём текущую продажную.
+  if (!modes.pushMinPrice && !modes.pushSellingPrice && sendCost) {
+    const cur = floorRub(currentMpPrice);
+    if (cur == null) return null;
+    targetPrice = cur;
+  }
   if (targetPrice == null) return null;
 
   if (modes.pushMinPrice && !modes.pushSellingPrice) {
@@ -270,16 +326,31 @@ export function buildOzonPriceImportEntry({
     if (floorVal < targetPrice) {
       entry.min_price = String(floorVal);
     } else if (modes.pushSellingPrice && floorVal <= targetPrice) {
-      entry.min_price = String(floorVal);
+      // Ozon часто требует min_price < price; при цене = полу чуть опускаем min.
+      entry.min_price = String(Math.max(1, targetPrice - 1));
+    }
+  } else if (!modes.pushMinPrice && sendCost && !modes.pushSellingPrice) {
+    // Cost-only: сохраняем текущий min_price МП, если он ниже продажной.
+    const curMin = floorRub(currentMpMinPrice);
+    if (curMin != null && curMin < targetPrice) {
+      entry.min_price = String(curMin);
     }
   }
-  const before = modes.pushSellingPrice ? floorRub(priceBeforeDiscount) : null;
-  if (before != null && before > targetPrice + 0.009) {
-    entry.old_price = String(before);
+  if (modes.pushSellingPrice) {
+    const oldPrice = resolveOzonOldPriceForImport({
+      targetPrice,
+      erpBefore: priceBeforeDiscount,
+      currentMpOldPrice,
+    });
+    if (oldPrice != null) {
+      entry.old_price = String(oldPrice);
+    }
   }
-  const costRaw = netPrice == null || netPrice === '' ? NaN : Number(netPrice);
-  if (Number.isFinite(costRaw) && costRaw > 0) {
-    entry.net_price = String(Math.round(costRaw));
+  if (sendCost) {
+    const costRaw = netPrice == null || netPrice === '' ? NaN : Number(netPrice);
+    if (Number.isFinite(costRaw) && costRaw > 0) {
+      entry.net_price = String(Math.round(costRaw));
+    }
   }
   const declared = floorRub(declaredPrice);
   if (declared != null && declared > 0) {
@@ -605,7 +676,8 @@ function resolveYmOfferId(productSkus, product) {
 
 async function pushOzonForProduct(ctx, floor, sellingTarget, orgId, profileId, modes) {
   const priceModes = resolvePushPriceModes(modes);
-  if (!priceModes.pushMinPrice && !priceModes.pushSellingPrice) {
+  const pushCost = modes?.pushCost === true;
+  if (!priceModes.pushMinPrice && !priceModes.pushSellingPrice && !pushCost) {
     return { marketplace: 'ozon', skipped: true, reason: 'content_disabled' };
   }
   const cfg = await integrationsService.getMarketplaceConfig('ozon', {
@@ -668,7 +740,15 @@ async function pushOzonForProduct(ctx, floor, sellingTarget, orgId, profileId, m
     }
   }
 
-  const targetPrice = resolveOzonPushTargetPrice(floor, sellingTarget, priceModes, mpPrice);
+  let targetPrice = resolveOzonPushTargetPrice(floor, sellingTarget, priceModes, mpPrice);
+  if (
+    targetPrice == null &&
+    pushCost &&
+    !priceModes.pushMinPrice &&
+    !priceModes.pushSellingPrice
+  ) {
+    targetPrice = floorRub(mpPrice);
+  }
   if (targetPrice == null) {
     return { marketplace: 'ozon', skipped: true, reason: 'invalid_floor' };
   }
@@ -683,14 +763,19 @@ async function pushOzonForProduct(ctx, floor, sellingTarget, orgId, profileId, m
       : null,
     netPrice: ctx.product?.cost ?? null,
     currentMpPrice: mpPrice,
+    currentMpOldPrice: mpOldPrice,
+    currentMpMinPrice: mpMin,
+    pushCost,
     ...priceModes,
   });
   if (!entry) {
     return { marketplace: 'ozon', skipped: true, reason: 'invalid_entry' };
   }
+  const entryOld = entry.old_price != null ? Number(entry.old_price) : null;
   const oldPriceOk =
-    !entry.old_price ||
-    (Number.isFinite(mpOldPrice) && pricesRoughlyEqual(mpOldPrice, Number(entry.old_price)));
+    entry.old_price == null || entry.old_price === ''
+      ? true
+      : Number.isFinite(mpOldPrice) && pricesRoughlyEqual(mpOldPrice, entryOld);
   const netPriceOk =
     !entry.net_price ||
     (Number.isFinite(mpNetPrice) && pricesRoughlyEqual(mpNetPrice, Number(entry.net_price)));
@@ -708,13 +793,44 @@ async function pushOzonForProduct(ctx, floor, sellingTarget, orgId, profileId, m
     return { marketplace: 'ozon', skipped: true, reason: 'already_ok', floor, selling: targetPrice };
   }
 
+  let importRes;
   try {
-    await ozonApiPostWithRetry('/v1/product/import/prices', { prices: [entry] }, ozonApiOpts);
+    importRes = await ozonApiPostWithRetry(
+      '/v1/product/import/prices',
+      { prices: [entry] },
+      ozonApiOpts
+    );
   } catch (e) {
     return {
       marketplace: 'ozon',
       ok: false,
       error: `import/prices: ${e?.message || String(e)}`.substring(0, 240),
+    };
+  }
+  const importItem = Array.isArray(importRes?.result)
+    ? importRes.result[0]
+    : Array.isArray(importRes?.prices)
+      ? importRes.prices[0]
+      : null;
+  if (importItem && importItem.updated === false) {
+    const errMsg =
+      (Array.isArray(importItem.errors) && importItem.errors[0]?.message) ||
+      (Array.isArray(importItem.errors) && importItem.errors[0]?.code) ||
+      'updated=false';
+    logger.warn('[MP MinPrice Push] Ozon rejected price', {
+      productId: ctx.product.id,
+      offerId,
+      floor,
+      selling: targetPrice,
+      entry,
+      errors: importItem.errors || [],
+    });
+    return {
+      marketplace: 'ozon',
+      ok: false,
+      error: `import/prices: ${String(errMsg)}`.substring(0, 240),
+      floor,
+      selling: targetPrice,
     };
   }
   logger.info('[MP MinPrice Push] Ozon OK', {
@@ -1112,10 +1228,13 @@ export async function pushForProduct(productId, opts = {}) {
   const anyContent =
     ozonModes.pushMinPrice ||
     ozonModes.pushSellingPrice ||
+    ozonModes.pushCost ||
     wbModes.pushMinPrice ||
     wbModes.pushSellingPrice ||
+    wbModes.pushCost ||
     ymModes.pushMinPrice ||
-    ymModes.pushSellingPrice;
+    ymModes.pushSellingPrice ||
+    ymModes.pushCost;
   if (!anyContent) {
     return {
       skipped: true,
@@ -1125,7 +1244,11 @@ export async function pushForProduct(productId, opts = {}) {
   }
   const results = [];
 
-  if (ctx.floors.ozon != null && allowed('ozon') && (ozonModes.pushMinPrice || ozonModes.pushSellingPrice)) {
+  if (
+    ctx.floors.ozon != null &&
+    allowed('ozon') &&
+    (ozonModes.pushMinPrice || ozonModes.pushSellingPrice || ozonModes.pushCost)
+  ) {
     try {
       const selling = ctx.selling?.ozon ?? ctx.floors.ozon;
       results.push(
@@ -1465,6 +1588,8 @@ export default {
   needsOzonMinPricePush,
   needsWbFloorPush,
   needsYmFloorPush,
+  ozonStrikethroughDiscountOk,
+  resolveOzonOldPriceForImport,
   buildOzonPriceImportEntry,
   buildWbPriceUploadPayload,
   buildYmOfferPrice,

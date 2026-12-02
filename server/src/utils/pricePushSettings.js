@@ -110,19 +110,33 @@ function parseMarketplaceFlags(src) {
 }
 
 function emptyMpModes() {
-  return { pushMinPrice: false, pushSellingPrice: false };
+  return { pushMinPrice: false, pushSellingPrice: false, pushCost: false };
 }
 
-function parseMpModeRow(row, { allowMin = true } = {}) {
+/**
+ * @param {object} row
+ * @param {{ allowMin?: boolean, allowCost?: boolean }} [opts]
+ * allowCost: Ozon net_price; у WB/YM в нашем пуше поля себестоимости нет.
+ * Если pushCost не задан и allowCost — по умолчанию true (раньше net_price уходил вместе с ценами).
+ */
+function parseMpModeRow(row, { allowMin = true, allowCost = false } = {}) {
   const src = row && typeof row === 'object' && !Array.isArray(row) ? row : {};
   const min = parseBoolFlag(src.pushMinPrice ?? src.min ?? src.push_min_price, false);
   const selling = parseBoolFlag(
     src.pushSellingPrice ?? src.selling ?? src.push_selling_price,
     false
   );
+  const hasCostKey =
+    Object.prototype.hasOwnProperty.call(src, 'pushCost') ||
+    Object.prototype.hasOwnProperty.call(src, 'push_cost') ||
+    Object.prototype.hasOwnProperty.call(src, 'cost');
+  const cost = allowCost
+    ? parseBoolFlag(src.pushCost ?? src.push_cost ?? src.cost, hasCostKey ? false : true)
+    : false;
   return {
     pushMinPrice: allowMin ? min === true : false,
     pushSellingPrice: selling === true,
+    pushCost: cost === true,
   };
 }
 
@@ -157,9 +171,9 @@ function parseMarketplacePush(src) {
   if (src.marketplacePush && typeof src.marketplacePush === 'object') {
     const mp = src.marketplacePush;
     return {
-      ozon: parseMpModeRow(mp.ozon, { allowMin: true }),
-      wb: parseMpModeRow(mp.wb, { allowMin: false }),
-      ym: parseMpModeRow(mp.ym, { allowMin: false }),
+      ozon: parseMpModeRow(mp.ozon, { allowMin: true, allowCost: true }),
+      wb: parseMpModeRow(mp.wb, { allowMin: false, allowCost: false }),
+      ym: parseMpModeRow(mp.ym, { allowMin: false, allowCost: false }),
     };
   }
   const modes = parsePushPriceModes(src);
@@ -168,25 +182,32 @@ function parseMarketplacePush(src) {
     ozon: {
       pushMinPrice: flags.pushOzon === true && modes.pushMinPrice === true,
       pushSellingPrice: flags.pushOzon === true && modes.pushSellingPrice === true,
+      // Раньше net_price уходил при любом пуше Ozon
+      pushCost: flags.pushOzon === true,
     },
     wb: {
       pushMinPrice: false,
       pushSellingPrice: flags.pushWb === true && modes.pushSellingPrice === true,
+      pushCost: false,
     },
     ym: {
       pushMinPrice: false,
       pushSellingPrice: flags.pushYm === true && modes.pushSellingPrice === true,
+      pushCost: false,
     },
   };
 }
 
+function mpRowActive(row) {
+  return (
+    row?.pushMinPrice === true || row?.pushSellingPrice === true || row?.pushCost === true
+  );
+}
+
 function deriveMpFlags(marketplacePush) {
-  const ozonOn =
-    marketplacePush.ozon.pushMinPrice === true || marketplacePush.ozon.pushSellingPrice === true;
-  const wbOn =
-    marketplacePush.wb.pushMinPrice === true || marketplacePush.wb.pushSellingPrice === true;
-  const ymOn =
-    marketplacePush.ym.pushMinPrice === true || marketplacePush.ym.pushSellingPrice === true;
+  const ozonOn = mpRowActive(marketplacePush.ozon);
+  const wbOn = mpRowActive(marketplacePush.wb);
+  const ymOn = mpRowActive(marketplacePush.ym);
   return {
     pushOzon: ozonOn,
     pushWb: wbOn,
@@ -199,6 +220,10 @@ function deriveMpFlags(marketplacePush) {
       marketplacePush.ozon.pushSellingPrice === true ||
       marketplacePush.wb.pushSellingPrice === true ||
       marketplacePush.ym.pushSellingPrice === true,
+    pushCost:
+      marketplacePush.ozon.pushCost === true ||
+      marketplacePush.wb.pushCost === true ||
+      marketplacePush.ym.pushCost === true,
   };
 }
 
@@ -241,11 +266,16 @@ export function resolveMarketplacePushModes(settingsRaw, marketplace) {
   const key = normalizeMarketplaceKey(marketplace) || String(marketplace || '').toLowerCase();
   const row = s.marketplacePush?.[key] || emptyMpModes();
   if (key === PRICE_PUSH_MARKETPLACE_WB || key === PRICE_PUSH_MARKETPLACE_YM) {
-    return { pushMinPrice: false, pushSellingPrice: row.pushSellingPrice === true };
+    return {
+      pushMinPrice: false,
+      pushSellingPrice: row.pushSellingPrice === true,
+      pushCost: false,
+    };
   }
   return {
     pushMinPrice: row.pushMinPrice === true,
     pushSellingPrice: row.pushSellingPrice === true,
+    pushCost: row.pushCost === true,
   };
 }
 
@@ -280,15 +310,15 @@ export function mergePricePushSettings(current, incoming) {
     next.marketplacePush = {
       ozon: parseMpModeRow(
         { ...next.marketplacePush.ozon, ...(mp.ozon && typeof mp.ozon === 'object' ? mp.ozon : {}) },
-        { allowMin: true }
+        { allowMin: true, allowCost: true }
       ),
       wb: parseMpModeRow(
         { ...next.marketplacePush.wb, ...(mp.wb && typeof mp.wb === 'object' ? mp.wb : {}) },
-        { allowMin: false }
+        { allowMin: false, allowCost: false }
       ),
       ym: parseMpModeRow(
         { ...next.marketplacePush.ym, ...(mp.ym && typeof mp.ym === 'object' ? mp.ym : {}) },
-        { allowMin: false }
+        { allowMin: false, allowCost: false }
       ),
     };
   } else {
@@ -333,14 +363,17 @@ export function mergePricePushSettings(current, incoming) {
       ozon: {
         pushMinPrice: ozonOn === true && modes.pushMinPrice === true,
         pushSellingPrice: ozonOn === true && modes.pushSellingPrice === true,
+        pushCost: ozonOn === true && next.marketplacePush.ozon.pushCost !== false,
       },
       wb: {
         pushMinPrice: false,
         pushSellingPrice: wbOn === true && modes.pushSellingPrice === true,
+        pushCost: false,
       },
       ym: {
         pushMinPrice: false,
         pushSellingPrice: ymOn === true && modes.pushSellingPrice === true,
+        pushCost: false,
       },
     };
     next.marketplacePush = mp;

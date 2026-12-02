@@ -8,6 +8,8 @@ import {
   buildOzonPriceImportEntry,
   buildWbPriceUploadPayload,
   buildYmOfferPrice,
+  ozonStrikethroughDiscountOk,
+  resolveOzonOldPriceForImport,
   needsOzonMinPricePush,
   needsWbFloorPush,
   needsYmFloorPush,
@@ -268,18 +270,83 @@ describe('marketplaceMinPricePush helpers', () => {
     expect(entry.auto_action_enabled).toBeUndefined();
     expect(entry.manage_elastic_boosting_through_price).toBeUndefined();
     expect(entry.auto_add_to_ozon_actions_list_enabled).toBe('DISABLED');
+    // при цене = полу min_price чуть ниже, иначе Ozon часто отклоняет
+    expect(entry.min_price).toBe('1999');
   });
 
-  test('buildOzonPriceImportEntry sends net_price from ERP cost', () => {
-    const entry = buildOzonPriceImportEntry({
+  test('buildOzonPriceImportEntry sends net_price only when pushCost', () => {
+    const withCost = buildOzonPriceImportEntry({
       floor: 2000,
       sellingTarget: 2000,
       ozonProductId: 1,
       netPrice: 850.4,
       pushMinPrice: true,
       pushSellingPrice: true,
+      pushCost: true,
     });
-    expect(entry.net_price).toBe('850');
+    expect(withCost.net_price).toBe('850');
+    const pricesOnly = buildOzonPriceImportEntry({
+      floor: 2000,
+      sellingTarget: 2800,
+      ozonProductId: 1,
+      netPrice: 850.4,
+      pushMinPrice: true,
+      pushSellingPrice: true,
+      pushCost: false,
+    });
+    expect(pricesOnly.net_price).toBeUndefined();
+  });
+
+  test('buildOzonPriceImportEntry cost-only keeps current selling price', () => {
+    const entry = buildOzonPriceImportEntry({
+      floor: 983,
+      sellingTarget: 983,
+      ozonProductId: 1,
+      netPrice: 200,
+      currentMpPrice: 815,
+      currentMpMinPrice: 800,
+      pushMinPrice: false,
+      pushSellingPrice: false,
+      pushCost: true,
+    });
+    expect(entry.price).toBe('815');
+    expect(entry.net_price).toBe('200');
+    expect(entry.min_price).toBe('800');
+  });
+
+  test('ozonStrikethroughDiscountOk requires >5% in mid price band', () => {
+    expect(ozonStrikethroughDiscountOk(983, 1002)).toBe(false);
+    expect(ozonStrikethroughDiscountOk(815, 1002)).toBe(true);
+    expect(ozonStrikethroughDiscountOk(983, 0)).toBe(true);
+  });
+
+  test('resolveOzonOldPriceForImport clears MP strikethrough when discount too small', () => {
+    expect(
+      resolveOzonOldPriceForImport({
+        targetPrice: 983,
+        currentMpOldPrice: 1002,
+      })
+    ).toBe(0);
+    expect(
+      resolveOzonOldPriceForImport({
+        targetPrice: 815,
+        currentMpOldPrice: 1002,
+      })
+    ).toBe(1002);
+  });
+
+  test('buildOzonPriceImportEntry clears old_price when MP strikethrough blocks raise', () => {
+    const entry = buildOzonPriceImportEntry({
+      floor: 983,
+      sellingTarget: 983,
+      ozonProductId: 1,
+      currentMpPrice: 815,
+      currentMpOldPrice: 1002,
+      pushMinPrice: true,
+      pushSellingPrice: true,
+    });
+    expect(entry.price).toBe('983');
+    expect(entry.old_price).toBe('0');
   });
 
   test('buildWbPriceUploadPayload selling mode uses selling target', () => {
