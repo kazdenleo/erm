@@ -1267,11 +1267,52 @@ body.products-bulk-col-resizing * {
   word-break: break-word;
 }
 
-.products-bulk-push-offer {
-  position: sticky;
-  top: 0;
-  z-index: 1040;
-  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.08);
+.products-bulk-push-offer-lead {
+  margin: 0 0 6px;
+}
+
+.products-bulk-push-offer-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.products-bulk-push-offer-mps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.products-bulk-push-offer-mps .btn,
+.products-bulk-push-offer-all {
+  width: 100%;
+}
+
+.products-bulk-push-offer-later {
+  align-self: center;
+  margin-top: 2px;
+  border: 0;
+  background: transparent;
+  color: #6b7280;
+  padding: 4px 10px;
+  font-size: 13px;
+  line-height: 1.3;
+  cursor: pointer;
+}
+
+.products-bulk-push-offer-later:hover:not(:disabled) {
+  color: var(--brand, #1faa6e);
+}
+
+.products-bulk-push-offer-later:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+@media (max-width: 420px) {
+  .products-bulk-push-offer-mps {
+    grid-template-columns: 1fr;
+  }
 }
 
 .products-bulk-fill-mode {

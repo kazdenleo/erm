@@ -183,6 +183,16 @@ const MP_LINK_FILTER_TOGGLES = [
   { code: 'ym', label: 'ЯМ', name: 'Яндекс.Маркет', color: '#fc3f1d' },
 ];
 
+function formatProductCount(n) {
+  const v = Math.abs(Number(n) || 0);
+  const mod10 = v % 10;
+  const mod100 = v % 100;
+  let word = 'товаров';
+  if (mod10 === 1 && mod100 !== 11) word = 'товар';
+  else if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) word = 'товара';
+  return `${v} ${word}`;
+}
+
 function mpFilterSetFromState(raw) {
   if (raw instanceof Set) return new Set([...raw].map((x) => String(x).toLowerCase()));
   if (Array.isArray(raw)) {
@@ -9438,65 +9448,6 @@ export function ProductsBulkEdit() {
         </div>
       ) : null}
 
-      {pushOfferOpen ? (
-        <div className="alert alert-info products-bulk-push-offer mb-2" role="dialog" aria-label="Отправить на маркетплейсы">
-          <div className="d-flex flex-wrap align-items-center gap-2">
-            <span className="me-auto">
-              Сохранено в MySell: <strong>{pushOfferSavedCount}</strong> товар(ов). Отправить
-              {selectedCount > 0
-                ? ` выделенные (${selectedCount})`
-                : ` сохранённые (${pushOfferProductIds.length || pushOfferSavedCount})`}{' '}
-              на маркетплейсы?
-            </span>
-            <Button
-              type="button"
-              variant="secondary"
-              size="small"
-              disabled={!!pushMpLoading}
-              onClick={() => setPushOfferOpen(false)}
-            >
-              Не сейчас
-            </Button>
-            <Button
-              type="button"
-              variant="secondary"
-              size="small"
-              disabled={!!pushMpLoading}
-              onClick={() => void handlePushToMarketplaces('ozon', { skipConfirm: true })}
-            >
-              {pushMpLoading === 'ozon' ? '…' : 'На Ozon'}
-            </Button>
-            <Button
-              type="button"
-              variant="secondary"
-              size="small"
-              disabled={!!pushMpLoading}
-              onClick={() => void handlePushToMarketplaces('wb', { skipConfirm: true })}
-            >
-              {pushMpLoading === 'wb' ? '…' : 'На WB'}
-            </Button>
-            <Button
-              type="button"
-              variant="secondary"
-              size="small"
-              disabled={!!pushMpLoading}
-              onClick={() => void handlePushToMarketplaces('ym', { skipConfirm: true })}
-            >
-              {pushMpLoading === 'ym' ? '…' : 'На Я.Маркет'}
-            </Button>
-            <Button
-              type="button"
-              variant="primary"
-              size="small"
-              disabled={!!pushMpLoading}
-              onClick={() => void handlePushToMarketplaces('all', { skipConfirm: true })}
-            >
-              {pushMpLoading === 'all' ? 'Отправка…' : 'На все МП'}
-            </Button>
-          </div>
-        </div>
-      ) : null}
-
       <div className="main-card mb-0 card products-bulk-main-card">
             <div className="card-body p-0">
               <div className="products-list-toolbar">
@@ -11035,67 +10986,68 @@ export function ProductsBulkEdit() {
         isOpen={pushOfferOpen}
         onClose={() => setPushOfferOpen(false)}
         title="Отправить на маркетплейсы?"
-        size="small"
         closeOnBackdropClick={!pushMpLoading}
         closeOnEscape={!pushMpLoading}
       >
-        <p className="mb-3">
-          Сохранено в MySell: <strong>{pushOfferSavedCount}</strong> товар(ов). Отправить
+        <p className="products-bulk-push-offer-lead">
+          В MySell сохранено <strong>{formatProductCount(pushOfferSavedCount)}</strong>.
+        </p>
+        <p className="mb-2">
           {selectedCount > 0
-            ? ` выделенные (${selectedCount})`
-            : ` сохранённые (${pushOfferProductIds.length || pushOfferSavedCount})`}{' '}
-          на маркетплейсы?
+            ? `Отправить выделенные (${selectedCount})?`
+            : `Отправить сохранённые (${pushOfferProductIds.length || pushOfferSavedCount})?`}
         </p>
         <p className="text-muted small mb-3">
-          Уйдут только отмеченные галочками карточки (или только что сохранённые, если галочек нет).
-          Можно выбрать один МП или все сразу.
+          Уйдут отмеченные галочками карточки. Если галочек нет — только что сохранённые.
         </p>
-        <div className="d-flex flex-wrap gap-2 justify-content-end">
-          <Button
-            type="button"
-            variant="secondary"
-            size="small"
-            onClick={() => setPushOfferOpen(false)}
-            disabled={!!pushMpLoading}
-          >
-            Не сейчас
-          </Button>
-          <Button
-            type="button"
-            variant="secondary"
-            size="small"
-            disabled={!!pushMpLoading}
-            onClick={() => void handlePushToMarketplaces('ozon', { skipConfirm: true })}
-          >
-            {pushMpLoading === 'ozon' ? '…' : 'На Ozon'}
-          </Button>
-          <Button
-            type="button"
-            variant="secondary"
-            size="small"
-            disabled={!!pushMpLoading}
-            onClick={() => void handlePushToMarketplaces('wb', { skipConfirm: true })}
-          >
-            {pushMpLoading === 'wb' ? '…' : 'На WB'}
-          </Button>
-          <Button
-            type="button"
-            variant="secondary"
-            size="small"
-            disabled={!!pushMpLoading}
-            onClick={() => void handlePushToMarketplaces('ym', { skipConfirm: true })}
-          >
-            {pushMpLoading === 'ym' ? '…' : 'На Я.Маркет'}
-          </Button>
+        <div className="products-bulk-push-offer-actions">
+          <div className="products-bulk-push-offer-mps">
+            <Button
+              type="button"
+              variant="secondary"
+              size="small"
+              disabled={!!pushMpLoading}
+              onClick={() => void handlePushToMarketplaces('ozon', { skipConfirm: true })}
+            >
+              {pushMpLoading === 'ozon' ? '…' : 'На Ozon'}
+            </Button>
+            <Button
+              type="button"
+              variant="secondary"
+              size="small"
+              disabled={!!pushMpLoading}
+              onClick={() => void handlePushToMarketplaces('wb', { skipConfirm: true })}
+            >
+              {pushMpLoading === 'wb' ? '…' : 'На WB'}
+            </Button>
+            <Button
+              type="button"
+              variant="secondary"
+              size="small"
+              disabled={!!pushMpLoading}
+              onClick={() => void handlePushToMarketplaces('ym', { skipConfirm: true })}
+            >
+              {pushMpLoading === 'ym' ? '…' : 'На Я.Маркет'}
+            </Button>
+          </div>
           <Button
             type="button"
             variant="primary"
             size="small"
+            className="products-bulk-push-offer-all"
             disabled={!!pushMpLoading}
             onClick={() => void handlePushToMarketplaces('all', { skipConfirm: true })}
           >
             {pushMpLoading === 'all' ? 'Отправка…' : 'На все МП'}
           </Button>
+          <button
+            type="button"
+            className="products-bulk-push-offer-later"
+            onClick={() => setPushOfferOpen(false)}
+            disabled={!!pushMpLoading}
+          >
+            Не сейчас
+          </button>
         </div>
       </Modal>
 
