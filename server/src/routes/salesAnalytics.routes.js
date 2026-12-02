@@ -15,6 +15,8 @@ router.get('/abc', wrapAsync(controller.getAbcAnalysis));
 router.get('/product-dynamics', wrapAsync(controller.getProductDynamics));
 router.get('/turnover', wrapAsync(controller.getTurnover));
 router.get('/card-work', wrapAsync(controller.getCardWork));
+router.get('/card-work/dimensions', wrapAsync(controller.getCardWorkDimensions));
+router.post('/card-work/dimensions/dismiss', wrapAsync(controller.dismissCardWorkDimensions));
 router.get('/card-work/duplicates', wrapAsync(controller.getCardWorkDuplicates));
 router.get('/card-work/missing-cost', wrapAsync(controller.getCardWorkMissingCost));
 router.get('/card-work/certificates', wrapAsync(controller.getCardWorkCertificates));

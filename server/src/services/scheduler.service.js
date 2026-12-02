@@ -1823,7 +1823,7 @@ class SchedulerService {
         job: profileNightlyDispatchJob,
         schedule: profileNightlyDispatchCron,
         description:
-          'Диспетчер ночных задач по profiles.timezone (отчёты, архив, карточки, остатки МП, API check, очистка закрытых WB-отгрузок). PROFILE_NIGHTLY_DISPATCH_CRON',
+          'Диспетчер ночных задач по profiles.timezone (отчёты, архив, карточки, остатки МП, замеры WB, API check, очистка закрытых WB-отгрузок). PROFILE_NIGHTLY_DISPATCH_CRON',
       });
 
       if (questionsSyncJob) {

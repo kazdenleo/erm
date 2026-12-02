@@ -115,6 +115,28 @@ export async function getCardWork(req, res) {
   return res.json({ ok: true, data });
 }
 
+export async function getCardWorkDimensions(req, res) {
+  const profileId = req.user?.profileId ?? null;
+  const { productId, marketplace } = req.query || {};
+  const data = await marketplaceCardWorkService.getDimensionReview({
+    profileId,
+    productId,
+    marketplace,
+  });
+  return res.json({ ok: true, data });
+}
+
+export async function dismissCardWorkDimensions(req, res) {
+  const profileId = req.user?.profileId ?? null;
+  const { productId, marketplace } = req.body || {};
+  const data = await marketplaceCardWorkService.dismissDimensionMismatch({
+    profileId,
+    productId,
+    marketplace,
+  });
+  return res.json({ ok: true, data });
+}
+
 export async function getCardWorkDuplicates(req, res) {
   const profileId = req.user?.profileId ?? null;
   const data = await marketplaceCardWorkService.getDuplicates({ profileId });

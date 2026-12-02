@@ -88,3 +88,12 @@ export function withOzonDraftDimensionsLock(prevDraft, locked) {
   }
   return next;
 }
+
+/** Снимок габаритов, которые мы реально отправили в Ozon. */
+export function withOzonDraftDimensionsSent(prevDraft, sent) {
+  const next = parseDraft(prevDraft);
+  if (sent && typeof sent === 'object') {
+    next.dimensionsSent = { ...sent };
+  }
+  return next;
+}

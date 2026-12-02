@@ -231,6 +231,21 @@ function buildNightlyJobs() {
     },
   });
 
+  if (envFlagEnabled('WB_DIMENSION_FACTS_DAILY_ENABLED', true)) {
+    jobs.push({
+      key: 'wb-dimension-facts-daily',
+      enabled: true,
+      cron: envCron('WB_DIMENSION_FACTS_DAILY_CRON', '10 4 * * *'),
+      fallbackHm: { hour: 4, minute: 10 },
+      scope: 'profile',
+      run: async ({ profileId }) => {
+        const { syncWbDimensionFactsForProfile } = await import('./wbWarehouseMeasurements.service.js');
+        const result = await syncWbDimensionFactsForProfile(profileId);
+        logger.info('[NightlyTZ] WB dimension facts', { profileId, ...result });
+      },
+    });
+  }
+
   if (envFlagEnabled('MP_CARD_QUALITY_DAILY_ENABLED', true)) {
     jobs.push({
       key: 'marketplace-card-quality-daily',

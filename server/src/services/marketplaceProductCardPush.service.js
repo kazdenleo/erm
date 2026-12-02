@@ -39,6 +39,7 @@ import {
   errorsIndicateOzonVwcLock,
   isOzonPackagingDimensionsLocked,
   withOzonDraftDimensionsLock,
+  withOzonDraftDimensionsSent,
 } from '../utils/ozonDimensionsLock.js';
 import { isOzonRichContentAttrId } from '../utils/marketplaceRichContent.js';
 import {
@@ -1761,6 +1762,23 @@ async function pushOzonCard(product, categoryMm, ctx) {
           });
         } catch (e) {
           logger.warn('[CardPush] Failed to persist Ozon dimensionsLocked after import', e?.message || e);
+        }
+      } else if (result?.ok) {
+        const sent = {};
+        if (item.depth != null && Number(item.depth) > 0) sent.length = Number(item.depth);
+        if (item.width != null && Number(item.width) > 0) sent.width = Number(item.width);
+        if (item.height != null && Number(item.height) > 0) sent.height = Number(item.height);
+        if (item.weight != null && Number(item.weight) > 0) sent.weight = Number(item.weight);
+        if (Object.keys(sent).length) {
+          sent.at = new Date().toISOString();
+          try {
+            const nextDraft = withOzonDraftDimensionsSent(product.ozon_draft, sent);
+            await productsService.update(product.id, { ozon_draft: nextDraft }, {
+              profileId: ctx.profileId ?? null,
+            });
+          } catch (e) {
+            logger.warn('[CardPush] Failed to persist Ozon dimensionsSent', e?.message || e);
+          }
         }
       }
     } catch (e) {

@@ -10,7 +10,7 @@ import ozonPerformanceAdsService from './ozonPerformanceAds.service.js';
 import adsService from './ads/ads.service.js';
 import returnsAnalyticsService from './returnsAnalytics.service.js';
 import { query } from '../config/database.js';
-import { describePackDimensionMismatch } from '../utils/packDimensionsDiff.js';
+import { describeDimensionReview } from '../utils/packDimensionsDiff.js';
 import { parsePricePushSettings } from '../utils/pricePushSettings.js';
 import { isHighDrr } from '../utils/highDrrSettings.js';
 import {
@@ -35,6 +35,50 @@ function rowKey(productId, sku, erpSku, marketplace) {
   const pid = Number(productId) || 0;
   const base = pid > 0 ? `p:${pid}` : `s:${sku || erpSku || '—'}`;
   return `${base}|${marketplace || '—'}`;
+}
+
+async function categoryMapForProducts(productIds) {
+  const ids = [...new Set((productIds || []).map((id) => Number(id)).filter((n) => n > 0))];
+  const map = new Map();
+  if (!ids.length) return map;
+  const res = await query(
+    `SELECT p.id, p.user_category_id, uc.name AS category_name
+       FROM products p
+       LEFT JOIN user_categories uc ON uc.id = p.user_category_id
+      WHERE p.id = ANY($1::bigint[])`,
+    [ids]
+  );
+  for (const r of res.rows || []) {
+    const cid = r.user_category_id != null ? Number(r.user_category_id) : null;
+    map.set(Number(r.id), {
+      categoryId: Number.isFinite(cid) && cid > 0 ? cid : null,
+      categoryName: r.category_name || '',
+    });
+  }
+  return map;
+}
+
+function withCategory(item, map) {
+  const cat = map.get(Number(item?.productId)) || { categoryId: null, categoryName: '' };
+  return {
+    ...item,
+    categoryId: cat.categoryId,
+    categoryName: cat.categoryName,
+  };
+}
+
+async function attachProductCategories(items) {
+  const list = Array.isArray(items) ? items : [];
+  try {
+    const map = await categoryMapForProducts(list.map((x) => x.productId));
+    return list.map((item) => withCategory(item, map));
+  } catch {
+    return list.map((item) => ({
+      ...item,
+      categoryId: item?.categoryId ?? null,
+      categoryName: item?.categoryName || '',
+    }));
+  }
 }
 
 function buildReasons(row, { slowDays }) {
@@ -458,11 +502,100 @@ async function listIdentifierDuplicates({ profileId } = {}) {
     );
 
   const enriched = await enrichDuplicateGroups(groups);
+  let withCats = enriched;
+  try {
+    const map = await categoryMapForProducts(
+      enriched.flatMap((g) => (g.products || []).map((p) => p.productId))
+    );
+    withCats = enriched.map((g) => ({
+      ...g,
+      products: (g.products || []).map((p) => withCategory(p, map)),
+    }));
+  } catch {
+    withCats = enriched;
+  }
   const productIds = new Set();
-  for (const g of enriched) {
+  for (const g of withCats) {
     for (const p of g.products) productIds.add(p.productId);
   }
-  return { groups: enriched, productCount: productIds.size };
+  return { groups: withCats, productCount: productIds.size };
+}
+
+const DIM_PRODUCT_SQL = `p.id, p.sku, p.name, p.length, p.width, p.height, p.weight,
+              p.ozon_draft, p.wb_draft, p.ym_draft, p.wb_attributes`;
+
+function isMissingRelation(e) {
+  return e?.code === '42P01';
+}
+
+async function loadWbFactsByProduct(profileId) {
+  try {
+    const res = await query(
+      `SELECT DISTINCT ON (product_id, source)
+              product_id, source, length_mm, width_mm, height_mm, volume_l,
+              seller_length_mm, seller_width_mm, seller_height_mm, seller_volume_l,
+              prc_over, penalty_amount, photo_urls, measured_at
+         FROM product_mp_dimension_facts
+        WHERE profile_id = $1
+          AND marketplace = 'wb'
+          AND product_id IS NOT NULL
+        ORDER BY product_id, source, measured_at DESC NULLS LAST, updated_at DESC`,
+      [profileId]
+    );
+    const map = new Map();
+    for (const row of res.rows || []) {
+      const id = Number(row.product_id);
+      const cur = map.get(id) || {};
+      if (row.source === 'wb_penalty') cur.penalty = row;
+      else if (row.source === 'wb_warehouse') cur.warehouse = row;
+      map.set(id, cur);
+    }
+    return map;
+  } catch (e) {
+    if (isMissingRelation(e)) return new Map();
+    throw e;
+  }
+}
+
+async function loadDimensionDismissals(profileId) {
+  try {
+    const res = await query(
+      `SELECT product_id, marketplace, fingerprint
+         FROM product_dimension_dismissals
+        WHERE profile_id = $1`,
+      [profileId]
+    );
+    const map = new Map();
+    for (const row of res.rows || []) {
+      map.set(`${Number(row.product_id)}|${String(row.marketplace || '').toLowerCase()}`, row.fingerprint);
+    }
+    return map;
+  } catch (e) {
+    if (isMissingRelation(e)) return new Map();
+    throw e;
+  }
+}
+
+function mismatchFromReview(row, mp, review) {
+  return {
+    productId: Number(row.id) || null,
+    sku: row.sku,
+    erpSku: row.sku,
+    productName: row.name,
+    marketplace: mp,
+    hint: review.hint,
+    erpText: review.erpText,
+    cardText: review.cardText,
+    measurementText: review.measurementText,
+    sellerText: review.sellerText,
+    sentText: review.sentText,
+    difference: review.difference,
+    action: review.action,
+    penaltyAmount: review.penaltyAmount,
+    locked: review.locked,
+    cardDiffers: review.cardDiffers,
+    measurementDiffers: review.measurementDiffers,
+  };
 }
 
 export async function listPackDimensionMismatches({ profileId, marketplace = 'all' } = {}) {
@@ -477,8 +610,7 @@ export async function listPackDimensionMismatches({ profileId, marketplace = 'al
   try {
     const res = await query(
       `SELECT DISTINCT ON (p.id, ps.marketplace)
-              p.id, p.sku, p.name, p.length, p.width, p.height, p.weight,
-              p.ozon_draft, p.wb_draft, p.ym_draft, p.wb_attributes,
+              ${DIM_PRODUCT_SQL},
               ps.marketplace
          FROM products p
          JOIN product_skus ps ON ps.product_id = p.id
@@ -492,24 +624,109 @@ export async function listPackDimensionMismatches({ profileId, marketplace = 'al
   } catch {
     return [];
   }
+  const facts = mps.includes('wb') ? await loadWbFactsByProduct(pid) : new Map();
+  const dismissed = await loadDimensionDismissals(pid);
   const out = [];
+  const seenWb = new Set();
   for (const row of rows) {
     const mp = String(row.marketplace || '').toLowerCase();
-    const diff = describePackDimensionMismatch(row, mp);
-    if (!diff) continue;
-    out.push({
-      productId: Number(row.id) || null,
-      sku: row.sku,
-      erpSku: row.sku,
-      productName: row.name,
-      marketplace: mp,
-      hint: `В ERP: ${diff.erpText}. На МП: ${diff.mpText}. Сверьте и обновите карточку.`,
-    });
+    if (mp === 'wb') seenWb.add(Number(row.id));
+    const review = describeDimensionReview(row, mp, mp === 'wb' ? facts.get(Number(row.id)) : null);
+    if (!review.active) continue;
+    if (dismissed.get(`${Number(row.id)}|${mp}`) === review.fingerprint) continue;
+    out.push(mismatchFromReview(row, mp, review));
+  }
+  if (mps.includes('wb')) {
+    const missing = [...facts.keys()].filter((id) => !seenWb.has(id));
+    if (missing.length) {
+      try {
+        const extra = await query(
+          `SELECT ${DIM_PRODUCT_SQL}, 'wb' AS marketplace
+             FROM products p
+            WHERE p.profile_id = $1
+              AND COALESCE(p.is_archived, false) = false
+              AND p.id = ANY($2::bigint[])`,
+          [pid, missing]
+        );
+        for (const row of extra.rows || []) {
+          const review = describeDimensionReview(row, 'wb', facts.get(Number(row.id)));
+          if (!review.active) continue;
+          if (dismissed.get(`${Number(row.id)}|wb`) === review.fingerprint) continue;
+          out.push(mismatchFromReview(row, 'wb', review));
+        }
+      } catch {
+        /* товар без связки sku всё равно может быть уже в основном списке */
+      }
+    }
   }
   return out;
 }
 
+async function loadDimensionProduct(profileId, productId) {
+  const res = await query(
+    `SELECT ${DIM_PRODUCT_SQL}
+       FROM products p
+      WHERE p.profile_id = $1
+        AND p.id = $2
+        AND COALESCE(p.is_archived, false) = false
+      LIMIT 1`,
+    [profileId, productId]
+  );
+  return res.rows?.[0] || null;
+}
+
+export async function getDimensionReview({ profileId, productId, marketplace } = {}) {
+  const pid = Number(profileId);
+  const id = Number(productId);
+  const mp = String(marketplace || '').toLowerCase();
+  if (!Number.isFinite(pid) || pid < 1 || !Number.isFinite(id) || id < 1) {
+    const err = new Error('Не указан товар');
+    err.statusCode = 400;
+    throw err;
+  }
+  if (!['ozon', 'wb', 'ym'].includes(mp)) {
+    const err = new Error('Неизвестный маркетплейс');
+    err.statusCode = 400;
+    throw err;
+  }
+  const row = await loadDimensionProduct(pid, id);
+  if (!row) {
+    const err = new Error('Карточка не найдена');
+    err.statusCode = 404;
+    throw err;
+  }
+  const facts = mp === 'wb' ? await loadWbFactsByProduct(pid) : new Map();
+  const review = describeDimensionReview(row, mp, mp === 'wb' ? facts.get(id) : null);
+  return {
+    productId: id,
+    sku: row.sku,
+    name: row.name,
+    ...review,
+  };
+}
+
+export async function dismissDimensionMismatch({ profileId, productId, marketplace } = {}) {
+  const review = await getDimensionReview({ profileId, productId, marketplace });
+  if (!review.active) return { ok: true, skipped: true };
+  await query(
+    `INSERT INTO product_dimension_dismissals (profile_id, product_id, marketplace, fingerprint, dismissed_at)
+     VALUES ($1, $2, $3, $4, NOW())
+     ON CONFLICT (profile_id, product_id, marketplace)
+     DO UPDATE SET fingerprint = EXCLUDED.fingerprint, dismissed_at = NOW()`,
+    [Number(profileId), Number(productId), review.marketplace, review.fingerprint]
+  );
+  return { ok: true };
+}
+
 class MarketplaceCardWorkService {
+  async getDimensionReview(opts) {
+    return getDimensionReview(opts);
+  }
+
+  async dismissDimensionMismatch(opts) {
+    return dismissDimensionMismatch(opts);
+  }
+
   /** Дубли идентификаторов — без отчёта продаж и периода. */
   async getDuplicates({ profileId } = {}) {
     return listIdentifierDuplicates({ profileId });
@@ -537,14 +754,18 @@ class MarketplaceCardWorkService {
       return { items: [], productCount: 0 };
     }
 
-    const items = rows.map((r) => ({
-      productId: Number(r.id) || 0,
-      sku: r.sku || '',
-      productName: r.name || '',
-      cost: r.cost != null && Number.isFinite(Number(r.cost)) ? Number(r.cost) : null,
-      productType: r.product_type || null,
-      isKit: String(r.product_type || '').toLowerCase() === 'kit',
-    })).filter((x) => x.productId > 0);
+    const items = await attachProductCategories(
+      rows
+        .map((r) => ({
+          productId: Number(r.id) || 0,
+          sku: r.sku || '',
+          productName: r.name || '',
+          cost: r.cost != null && Number.isFinite(Number(r.cost)) ? Number(r.cost) : null,
+          productType: r.product_type || null,
+          isKit: String(r.product_type || '').toLowerCase() === 'kit',
+        }))
+        .filter((x) => x.productId > 0)
+    );
 
     return { items, productCount: items.length };
   }
@@ -672,8 +893,10 @@ class MarketplaceCardWorkService {
       return String(a.sku || '').localeCompare(String(b.sku || ''), 'ru');
     });
 
+    const categorized = await attachProductCategories(items);
+
     return {
-      items,
+      items: categorized,
       productCount: items.length,
       missingCount: missingRows.length,
       expiringCount,
@@ -794,7 +1017,14 @@ class MarketplaceCardWorkService {
         code: 'dim_mismatch',
         label: 'Размеры',
         hint: d.hint,
-        severity: 'medium',
+        erpText: d.erpText,
+        cardText: d.cardText,
+        measurementText: d.measurementText,
+        sellerText: d.sellerText,
+        sentText: d.sentText,
+        difference: d.difference,
+        action: d.action,
+        severity: Number(d.penaltyAmount) > 0 ? 'high' : 'medium',
         marketplace: mp,
       };
       const prev = byKey.get(key);
@@ -942,7 +1172,7 @@ class MarketplaceCardWorkService {
       }
     }
 
-    const items = finalizeItems(byKey, reasonFilter);
+    const items = await attachProductCategories(finalizeItems(byKey, reasonFilter));
 
     return {
       period: turnoverData.period,

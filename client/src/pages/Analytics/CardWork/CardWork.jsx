@@ -8,6 +8,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { Button } from '../../../components/common/Button/Button';
 import { salesAnalyticsApi } from '../../../services/salesAnalytics.api';
 import { productHypothesesApi } from '../../../services/productHypotheses.api';
+import { userCategoriesApi } from '../../../services/userCategories.api';
 import { productCardPath } from '../../../utils/productCardPath.js';
 import { AnalyticsPeriodFilters } from '../shared/AnalyticsPeriodFilters';
 import { DEFAULT_ANALYTICS_PERIOD, defaultAnalyticsRange } from '../shared/analyticsPeriod';
@@ -43,8 +44,11 @@ const REASON_PLAQUES = [
   { value: 'high_returns', label: 'Много возвратов' },
   { value: 'duplicate', label: 'Дубли' },
   { value: 'missing_cost', label: 'Без себестоимости' },
-  { value: 'certificate', label: 'Без сертификата' },
+  { value: 'certificate_missing', label: 'Без сертификата' },
+  { value: 'certificate_expiring', label: 'Истекающие сертификаты' },
 ];
+
+const NO_CATEGORY = '__no_category__';
 
 const SORT_GETTERS = {
   article: (r) => r.erpSku || r.sku || '',
@@ -96,11 +100,66 @@ function reasonsForSection(reasons, reasonFilter) {
   return list.filter((r) => r.code === code);
 }
 
-/** Убрать имя МП из старых подсказок размеров (есть отдельный столбец). */
-function formatDimHint(hint) {
-  return String(hint || '')
-    .replace(/На\s+(Ozon|Wildberries|Яндекс(?:\.Маркет)?|Я\.Маркет|WB)\s*:/gi, 'На МП:')
-    .trim();
+function DimensionNote({ reason }) {
+  if (!reason?.difference && !reason?.erpText) {
+    return <p className="card-work__hint">{reason?.hint}</p>;
+  }
+  return (
+    <div className="card-work-dim-note">
+      <p>
+        <span>Основное.</span> {reason.erpText || '—'}
+      </p>
+      <p>
+        <span>Карточка.</span> {reason.cardText || '—'}
+      </p>
+      <p>
+        <span>Замер склада.</span> {reason.measurementText || '—'}
+      </p>
+      <p>
+        <span>Разница.</span> {reason.difference}
+      </p>
+      <p>
+        <span>Что поменять.</span> {reason.action}
+      </p>
+    </div>
+  );
+}
+
+function categoryOptionLabel(cat, byId) {
+  const name = cat?.name || `Категория #${cat?.id}`;
+  const parentId = cat?.parent_id ?? cat?.parentId;
+  const parent = parentId != null ? byId.get(String(parentId)) : null;
+  return parent?.name ? `${parent.name} / ${name}` : name;
+}
+
+/** Выбранная категория и все вложенные. */
+function categoryIdsForFilter(categories, selected) {
+  if (!selected || selected === NO_CATEGORY) return null;
+  const childrenByParent = new Map();
+  for (const cat of categories) {
+    const parentId = cat?.parent_id ?? cat?.parentId;
+    if (parentId == null || cat?.id == null) continue;
+    const key = String(parentId);
+    if (!childrenByParent.has(key)) childrenByParent.set(key, []);
+    childrenByParent.get(key).push(String(cat.id));
+  }
+  const out = new Set();
+  const stack = [String(selected)];
+  while (stack.length) {
+    const id = stack.pop();
+    if (out.has(id)) continue;
+    out.add(id);
+    for (const child of childrenByParent.get(id) || []) stack.push(child);
+  }
+  return out;
+}
+
+function matchesCategory(categoryId, filter, allowedIds) {
+  if (!filter) return true;
+  const cid = categoryId != null && Number(categoryId) > 0 ? String(categoryId) : '';
+  if (filter === NO_CATEGORY) return !cid;
+  if (allowedIds) return cid !== '' && allowedIds.has(cid);
+  return cid === String(filter);
 }
 
 export function CardWork() {
@@ -112,6 +171,8 @@ export function CardWork() {
   const [marketplace, setMarketplace] = useState('all');
   const [scheme, setScheme] = useState('all');
   const [reason, setReason] = useState('all');
+  const [categoryFilter, setCategoryFilter] = useState('');
+  const [categories, setCategories] = useState([]);
   const [loading, setLoading] = useState(true);
   const [dupLoading, setDupLoading] = useState(true);
   const [costLoading, setCostLoading] = useState(true);
@@ -225,69 +286,163 @@ export function CardWork() {
     loadCertificates();
   }, [loadCertificates]);
 
-  const items = useMemo(() => {
+  useEffect(() => {
+    let cancelled = false;
+    userCategoriesApi
+      .getAll()
+      .then((res) => {
+        const list = Array.isArray(res?.data) ? res.data : Array.isArray(res) ? res : [];
+        if (!cancelled) setCategories(list.filter(Boolean));
+      })
+      .catch(() => {
+        if (!cancelled) setCategories([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const categoryById = useMemo(() => {
+    const map = new Map();
+    for (const cat of categories) {
+      if (cat?.id == null) continue;
+      map.set(String(cat.id), cat);
+    }
+    return map;
+  }, [categories]);
+
+  const categoryOptions = useMemo(
+    () =>
+      categories
+        .filter((cat) => cat?.id != null)
+        .map((cat) => ({
+          value: String(cat.id),
+          label: categoryOptionLabel(cat, categoryById),
+        }))
+        .sort((a, b) => a.label.localeCompare(b.label, 'ru')),
+    [categories, categoryById]
+  );
+
+  const allowedCategoryIds = useMemo(
+    () => categoryIdsForFilter(categories, categoryFilter),
+    [categories, categoryFilter]
+  );
+
+  const inCategory = useCallback(
+    (categoryId) => matchesCategory(categoryId, categoryFilter, allowedCategoryIds),
+    [categoryFilter, allowedCategoryIds]
+  );
+
+  const queueByCategory = useMemo(() => {
     const list = Array.isArray(data?.items) ? data.items : [];
-    if (reason === 'duplicate' || reason === 'missing_cost' || reason === 'certificate') return [];
+    return list.filter((row) => inCategory(row.categoryId));
+  }, [data, inCategory]);
+
+  const items = useMemo(() => {
+    if (
+      reason === 'duplicate' ||
+      reason === 'missing_cost' ||
+      reason === 'certificate_missing' ||
+      reason === 'certificate_expiring'
+    ) {
+      return [];
+    }
     const filtered =
-      reason === 'all' ? list : list.filter((i) => (i.reasonCodes || []).includes(reason));
+      reason === 'all'
+        ? queueByCategory
+        : queueByCategory.filter((i) => (i.reasonCodes || []).includes(reason));
     return sortRows(filtered, sort, SORT_GETTERS);
-  }, [data, reason, sort]);
-  const summary = data?.summary || {};
-  const duplicateGroups = duplicates?.groups || [];
+  }, [queueByCategory, reason, sort]);
+  const duplicateGroups = useMemo(() => {
+    const groups = duplicates?.groups || [];
+    if (!categoryFilter) return groups;
+    return groups.filter((g) => (g.products || []).some((p) => inCategory(p.categoryId)));
+  }, [duplicates, categoryFilter, inCategory]);
+  const duplicateProductCount = useMemo(() => {
+    const ids = new Set();
+    for (const group of duplicateGroups) {
+      for (const product of group.products || []) {
+        if (inCategory(product.categoryId) && product.productId) ids.add(product.productId);
+      }
+    }
+    return ids.size;
+  }, [duplicateGroups, inCategory]);
   const missingCostItems = useMemo(
-    () => sortRows(missingCost?.items || [], costSort, COST_SORT_GETTERS),
-    [missingCost, costSort]
+    () =>
+      sortRows(
+        (missingCost?.items || []).filter((p) => inCategory(p.categoryId)),
+        costSort,
+        COST_SORT_GETTERS
+      ),
+    [missingCost, costSort, inCategory]
   );
-  const certificateItems = useMemo(
-    () => sortRows(certIssues?.items || [], certSort, CERT_SORT_GETTERS),
-    [certIssues, certSort]
+  const certificateBase = useMemo(
+    () => (certIssues?.items || []).filter((p) => inCategory(p.categoryId)),
+    [certIssues, inCategory]
   );
+  const certificateItems = useMemo(() => {
+    let list = certificateBase;
+    if (reason === 'certificate_missing') list = list.filter((p) => p.issue === 'missing');
+    if (reason === 'certificate_expiring') {
+      list = list.filter((p) => p.issue === 'expiring' || p.issue === 'expired');
+    }
+    return sortRows(list, certSort, CERT_SORT_GETTERS);
+  }, [certificateBase, reason, certSort]);
   const plaqueCounts = useMemo(() => {
     const queueLoading = loading && data == null;
+    const countCode = (code) =>
+      queueByCategory.filter((row) => (row.reasonCodes || []).includes(code)).length;
+    const missingCert = certificateBase.filter((p) => p.issue === 'missing').length;
+    const expiringCert = certificateBase.filter(
+      (p) => p.issue === 'expiring' || p.issue === 'expired'
+    ).length;
+    const expiredCert = certificateBase.filter((p) => p.issue === 'expired').length;
     return {
-      all: { loading: queueLoading, value: summary.cardsCount },
-      low_turnover: {
-        loading: queueLoading,
-        value: summary.lowTurnoverCount ?? summary.overstockCount,
-      },
-      stockout: { loading: queueLoading, value: summary.stockoutCount },
-      low_content_rating: { loading: queueLoading, value: summary.lowContentRatingCount },
-      dim_mismatch: { loading: queueLoading, value: summary.dimMismatchCount },
-      high_drr: { loading: queueLoading, value: summary.highDrrCount },
-      high_returns: { loading: queueLoading, value: summary.highReturnsCount },
+      all: { loading: queueLoading, value: queueByCategory.length },
+      low_turnover: { loading: queueLoading, value: countCode('low_turnover') },
+      stockout: { loading: queueLoading, value: countCode('stockout') },
+      low_content_rating: { loading: queueLoading, value: countCode('low_content_rating') },
+      dim_mismatch: { loading: queueLoading, value: countCode('dim_mismatch') },
+      high_drr: { loading: queueLoading, value: countCode('high_drr') },
+      high_returns: { loading: queueLoading, value: countCode('high_returns') },
       duplicate: {
         loading: dupLoading && duplicates == null,
-        value: duplicates?.productCount ?? duplicateGroups.length,
+        value: duplicateProductCount,
       },
       missing_cost: {
         loading: costLoading && missingCost == null,
-        value: missingCost?.productCount ?? missingCostItems.length,
+        value: missingCostItems.length,
       },
-      certificate: {
+      certificate_missing: {
         loading: certLoading && certIssues == null,
-        value: certIssues?.productCount ?? certificateItems.length,
+        value: missingCert,
+      },
+      certificate_expiring: {
+        loading: certLoading && certIssues == null,
+        value: expiringCert,
+        detail: !certLoading && expiredCert > 0 ? `истёк: ${formatQty(expiredCert)}` : '',
       },
     };
   }, [
     loading,
     data,
-    summary,
+    queueByCategory,
     dupLoading,
     duplicates,
-    duplicateGroups.length,
+    duplicateProductCount,
     costLoading,
     missingCost,
     missingCostItems.length,
     certLoading,
     certIssues,
-    certificateItems.length,
+    certificateBase,
   ]);
   const selectReason = useCallback((value) => {
     setReason(value);
   }, []);
   const showDuplicates = reason === 'duplicate';
   const showMissingCost = reason === 'missing_cost';
-  const showCertificates = reason === 'certificate';
+  const showCertificates = reason === 'certificate_missing' || reason === 'certificate_expiring';
   const showMainTable = !showDuplicates && !showMissingCost && !showCertificates;
   const hideSoldQty =
     reason === 'low_content_rating' || reason === 'dim_mismatch' || reason === 'high_drr';
@@ -346,6 +501,18 @@ export function CardWork() {
           </select>
         </label>
         <label className="sales-analytics__filter">
+          <span>Категория</span>
+          <select value={categoryFilter} onChange={(e) => setCategoryFilter(e.target.value)}>
+            <option value="">Все категории</option>
+            {categoryOptions.map((opt) => (
+              <option key={opt.value} value={opt.value}>
+                {opt.label}
+              </option>
+            ))}
+            <option value={NO_CATEGORY}>Без категории</option>
+          </select>
+        </label>
+        <label className="sales-analytics__filter">
           <span>Маркетплейс</span>
           <select value={marketplace} onChange={(e) => setMarketplace(e.target.value)}>
             {MARKETPLACE_OPTIONS.map((opt) => (
@@ -392,13 +559,23 @@ export function CardWork() {
               <div className="product-dynamics__summary-card-value">
                 {count.loading ? '…' : formatQty(count.value)}
               </div>
+              {count.detail ? <div className="card-work__plaque-sub">{count.detail}</div> : null}
             </div>
           );
         })}
       </div>
 
+      {showMainTable && reason === 'dim_mismatch' ? (
+        <p className="card-work__section-lead card-work-dim-lead">
+          В строке три источника. <strong>Основное</strong> — ваши размеры упаковки. <strong>Карточка</strong> —
+          что сейчас на площадке. <strong>Замер склада</strong> — по чему считают логистику: у Ozon это сама
+          карточка после закрепления, у Wildberries отдельный отчёт, у Яндекса отдельного отчёта нет.
+          Ниже — в чём разница и что записать в «Основное». На маркетплейс из этого раздела ничего не отправляется.
+        </p>
+      ) : null}
+
       {showMainTable ? (
-        <div className="sales-analytics__table-wrap" style={{ marginTop: 16 }}>
+        <div className="sales-analytics__table-wrap" style={{ marginTop: reason === 'dim_mismatch' ? 0 : 16 }}>
           <table className="sales-analytics__table">
             <thead>
               <tr>
@@ -442,9 +619,7 @@ export function CardWork() {
               )}
               {items.map((row) => {
                 const productId = Number(row.productId) || 0;
-                const sectionReasons = reasonsForSection(row.reasons, reason).map((r) =>
-                  r.code === 'dim_mismatch' ? { ...r, hint: formatDimHint(r.hint) } : r
-                );
+                const sectionReasons = reasonsForSection(row.reasons, reason);
                 const alreadyInWork = productId > 0 && activeHypothesisByProduct.has(productId);
                 return (
                   <tr
@@ -478,11 +653,15 @@ export function CardWork() {
                             </span>
                           ))
                         : null}
-                      {sectionReasons.map((r) => (
-                        <p key={`${r.code}-h`} className="card-work__hint">
-                          {r.hint}
-                        </p>
-                      ))}
+                      {sectionReasons.map((r) =>
+                        r.code === 'dim_mismatch' ? (
+                          <DimensionNote key={`${r.code}-h`} reason={r} />
+                        ) : (
+                          <p key={`${r.code}-h`} className="card-work__hint">
+                            {r.hint}
+                          </p>
+                        )
+                      )}
                     </td>
                     {!hideSoldQty ? (
                       <td className="sales-analytics__num">{formatQty(row.soldQty)}</td>
@@ -498,9 +677,7 @@ export function CardWork() {
                             onClick={() =>
                               setDimFix({
                                 productId,
-                                hint: formatDimHint(
-                                  sectionReasons.find((r) => r.code === 'dim_mismatch')?.hint
-                                ),
+                                marketplace: row.marketplace,
                               })
                             }
                           >
@@ -523,7 +700,7 @@ export function CardWork() {
                             title={
                               productId
                                 ? 'Создать гипотезу по этому товару'
-                                : 'Товар не сопоставлен с карточкой ERP'
+                                : 'Товар не сопоставлен с карточкой MySell'
                             }
                             onClick={() => openHypothesis(row)}
                           >
@@ -546,7 +723,7 @@ export function CardWork() {
             Дубли артикулов, артикулов продавца и штрихкодов
           </h2>
           <p className="card-work__section-lead">
-            Сравниваем только однотипные идентификаторы: артикул ERP с ERP, артикул продавца с артикулом
+            Сравниваем только однотипные идентификаторы: артикул MySell с MySell, артикул продавца с артикулом
             продавца, артикул производителя с артикулом производителя, штрихкод со штрихкодом. Бренд и
             название не сверяем. Совпавшие поля перечисляем один раз на группу — отдельно артикул продавца,
             производителя, штрихкод и т.д. Период продаж на этот список не влияет.
@@ -571,7 +748,7 @@ export function CardWork() {
                   <table className="sales-analytics__table card-work__dup-table">
                     <thead>
                       <tr>
-                        <th>Артикул ERP</th>
+                        <th>Артикул MySell</th>
                         <th>Карточка</th>
                         <th>Где совпало</th>
                         <th className="card-work__dup-actions-col" />
@@ -658,7 +835,7 @@ export function CardWork() {
                 <thead>
                   <tr>
                     <SortableTh sortKey="article" sort={costSort} onSort={toggleCostSort}>
-                      Артикул ERP
+                      Артикул MySell
                     </SortableTh>
                     <SortableTh sortKey="productName" sort={costSort} onSort={toggleCostSort}>
                       Карточка
@@ -707,30 +884,30 @@ export function CardWork() {
       {showCertificates ? (
         <section className="card-work__duplicates" aria-labelledby="card-work-cert-title">
           <h2 id="card-work-cert-title" className="card-work__section-title">
-            Без сертификата
+            {reason === 'certificate_expiring' ? 'Истекающие сертификаты' : 'Без сертификата'}
           </h2>
           <p className="card-work__section-lead">
-            Товары без привязанного сертификата и товары, у которых документ истекает в ближайшие 6 месяцев
-            или уже истёк. Период продаж на список не влияет. Привязка — в{' '}
+            {reason === 'certificate_expiring'
+              ? 'Документ истекает в ближайшие 6 месяцев или уже истёк. '
+              : 'Нет привязки к сертификату. '}
+            Период продаж на список не влияет. Привязка — в{' '}
             <Link to="/settings/certificates">Настройки → Сертификаты</Link>.
-            {certIssues != null ? (
-              <>
-                {' '}Сейчас: без сертификата — {formatQty(certIssues.missingCount || 0)}, истекает —{' '}
-                {formatQty(certIssues.expiringCount || 0)}, истёк — {formatQty(certIssues.expiredCount || 0)}.
-              </>
-            ) : null}
           </p>
           {certLoading && certIssues == null ? (
             <p className="sales-analytics__empty">Загрузка…</p>
           ) : !certificateItems.length ? (
-            <p className="sales-analytics__empty">Все карточки с действующими сертификатами.</p>
+            <p className="sales-analytics__empty">
+              {reason === 'certificate_expiring'
+                ? 'Нет истекающих и истёкших сертификатов.'
+                : 'Все карточки с привязанным сертификатом.'}
+            </p>
           ) : (
             <div className="sales-analytics__table-wrap">
               <table className="sales-analytics__table card-work__dup-table">
                 <thead>
                   <tr>
                     <SortableTh sortKey="article" sort={certSort} onSort={toggleCertSort}>
-                      Артикул ERP
+                      Артикул MySell
                     </SortableTh>
                     <SortableTh sortKey="productName" sort={certSort} onSort={toggleCertSort}>
                       Карточка
@@ -816,7 +993,7 @@ export function CardWork() {
       <DimensionsFixModal
         isOpen={dimFix != null}
         productId={dimFix?.productId}
-        marketplaceHint={dimFix?.hint}
+        marketplace={dimFix?.marketplace}
         onClose={() => setDimFix(null)}
         onSaved={loadQueue}
       />
@@ -828,13 +1005,19 @@ export function CardWork() {
         Качество — контент-рейтинг Ozon или Яндекс.Маркета ниже порога из настроек аккаунта
         (включается тумблером «Показывать в работе над карточкой»). Оценки обновляются при синхронизации карточки
         и ночью; «В работу» создаёт гипотезу, как в ABC. В «Качестве» и «Размерах» столбец продаж скрыт.
-        Размеры — габариты упаковки на маркетплейсе не совпадают с вкладкой «Основное» (пустые значения
-        не считаются расхождением; для WB и Яндекс.Маркета сравнение в сантиметрах); «Исправить» — форма мм/г.
-        Дубли — несколько карточек с одинаковым полем одного типа (ERP↔ERP, артикул продавца↔продавца,
+        Размеры — габариты упаковки на карточке или замер склада не совпадают с вкладкой «Основное»
+        (пустые значения не считаются расхождением; для WB и Яндекс.Маркета сравнение в сантиметрах).
+        Импорт с Ozon больше не затирает уже заполненное «Основное». Замер Ozon — это сама карточка после
+        закрепления. Замеры WB подтягиваются ночью из отчётов склада и удержаний. «Исправить» показывает
+        три числа и записывает выбранное только в «Основное», без отправки на маркетплейс. «Скрыть» убирает
+        строку, пока размеры снова не изменятся.
+        Дубли — несколько карточек с одинаковым полем одного типа (MySell↔MySell, артикул продавца↔продавца,
         артикул производителя↔производителя, ШК↔ШК). Разные типы не склеиваем. Список дублей не зависит от периода.
         Без себестоимости — в карточке не задан cost (пусто или ≤ 0); период продаж не влияет.
-        Без сертификата — нет привязки к документу или срок истекает в ближайшие 6 месяцев / уже истёк;
-        уведомления в колокольчике: за полгода раз в месяц, в последний месяц и после истечения — каждый день.
+        Без сертификата — нет привязки к документу. Истекающие сертификаты — срок в ближайшие 6 месяцев
+        или уже истёк; если среди них есть истёкшие, их число подписано на плашке.
+        Уведомления в колокольчике: за полгода раз в месяц, в последний месяц и после истечения — каждый день.
+        Категория оставляет товары выбранной категории и вложенных. «Без категории» — карточки без категории MySell.
         «Исправить» открывает форму правки. Клик по артикулу открывает карточку товара.
       </p>
     </div>

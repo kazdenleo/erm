@@ -103,6 +103,22 @@ export const salesAnalyticsApi = {
     return r.data && typeof r.data === 'object' ? r.data : { data: r.data };
   },
 
+  getCardWorkDimensions: async ({ productId, marketplace } = {}) => {
+    const params = new URLSearchParams();
+    if (productId != null) params.set('productId', String(productId));
+    if (marketplace) params.set('marketplace', marketplace);
+    const r = await api.get(`/sales-analytics/card-work/dimensions?${params.toString()}`);
+    return r.data && typeof r.data === 'object' ? r.data : { data: r.data };
+  },
+
+  dismissCardWorkDimensions: async ({ productId, marketplace } = {}) => {
+    const r = await api.post('/sales-analytics/card-work/dimensions/dismiss', {
+      productId,
+      marketplace,
+    });
+    return r.data && typeof r.data === 'object' ? r.data : { data: r.data };
+  },
+
   getCardWorkDuplicates: async () => {
     const r = await api.get('/sales-analytics/card-work/duplicates');
     return r.data && typeof r.data === 'object' ? r.data : { data: r.data };

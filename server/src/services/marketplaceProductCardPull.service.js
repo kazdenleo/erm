@@ -13,13 +13,8 @@ import {
   findOzonVehicleGroups,
   countVehicleRows,
 } from '../utils/ozonComplexAttributes.js';
-import {
-  cmToMm,
-  DEDICATED_PACK_DIM_KEYS,
-  isMpFieldLinked,
-  normalizeMpFieldLinks,
-  ymWeightDimensionsToErp,
-} from '../utils/productMpFieldLinks.js';
+import { cmToMm, ymWeightDimensionsToErp } from '../utils/productMpFieldLinks.js';
+import { assignEmptyErpPackDims } from '../utils/packDimensionsDiff.js';
 import { WB_ITEM_DIM_CHARC, WB_PACK_DIM_CHARC, isWbDedicatedDimCharcId } from '../utils/marketplaceDimensions.js';
 import {
   barcodesFromWbSizes,
@@ -440,15 +435,14 @@ function mapOzonCardToUpdates(product, data) {
   const apiHeight = toPos(dy);
   const apiWeight = toPos(data.weight ?? data.weight_brutto);
 
-  // Габариты с Ozon в ozon_draft всегда. В «Основное» — только если упаковка
-  // не связана с Ozon (иначе импорт откатывает только что изменённые мм).
-  const packLinked = isPackLinkedToMp(product, 'ozon');
-  if (!packLinked) {
-    if (apiWidth != null) updates.width = apiWidth;
-    if (apiHeight != null) updates.height = apiHeight;
-    if (apiLength != null) updates.length = apiLength;
-    if (apiWeight != null) updates.weight = apiWeight;
-  }
+  // Габариты с Ozon всегда в ozon_draft. В «Основное» — только пустые поля,
+  // чтобы замер склада не затирал уже введённые размеры и не уезжал на другие МП.
+  assignEmptyErpPackDims(updates, product, {
+    length: apiLength,
+    width: apiWidth,
+    height: apiHeight,
+    weight: apiWeight,
+  });
 
   // Как WB: габариты упаковки в ozon_draft (для мин. цен без связи dimensions↔ozon)
   const erpLength = toPos(product.length);
@@ -477,6 +471,18 @@ function mapOzonCardToUpdates(product, data) {
     };
   }
   nextDraft = withOzonDraftDimensionsLock(nextDraft, dimsLocked);
+  if (dimsLocked && (apiLength != null || apiWidth != null || apiHeight != null || apiWeight != null)) {
+    nextDraft.measurement = {
+      ...(apiLength != null ? { length: apiLength } : {}),
+      ...(apiWidth != null ? { width: apiWidth } : {}),
+      ...(apiHeight != null ? { height: apiHeight } : {}),
+      ...(apiWeight != null ? { weight: apiWeight } : {}),
+      at: new Date().toISOString(),
+      source: 'ozon',
+    };
+  } else if (!dimsLocked) {
+    delete nextDraft.measurement;
+  }
   updates.ozon_draft = nextDraft;
 
   const prevAttrs = parseJsonObject(product.ozon_attributes);
@@ -503,12 +509,6 @@ function mapOzonCardToUpdates(product, data) {
   if (mergedBc) updates.barcodes = mergedBc;
 
   return updates;
-}
-
-function isPackLinkedToMp(product, mp) {
-  const links = normalizeMpFieldLinks(product?.mp_field_links);
-  if (isMpFieldLinked(links, 'dimensions', mp)) return true;
-  return DEDICATED_PACK_DIM_KEYS.some((k) => isMpFieldLinked(links, k, mp));
 }
 
 function wbCharcNumeric(characteristics, charcId) {
