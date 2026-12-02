@@ -115,12 +115,23 @@
   overflow: visible;
 }
 
+.products-bulk-page .page-title-wrapper {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .products-bulk-page .page-title-actions {
   overflow: visible;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
 }
 
 .products-bulk-add-rows {
   display: inline-flex;
+  flex: 0 0 auto;
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
@@ -533,7 +544,7 @@
 }
 
 .products-bulk-table thead th.is-col-drag-over {
-  box-shadow: inset 3px 0 0 #0d6efd;
+  box-shadow: inset 3px 0 0 var(--brand, #1faa6e);
 }
 
 .products-bulk-col-resizer {
@@ -624,7 +635,7 @@ body.products-bulk-col-resizing * {
 
 .products-bulk-pin-btn.is-pinned {
   opacity: 1;
-  color: #0d6efd;
+  color: var(--brand, #1faa6e);
 }
 
 .products-bulk-pin-icon {
@@ -1285,8 +1296,8 @@ body.products-bulk-col-resizing * {
 }
 
 .products-bulk-fill-mode__btn.is-active {
-  background: #eff6ff;
-  color: #1d4ed8;
+  background: var(--primary-50, #e8f8f0);
+  color: var(--brand, #1faa6e);
   font-weight: 600;
 }
 
@@ -1341,8 +1352,8 @@ body.products-bulk-col-resizing * {
 }
 
 .products-bulk-fill-formula__chip:hover {
-  border-color: #93c5fd;
-  background: #eff6ff;
+  border-color: var(--brand, #1faa6e);
+  background: var(--primary-50, #e8f8f0);
 }
 
 /* Отчёт отправки/загрузки с МП: сводка + группы по маркетплейсу + раскрываемые ошибки */

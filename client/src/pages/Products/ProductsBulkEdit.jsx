@@ -174,6 +174,8 @@ import { MarketplaceFieldLimitHint } from '../../components/common/MarketplaceFi
 import './ProductsBulkEdit.css';
 import './Products.css';
 
+import { appConfirm, appNotify } from '../../utils/uiFeedback.js';
+
 /** Тумблеры фильтра связи с МП (как на странице «Товары»). */
 const MP_LINK_FILTER_TOGGLES = [
   { code: 'ozon', label: 'OZ', name: 'Ozon', color: '#005bff' },
@@ -197,7 +199,7 @@ function mpFilterSetFromState(raw) {
   return new Set();
 }
 
-/** Алиасы габаритов товара (ERP + зеркала во вкладках МП) — одно значение на все. */
+/** Алиасы габаритов товара (MySell + зеркала во вкладках МП) — одно значение на все. */
 const PRODUCT_DIM_ALIAS = {
   product_length: [
     'product_length',
@@ -1834,7 +1836,7 @@ function buildStickyLeftMap(displayCols, pinnedKeys, widthOverrides) {
  *  затем Ozon, затем WB, затем Я.Маркет (в каждом блоке: артикулы → название → описание → бренд и т.д.).
  *  JSON-атрибуты МП добавляются динамически после этих колонок (там же: Ozon, WB, ЯМ). */
 const COLUMNS = [
-  /* ——— основная карточка (ERP) ——— */
+  /* ——— основная карточка (MySell) ——— */
   /* артикулы / идентификаторы */
   { key: 'sku', label: 'Артикул', input: 'text', minW: 120, linkFieldKey: 'sku', showLinkToggles: true },
   { key: 'barcodes', label: 'ШК', title: 'Штрихкоды. Можно вставить свой или сгенерировать иконкой справа. Если пусто — перед отправкой на МП код создастся сам', input: 'textarea', minW: 148, hint: 'Через запятую или с новой строки. Свой ШК — в ячейку, новый — иконка справа' },
@@ -2581,7 +2583,7 @@ function resolveBulkEditCategoryIds(categories, filterCategoryId, products, scop
   return [...out];
 }
 
-/** Загрузить DISTINCT ERP-категории по текущим фильтрам списка (не только текущая страница). */
+/** Загрузить DISTINCT MySell-категории по текущим фильтрам списка (не только текущая страница). */
 async function fetchBulkEditScopeCategoryIds(baseParams, selectedIds, filterCategoryId) {
   const catId = String(filterCategoryId || '').trim();
   if (catId === FILTER_CATEGORY_NONE) return [];
@@ -2684,7 +2686,7 @@ function schemaAttrName(meta) {
 }
 
 /**
- * Подписи + мета справочников по сопоставлениям ERP→МП.
+ * Подписи + мета справочников по сопоставлениям MySell→МП.
  * Ozon: dictionary_id + пары desc/type для подгрузки значений.
  * YM/WB: options из схемы, если есть.
  */
@@ -2743,7 +2745,7 @@ async function fetchMpAttributeLabelMaps(
     });
   }
   // Live Ozon product-info может висеть минутами (очередь/429) и блокировать всю таблицу.
-  // Не ждём дольше нескольких секунд — схема из ERP-категории уже в maps.
+  // Не ждём дольше нескольких секунд — схема из MySell-категории уже в maps.
   try {
     await Promise.race([
       enrichOzonMapsFromLiveCards(products, maps, fallbackOrg),
@@ -2755,7 +2757,7 @@ async function fetchMpAttributeLabelMaps(
   return maps;
 }
 
-/** Если тип на карточке Ozon не совпадает с сопоставлением ERP — добрать схему (пустые Форма/Диаметр и т.п.). */
+/** Если тип на карточке Ozon не совпадает с сопоставлением MySell — добрать схему (пустые Форма/Диаметр и т.п.). */
 async function enrichOzonMapsFromLiveCards(products, maps, fallbackOrganizationId) {
   const samples = [];
   const seenOrgOffer = new Set();
@@ -2842,7 +2844,7 @@ async function enrichOzonMapsFromLiveCards(products, maps, fallbackOrganizationI
         maps.ozonPairs
       );
     } catch (_) {
-      /* схема типа недоступна — оставляем ERP-маппинг */
+      /* схема типа недоступна — оставляем MySell-маппинг */
     }
   }
 }
@@ -6020,7 +6022,7 @@ export function ProductsBulkEdit() {
     const v = initialBulkFilters?.search;
     return v != null ? String(v).trim() : '';
   });
-  /** ERP-категории всей выборки по фильтрам (не только текущая страница) — для столбцов МП. */
+  /** MySell-категории всей выборки по фильтрам (не только текущая страница) — для столбцов МП. */
   const [filterScopeCategoryIds, setFilterScopeCategoryIds] = useState([]);
   const [filtersOpen, setFiltersOpen] = useState(() => initialBulkFilters?.filtersOpen === true);
   /** null — до первой загрузки; при выборке с «Товаров» учитываются только выбранные id */
@@ -7464,9 +7466,9 @@ export function ProductsBulkEdit() {
           type="button"
           onClick={() => addCreateRows(1)}
           disabled={disabled}
-          title="Добавить одну пустую строку"
+          title="Добавить пустую строку и заполнить карточку товара"
         >
-          + Добавить строку
+          + Добавить товар
         </Button>
         <Button
           className="btn-shadow"
@@ -7817,7 +7819,7 @@ export function ProductsBulkEdit() {
     const targetRows = bulkFillTargetRows;
     const targetIds = new Set(targetRows.map((r) => r.id));
     if (!targetIds.size) {
-      window.alert(
+      appNotify(
         selectedRowIds.size > 0
           ? 'Нет выделенных строк для заполнения'
           : 'Нет отфильтрованных строк для заполнения'
@@ -7874,7 +7876,7 @@ export function ProductsBulkEdit() {
       setBulkFormula('');
       setBulkFormulaMessage('');
       if (skipped > 0) {
-        window.alert(
+        appNotify(
           `Формула применена к ${updates.size} из ${updates.size + skipped} строк. Пропущено (нет значений в формуле): ${skipped}.`
         );
       }
@@ -8086,7 +8088,7 @@ export function ProductsBulkEdit() {
         if (!code || isCorruptBarcodeString(code)) throw new Error('Не удалось сгенерировать штрихкод');
         updateCell(id, 'barcodes', code);
       } catch (e) {
-        window.alert(e?.response?.data?.message || e?.message || 'Не удалось сгенерировать штрихкод');
+        appNotify(e?.response?.data?.message || e?.message || 'Не удалось сгенерировать штрихкод');
       } finally {
         setBarcodeGeneratingId(null);
       }
@@ -8109,7 +8111,7 @@ export function ProductsBulkEdit() {
         if (!code || isCorruptBarcodeString(code)) throw new Error('Не удалось сгенерировать штрихкод упаковки');
         updateCell(id, 'box_barcode', code);
       } catch (e) {
-        window.alert(e?.response?.data?.message || e?.message || 'Не удалось сгенерировать штрихкод упаковки');
+        appNotify(e?.response?.data?.message || e?.message || 'Не удалось сгенерировать штрихкод упаковки');
       } finally {
         setBoxBarcodeGeneratingId(null);
       }
@@ -8325,7 +8327,7 @@ export function ProductsBulkEdit() {
     // Вне списка — только после явного подтверждения, иначе «4 на экране» уезжает в 80+ сохранений.
     let includeOffList = opts?.includeOffList;
     if (includeOffList == null && offListEdits.length > 0 && !opts?.skipOffListConfirm) {
-      includeOffList = window.confirm(
+      includeOffList = await appConfirm(
         `Сейчас на экране: ${rows.length}. Вне списка ещё правки: ${offListEdits.length}.\n\n` +
           `OK — сохранить и правки вне списка.\n` +
           `Отмена — сохранить только товары текущего списка.`
@@ -8609,7 +8611,7 @@ export function ProductsBulkEdit() {
       setPushMpMessage('Отметьте товары галочками — генерация видеообложки только по выделенным.');
       return;
     }
-    const ok = window.confirm(
+    const ok = await appConfirm(
       `Сгенерировать слайды видеообложки Ozon для ${productIds.length} товар(ов)?\n\n` +
         'Нужен шаблон категории или товара. Если шаблона нет — товар будет пропущен с ошибкой.'
     );
@@ -8674,12 +8676,12 @@ export function ProductsBulkEdit() {
       );
     });
     if (!skipConfirm) {
-      const okConfirm = window.confirm(
+      const okConfirm = await appConfirm(
         `Отправить на ${mpLabel} выделенные карточки: ${productIds.length} из ${rows.length} на странице?\n\n` +
           (dirtyAmong.length > 0
             ? `Сначала будут сохранены несохранённые правки (${dirtyAmong.length}).\n\n`
             : '') +
-          'На маркетплейсы уходят данные из базы ERP.'
+          'На маркетплейсы уходят данные из базы MySell.'
       );
       if (!okConfirm) return;
       const pushMps = expandPushMarketplaces(marketplaces);
@@ -8698,7 +8700,7 @@ export function ProductsBulkEdit() {
         skipLimitConfirm: !skipConfirm,
       });
       if (saveResult?.errorCount > 0) {
-        setPushMpMessage('Отправка отменена: не удалось сохранить все изменения в ERP.');
+        setPushMpMessage('Отправка отменена: не удалось сохранить все изменения в MySell.');
         return;
       }
     }
@@ -8804,8 +8806,8 @@ export function ProductsBulkEdit() {
           : marketplaces === 'wb'
             ? 'Wildberries'
             : 'Яндекс.Маркет';
-    const okConfirm = window.confirm(
-      `Обновить в ERP выделенные карточки (${productIds.length}) данными с ${mpLabel}?\n\n` +
+    const okConfirm = await appConfirm(
+      `Обновить в MySell выделенные карточки (${productIds.length}) данными с ${mpLabel}?\n\n` +
         'Поля маркетплейса (названия, описания, атрибуты, артикулы МП) будут перезаписаны из кабинета. ' +
         'Несохранённые правки в таблице по этим полям могут быть потеряны после обновления списка.\n\n' +
         'Картинки при массовой загрузке не скачиваются (быстрее). При большом числе товаров это всё равно может занять несколько минут.'
@@ -9391,7 +9393,6 @@ export function ProductsBulkEdit() {
                     {offListEditsCount > 0 ? ` (ещё ${offListEditsCount} вне списка)` : ''}
                   </span>
                 ) : null}
-                {renderAddRowsButtons()}
                 {rows.length > 0 || offListEditsCount > 0 ? (
                 <Button
                   className="btn-shadow"
@@ -9441,7 +9442,7 @@ export function ProductsBulkEdit() {
         <div className="alert alert-info products-bulk-push-offer mb-2" role="dialog" aria-label="Отправить на маркетплейсы">
           <div className="d-flex flex-wrap align-items-center gap-2">
             <span className="me-auto">
-              Сохранено в ERP: <strong>{pushOfferSavedCount}</strong> товар(ов). Отправить
+              Сохранено в MySell: <strong>{pushOfferSavedCount}</strong> товар(ов). Отправить
               {selectedCount > 0
                 ? ` выделенные (${selectedCount})`
                 : ` сохранённые (${pushOfferProductIds.length || pushOfferSavedCount})`}{' '}
@@ -9539,6 +9540,7 @@ export function ProductsBulkEdit() {
                     </div>
                     {categoryScopeReady ? (
                       <>
+                    {renderAddRowsButtons()}
                     <div className="products-bulk-toolbar-search">
                       <input
                         id="bulk-products-search"
@@ -9964,23 +9966,29 @@ export function ProductsBulkEdit() {
           {loading ? (
             <p className="text-muted mb-0">{createMode ? 'Подготовка таблицы…' : 'Загрузка товаров…'}</p>
           ) : rows.length === 0 ? (
-            <div className="products-bulk-empty">
-              <p className="text-muted mb-2">
-                {createMode ? 'Нет строк для добавления.' : 'Нет товаров для отображения.'}
+            <div className="products-bulk-empty empty-state">
+              <p>
+                {createMode
+                  ? 'Пока нет строк'
+                  : 'Нет товаров для массового редактирования'}
               </p>
-              {renderAddRowsButtons()}
-              {!createMode ? (
-                <p className="text-muted small mb-0 mt-2">
+              <p className="empty-state__hint">
+                {createMode
+                  ? 'Нажмите «Добавить товар», чтобы создать пустую строку и заполнить карточку.'
+                  : 'Выберите товары в списке или задайте фильтры и вернитесь сюда.'}
+              </p>
+              <div className="empty-state__actions">
+                {renderAddRowsButtons()}
+                {!createMode ? (
                   <button
                     type="button"
-                    className="btn btn-link btn-sm p-0 align-baseline"
+                    className="btn btn-sm btn-outline-primary"
                     onClick={() => requestLeaveGuard(() => navigate('/products'))}
                   >
-                    Перейти в «Товары»
+                    К списку «Товары»
                   </button>
-                  {', при необходимости выберите строки или задайте фильтры.'}
-                </p>
-              ) : null}
+                ) : null}
+              </div>
             </div>
           ) : (
             <div className="products-bulk-table-xclip">
@@ -11032,7 +11040,7 @@ export function ProductsBulkEdit() {
         closeOnEscape={!pushMpLoading}
       >
         <p className="mb-3">
-          Сохранено в ERP: <strong>{pushOfferSavedCount}</strong> товар(ов). Отправить
+          Сохранено в MySell: <strong>{pushOfferSavedCount}</strong> товар(ов). Отправить
           {selectedCount > 0
             ? ` выделенные (${selectedCount})`
             : ` сохранённые (${pushOfferProductIds.length || pushOfferSavedCount})`}{' '}
