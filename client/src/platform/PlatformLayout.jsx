@@ -13,6 +13,7 @@ import './platform.css';
 
 const nav = [
   { to: '/platform/accounts', label: 'Аккаунты' },
+  { to: '/platform/analytics', label: 'Аналитика' },
   { to: '/platform/admins', label: 'Администраторы' },
   { to: '/platform/inquiries', label: 'Обращения', badgeKey: 'inquiries' },
   { to: '/platform/news', label: 'Новости МП', badgeKey: 'news' },
