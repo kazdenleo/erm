@@ -1,6 +1,6 @@
 /**
  * Объём товара в литрах (клиент).
- * Для мин. цен МП — строго из атрибутов/габаритов маркетплейса; без ERP fallback.
+ * Для мин. цен МП — строго из атрибутов/габаритов маркетплейса; без MySell fallback.
  */
 
 import { resolveMarketplaceVolumeLiters } from './marketplaceDimensions.js';

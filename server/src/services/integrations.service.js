@@ -234,6 +234,15 @@ class IntegrationsService {
   }
 
   /**
+   * Дата окончания из ISO-строки (например Ozon POST /v1/roles → expires_at).
+   * @returns {string|null} YYYY-MM-DD
+   */
+  _extractIsoExpiryYmd(value) {
+    const d = this._parseMaybeDate(value);
+    return d ? d.toISOString().slice(0, 10) : null;
+  }
+
+  /**
    * Дата окончания из JWT payload.exp (WB API-токены).
    * @returns {string|null} YYYY-MM-DD
    */
@@ -321,7 +330,7 @@ class IntegrationsService {
     const checkedAt = new Date().toISOString();
     const cfg = await this.getMarketplaceConfig(type, { profileId, organizationId });
     const expiresAt = cfg.token_expires_at || cfg.api_key_expires_at || cfg.expires_at || null;
-    const expiry = this._computeExpiry(expiresAt);
+    let expiry = this._computeExpiry(expiresAt);
     let detectedExpiresAt = null;
     if (!expiresAt && type === 'wildberries') {
       detectedExpiresAt = this._extractJwtExpiryYmd(cfg.api_key || cfg.apiKey);
@@ -332,6 +341,48 @@ class IntegrationsService {
     const checks = [];
     try {
       if (type === 'ozon') {
+        // Срок ключа Seller API (с 03.09.2026 — до 3 мес.): POST /v1/roles → expires_at.
+        try {
+          const roles = await this._ozonApiPost('/v1/roles', {}, {
+            profileId,
+            ozonOverride: cfg,
+            __ozonRaw: true,
+            timeoutMs: 8000,
+          });
+          detectedExpiresAt = this._extractIsoExpiryYmd(roles?.expires_at);
+          checks.push({
+            scope: 'ozon_v1_roles',
+            valid: true,
+            message: detectedExpiresAt
+              ? `Ozon: /v1/roles OK (ключ до ${detectedExpiresAt})`
+              : 'Ozon: /v1/roles OK',
+          });
+        } catch (e) {
+          const m = String(e?.message || '');
+          const deactivated = m.toLowerCase().includes('api-key is deactivated');
+          checks.push({
+            scope: 'ozon_v1_roles',
+            valid: false,
+            message: deactivated
+              ? 'Ozon: API ключ деактивирован (/v1/roles)'
+              : `Ozon: /v1/roles failed: ${m.slice(0, 140)}`,
+          });
+          if (deactivated) {
+            valid = false;
+            message = 'Ozon: API ключ деактивирован';
+            await addRuntimeNotification({
+              type: 'marketplace_api_error',
+              severity: 'error',
+              source: 'integrations.token-status',
+              marketplace: 'ozon',
+              title: 'Ozon: API ключ деактивирован',
+              message:
+                'Ozon Seller API вернул "Api-key is deactivated" при проверке /v1/roles. Перевыпустите ключ в ЛК Ozon (срок новых ключей — 3 месяца).',
+              meta: profileId != null ? { profile_id: profileId } : undefined,
+            });
+          }
+        }
+
         // лёгкий запрос, который проверяет Client-Id/Api-Key
         // Без очереди/retry: проверка токена не должна блокировать старт scheduler на минуты.
         await this._ozonApiPost('/v1/description-category/tree', { language: 'DEFAULT' }, {
@@ -589,6 +640,11 @@ class IntegrationsService {
       message = e?.message || 'Токен невалиден';
     }
 
+    // Ozon/WB: если в настройках даты нет, берём detected (roles / JWT) для UI и уведомлений.
+    if ((!expiry.expires_at || expiresAt == null) && detectedExpiresAt) {
+      expiry = this._computeExpiry(detectedExpiresAt);
+    }
+
     const status = {
       marketplace: type,
       profile_id: profileId != null && profileId !== '' ? Number(profileId) : null,
@@ -632,9 +688,14 @@ class IntegrationsService {
     for (const code of marketplaces) {
       const integration = byCode.get(code);
       const cfg = integration?.config || {};
-      const expiresAt = cfg.token_expires_at || cfg.api_key_expires_at || cfg.expires_at || null;
-      const expiry = this._computeExpiry(expiresAt);
       const last = this._readTokenStatusFromCache(cache, profileId, code);
+      const expiresAt =
+        cfg.token_expires_at ||
+        cfg.api_key_expires_at ||
+        cfg.expires_at ||
+        last?.detected_expires_at ||
+        null;
+      const expiry = this._computeExpiry(expiresAt);
 
       const idSuffix = profileId != null && profileId !== '' ? `_${profileId}` : '';
       if (expiry.expires_at && expiry.expired) {

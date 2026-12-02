@@ -159,7 +159,7 @@
 }
 
 .order-detail-row-link {
-  color: var(--primary, #0d6efd);
+  color: var(--brand, #1faa6e);
   text-decoration: none;
 }
 .order-detail-row-link:hover {
@@ -420,7 +420,7 @@ a.orders-product-cell-text.order-detail-product-link {
 }
 
 a.orders-product-cell-text.order-detail-product-link:hover {
-  color: var(--primary, #0d6efd);
+  color: var(--brand, #1faa6e);
   text-decoration: underline;
 }
 
@@ -482,7 +482,7 @@ a.orders-product-cell-text.order-detail-product-link:hover {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  color: var(--primary, #0d6efd);
+  color: var(--brand, #1faa6e);
   text-decoration: none;
 }
 .orders-label-link:hover {
@@ -643,7 +643,7 @@ a.orders-product-cell-text.order-detail-product-link:hover {
 .orders-procurement-restore-btn {
   border: none;
   background: transparent;
-  color: var(--primary, #0d6efd);
+  color: var(--brand, #1faa6e);
   font-size: 12px;
   cursor: pointer;
   text-decoration: underline;

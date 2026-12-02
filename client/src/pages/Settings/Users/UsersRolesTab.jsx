@@ -6,7 +6,7 @@ import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { profilesApi } from '../../../services/profiles.api.js';
 import { Button } from '../../../components/common/Button/Button';
 import {
-  NAV_SECTION_GROUPS,
+NAV_SECTION_GROUPS,
   NAV_SECTION_LABELS,
   NAV_SECTION_REPORTS,
   CONFIGURABLE_ACCOUNT_ROLES,
@@ -15,6 +15,7 @@ import {
   defaultNavSectionsAllEnabled,
   navSectionsToFormState,
 } from '../../../utils/userNavSections.js';
+import { appConfirm, appNotify } from '../../../utils/uiFeedback.js';
 
 export function UsersRolesTab() {
   const [loading, setLoading] = useState(true);
@@ -130,7 +131,7 @@ export function UsersRolesTab() {
       }));
       setConfigured(true);
       setDailyLogout(data?.dailyLogout === true);
-      alert('Сохранено');
+      appNotify('Сохранено');
     } catch (err) {
       setError(err?.response?.data?.message || err?.message || 'Ошибка сохранения');
     } finally {
@@ -139,7 +140,7 @@ export function UsersRolesTab() {
   };
 
   const resetToSystemDefault = async () => {
-    if (!window.confirm('Вернуть стандартные разделы для этой роли? Сохранённые настройки аккаунта будут удалены.')) {
+    if (!await appConfirm('Вернуть стандартные разделы для этой роли? Сохранённые настройки аккаунта будут удалены.')) {
       return;
     }
     setSaving(true);
@@ -161,7 +162,7 @@ export function UsersRolesTab() {
       setConfigured(false);
       setDailyLogout(false);
       setNavSections(data?.navSections ?? navSectionsToFormState(ROLE_NAV_PRESETS[base] || {}));
-      alert('Восстановлены стандартные настройки роли');
+      appNotify('Восстановлены стандартные настройки роли');
     } catch (err) {
       setError(err?.response?.data?.message || err?.message || 'Ошибка сброса');
     } finally {
@@ -186,7 +187,7 @@ export function UsersRolesTab() {
       setAddOpen(false);
       setNewLabel('');
       setNewBase('editor');
-      alert(key ? `Роль «${label}» создана` : 'Роль создана');
+      appNotify(key ? `Роль «${label}» создана` : 'Роль создана');
     } catch (err) {
       setError(err?.response?.data?.message || err?.message || 'Не удалось создать роль');
     } finally {
@@ -205,7 +206,7 @@ export function UsersRolesTab() {
   const deleteRole = async () => {
     const tab = roleTabs.find((r) => r.key === activeRole);
     if (!tab || tab.system) return;
-    if (!window.confirm(`Удалить роль «${tab.label}»?`)) return;
+    if (!await appConfirm(`Удалить роль «${tab.label}»?`)) return;
     setSaving(true);
     setError('');
     try {

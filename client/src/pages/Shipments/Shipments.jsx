@@ -12,6 +12,8 @@ import { getApiErrorMessage } from '../../utils/apiErrorMessage.js';
 import { canReachPrintHelper, printViaPrintHelper } from '../../utils/printHelperClient.js';
 import './Shipments.css';
 
+import { appConfirm, appNotify } from '../../utils/uiFeedback.js';
+
 export function Shipments() {
   const [data, setData] = useState({ marketplaces: [], list: {} });
   const [loading, setLoading] = useState(true);
@@ -170,7 +172,7 @@ export function Shipments() {
   const handleReapplyStock = async (shipment) => {
     if (!shipment?.id || !shipment.closed) return;
     if (
-      !window.confirm(
+      !await appConfirm(
         'Повторно списать остатки по заказам этой отгрузки? Используйте, если при закрытии списание не прошло.'
       )
     ) {
@@ -182,7 +184,7 @@ export function Shipments() {
       const result = await shipmentsApi.reapplyStock(shipment.id);
       const processed = Number(result?.processed) || 0;
       const skipped = Number(result?.skipped) || 0;
-      window.alert(
+      appNotify(
         `Готово: списано по ${processed} заказам, пропущено ${skipped}.` +
           (result?.errors?.length ? ` Ошибок: ${result.errors.length}` : '')
       );
@@ -247,7 +249,7 @@ export function Shipments() {
         'новая отгрузка';
       setOpenDetailMessage(
         isWbShipment(shipment)
-          ? `Несобранные заказы перенесены в поставку на WB и в ERP: ${label}. Новые заказы на сборку будут добавляться в неё.`
+          ? `Несобранные заказы перенесены в поставку на WB и в MySell: ${label}. Новые заказы на сборку будут добавляться в неё.`
           : `Несобранные заказы перенесены в отгрузку: ${label}`
       );
       setOpenShipmentDetail(relocated);
@@ -353,7 +355,7 @@ export function Shipments() {
     <div className="card shipments-page">
       <div className="shipments-page-header">
         <div>
-          <h1 className="title">📤 Отгрузки</h1>
+          <h1 className="title">Отгрузки</h1>
           <p className="subtitle">
             Ozon, Яндекс и ручные заказы — локальные отгрузки. WB — при закрытии отгрузка передаётся на маркетплейс; этикетка — по кнопке «Печать этикетки».
           </p>
@@ -379,7 +381,15 @@ export function Shipments() {
                 <span className="shipments-section-count">({items.length})</span>
               </h2>
               {items.length === 0 ? (
-                <p className="shipments-empty">Нет отгрузок. Создайте отгрузку выше.</p>
+                <div className="empty-state">
+                  <p>Нет отгрузок</p>
+                  <p className="empty-state__hint">Создайте отгрузку, чтобы собрать заказы к отправке.</p>
+                  <div className="empty-state__actions">
+                    <Button variant="primary" onClick={() => setCreateOpen(true)}>
+                      Создать отгрузку
+                    </Button>
+                  </div>
+                </div>
               ) : (
                 <table className="shipments-table table">
                   <thead>
@@ -520,7 +530,7 @@ export function Shipments() {
                 <h3 className="shipments-close-section-title">Несобранные заказы</h3>
                 <p className="shipments-close-hint">
                   {isWbShipment(closeConfirm.shipment)
-                    ? 'В отгрузке есть заказы, которые ещё не в статусе «Собран». На Wildberries заказ после отправки в сборку должен оставаться в поставке — при снятии заказы будут перенесены в новую (или уже открытую) поставку на WB и в ERP.'
+                    ? 'В отгрузке есть заказы, которые ещё не в статусе «Собран». На Wildberries заказ после отправки в сборку должен оставаться в поставке — при снятии заказы будут перенесены в новую (или уже открытую) поставку на WB и в MySell.'
                     : 'В отгрузке есть заказы, которые ещё не в статусе «Собран». Выберите действие:'}
                 </p>
                 <ul className="shipments-close-order-list">

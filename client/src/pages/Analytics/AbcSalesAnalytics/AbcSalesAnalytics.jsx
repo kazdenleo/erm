@@ -357,7 +357,7 @@ export function AbcSalesAnalytics() {
                       title={
                         canHypothesis
                           ? 'Создать гипотезу по этому товару'
-                          : 'Товар не сопоставлен с карточкой ERP'
+                          : 'Товар не сопоставлен с карточкой MySell'
                       }
                       onClick={() => openHypothesis(row)}
                     >

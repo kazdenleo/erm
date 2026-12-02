@@ -1,20 +1,16 @@
 .address-badge {
   display: inline-block;
-  padding: 0 6px;
   margin-left: 6px;
-  font-family: ui-monospace, Consolas, monospace;
-  font-size: 12px;
-  font-weight: 700;
-  color: #1c3d6e;
-  background: #edf2ff;
-  border: 1px solid #bac8ff;
-  border-radius: 4px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text, #212529);
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
 .address-badge--lg {
   font-size: 15px;
-  padding: 1px 8px;
+  font-weight: 600;
 }
 
 .receipt-assign-cell {

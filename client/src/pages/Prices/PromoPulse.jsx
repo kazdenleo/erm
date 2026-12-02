@@ -11,6 +11,8 @@ import { searchProductsCombined } from '../../utils/productSearch.js';
 import './Prices.css';
 import './PriceHistory.css';
 
+import { appConfirm } from '../../utils/uiFeedback.js';
+
 const SEGMENTS = [
   { id: 'normal', label: 'Обычный' },
   { id: 'hero', label: 'Хит' },
@@ -284,7 +286,7 @@ export function PromoPulse({ embedded = false } = {}) {
       return;
     }
     if (
-      !window.confirm(
+      !await appConfirm(
         'Отправить на маркетплейс?\n\nТовары реально войдут в акции, выйдут или сменят цену бустинга.'
       )
     ) {
@@ -549,7 +551,7 @@ export function PromoPulse({ embedded = false } = {}) {
           </Button>
         </div>
         <p style={{ ...hintStyle, marginTop: 8, marginBottom: 0 }}>
-          Шаг 1 ничего не меняет. Шаг 2 двигает календарь фаз в ERP. Шаг 3 — реальные изменения на
+          Шаг 1 ничего не меняет. Шаг 2 двигает календарь фаз в MySell. Шаг 3 — реальные изменения на
           площадке (нужен боевой режим).
         </p>
 

@@ -41,7 +41,7 @@ export function isOzonManufacturerArticleAttr(attr) {
   return false;
 }
 
-/** Ozon «Код продавца» (id 9024) — зеркало артикула ERP при связи sku. */
+/** Ozon «Код продавца» (id 9024) — зеркало артикула MySell при связи sku. */
 export function isOzonSellerCodeAttr(attr) {
   if (!attr) return false;
   if (Number(attr.id ?? attr.attribute_id) === OZON_SELLER_CODE_ATTR_ID) return true;

@@ -920,10 +920,14 @@ class AddressStorageService {
     return { assigned: new Set(pids).size, errors: errors.slice(0, 200), errorsTotal: errors.length };
   }
 
-  /** Где лежит товар: по всем складам с включённым адресным хранением. */
+  /**
+   * Где лежит товар: остатки по всем своим складам профиля.
+   * Адресные детали (ячейки/закрепление) — только у складов с включённым адресным учётом.
+   */
   async getProductLocations(productId, { profileId = null, warehouseIds = null } = {}) {
     await this.assertProductInProfile(productId, profileId);
-    const warehouses = (await this.listWarehouses({ profileId, warehouseIds })).filter((w) => w.settings.enabled);
+    // Все склады профиля (в т.ч. без адресного учёта) — иначе FBO и т.п. пропадают и UI видит 0.
+    const warehouses = await this.listWarehouses({ profileId, warehouseIds });
     if (!warehouses.length) return { warehouses: [] };
     const wids = warehouses.map((w) => w.id);
     const [pwsR, asgR, stR] = await Promise.all([
@@ -948,19 +952,50 @@ class AddressStorageService {
     ]);
     const qtyBy = new Map(pwsR.rows.map((r) => [Number(r.warehouse_id), Number(r.quantity) || 0]));
     const asgBy = new Map(asgR.rows.map((r) => [Number(r.warehouse_id), mapLocation(r)]));
+
+    // Свободный остаток (onHand − резерв) — для перемещений/лимитов в UI.
+    const availableBy = new Map();
+    try {
+      const { getProductSupplySnapshotWithClient } = await import('./sellableQuantity.service.js');
+      await Promise.all(
+        wids.map(async (wid) => {
+          try {
+            const snap = await getProductSupplySnapshotWithClient(null, productId, {
+              warehouseId: wid,
+            });
+            availableBy.set(
+              Number(wid),
+              Math.max(0, Number(snap?.available ?? snap?.availableSupply) || 0)
+            );
+          } catch {
+            availableBy.set(Number(wid), Math.max(0, qtyBy.get(Number(wid)) || 0));
+          }
+        })
+      );
+    } catch {
+      for (const wid of wids) {
+        availableBy.set(Number(wid), Math.max(0, qtyBy.get(Number(wid)) || 0));
+      }
+    }
+
     return {
       warehouses: warehouses.map((w) => {
-        const stocks = stR.rows
-          .filter((r) => Number(r.warehouse_id) === w.id)
-          .map((r) => ({ location: mapLocation(r), quantity: Number(r.quantity) }));
+        const addressEnabled = w.settings?.enabled === true;
+        const stocks = addressEnabled
+          ? stR.rows
+              .filter((r) => Number(r.warehouse_id) === w.id)
+              .map((r) => ({ location: mapLocation(r), quantity: Number(r.quantity) }))
+          : [];
         const placed = stocks.reduce((s, x) => s + x.quantity, 0);
         const total = qtyBy.get(w.id) || 0;
+        const availableQty = availableBy.has(w.id) ? availableBy.get(w.id) : total;
         return {
           warehouseId: w.id,
           warehouseName: w.name,
           settings: w.settings,
           warehouseQty: total,
-          assigned: asgBy.get(w.id) || null,
+          availableQty,
+          assigned: addressEnabled ? asgBy.get(w.id) || null : null,
           stocks,
           unplaced: Math.max(0, total - placed),
         };
@@ -1425,24 +1460,45 @@ class AddressStorageService {
   }
 
   /** Скан на экране перемещений: ячейка или товар. */
+  async locationScanContents(locationId) {
+    const [stock, asg] = await Promise.all([
+      query(
+        `SELECT s.product_id, s.quantity, p.name, p.sku FROM product_location_stock s
+         JOIN products p ON p.id = s.product_id WHERE s.location_id = $1 AND s.quantity > 0
+         ORDER BY p.name`,
+        [locationId]
+      ),
+      query(
+        `SELECT a.product_id, p.name, p.sku FROM product_storage_assignments a
+         JOIN products p ON p.id = a.product_id WHERE a.location_id = $1 ORDER BY p.name`,
+        [locationId]
+      ),
+    ]);
+    return {
+      items: stock.rows.map((r) => ({
+        productId: Number(r.product_id),
+        name: r.name,
+        sku: r.sku,
+        quantity: Number(r.quantity),
+      })),
+      assigned: asg.rows.map((r) => ({
+        productId: Number(r.product_id),
+        name: r.name,
+        sku: r.sku,
+      })),
+    };
+  }
+
   async resolveScan(warehouseId, raw, { profileId = null } = {}) {
     const scanned = normalizeLocationScanCode(raw);
     const loc = await this.resolveLocationByScan(warehouseId, scanned || raw);
     if (loc) {
-      const items = await query(
-        `SELECT s.product_id, s.quantity, p.name, p.sku FROM product_location_stock s
-         JOIN products p ON p.id = s.product_id WHERE s.location_id = $1 ORDER BY p.name`,
-        [loc.id]
-      );
+      const contents = await this.locationScanContents(loc.id);
       return {
         type: 'location',
         location: loc,
-        items: items.rows.map((r) => ({
-          productId: Number(r.product_id),
-          name: r.name,
-          sku: r.sku,
-          quantity: Number(r.quantity),
-        })),
+        items: contents.items,
+        assigned: contents.assigned,
       };
     }
     const { default: productsService } = await import('./products.service.js');
@@ -1465,6 +1521,8 @@ class AddressStorageService {
 
     const elsewhere = await this.findLocationScanElsewhere(warehouseId, scanned || raw, { profileId });
     if (elsewhere) {
+      // Сразу отдаём остаток и закрепления — клиенту не нужен второй resolveScan.
+      const contents = await this.locationScanContents(elsewhere.location.id);
       const e = httpError(
         `Ячейка «${elsewhere.location.code}» относится к складу «${elsewhere.warehouseName}», а выбран «другой». Смените склад.`,
         404
@@ -1476,6 +1534,9 @@ class AddressStorageService {
         locationCode: elsewhere.location.code,
         warehouseId: elsewhere.warehouseId,
         warehouseName: elsewhere.warehouseName,
+        location: elsewhere.location,
+        items: contents.items,
+        assigned: contents.assigned,
       };
       throw e;
     }

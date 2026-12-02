@@ -90,7 +90,7 @@ export function OrganizationForm({ organization, onSubmit, onCancel, isAdmin = f
       <div className="row g-3">
         <div className="col-md-8">
         <label className="form-label" htmlFor="orgName">
-          Название <span style={{ color: '#ef4444' }}>*</span>
+          Название <span style={{ color: 'var(--error, #e11d48)' }}>*</span>
         </label>
         <input
           id="orgName"
@@ -101,6 +101,11 @@ export function OrganizationForm({ organization, onSubmit, onCancel, isAdmin = f
           onChange={(e) => handleChange('name', e.target.value)}
           required
         />
+        {!organization ? (
+          <div className="form-text">
+            Юрлицо или ИП, к которому привязываются кабинеты маркетплейсов.
+          </div>
+        ) : null}
         {errors.name && <div className="error">{errors.name}</div>}
         </div>
         <div className="col-md-4">
@@ -197,15 +202,16 @@ export function OrganizationForm({ organization, onSubmit, onCancel, isAdmin = f
             </label>
           </div>
           <p className="text-muted small mt-1 mb-0">
-            Раз в сутки подтягиваем название, описание, бренд, артикул, габариты и атрибуты с Ozon, Wildberries и Яндекс.Маркет.
-            Если данные изменились — появится уведомление по товару; расхождения с «Основным» показываются в карточке.
-            Финансовые отчёты FBO/FBS, остатки на складах МП и выкуп подтягиваются ночью автоматически для всех организаций.
+            Раз в сутки обновляем название, описание, бренд, артикул, габариты и атрибуты с маркетплейсов.
+            При изменениях — уведомление по товару.
           </p>
         </div>
       </div>
       <div className="d-flex justify-content-end gap-2 mt-4">
         <Button type="button" variant="secondary" onClick={onCancel}>Отмена</Button>
-        <Button type="submit" variant="primary">{organization ? 'Сохранить' : 'Добавить организацию'}</Button>
+        <Button type="submit" variant="primary">
+          {organization ? 'Сохранить' : 'Создать'}
+        </Button>
       </div>
     </form>
   );

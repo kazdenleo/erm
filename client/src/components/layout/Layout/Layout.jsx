@@ -15,6 +15,23 @@ import { SubscriptionBanner } from '../../SubscriptionBanner/SubscriptionBanner.
 import { DemoPageHint } from '../../DemoGuide/DemoPageHint.jsx';
 
 const MOBILE_LAYOUT_MQ = '(max-width: 991.98px)';
+const SIDEBAR_CLOSED_KEY = 'mysell.sidebarClosed';
+
+function readSidebarClosedPref() {
+  try {
+    return localStorage.getItem(SIDEBAR_CLOSED_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function writeSidebarClosedPref(closed) {
+  try {
+    localStorage.setItem(SIDEBAR_CLOSED_KEY, closed ? '1' : '0');
+  } catch {
+    /* ignore quota / private mode */
+  }
+}
 
 function useMobileViewport() {
   const [isMobile, setIsMobile] = useState(() =>
@@ -34,7 +51,7 @@ function useMobileViewport() {
 export function Layout({ children }) {
   const location = useLocation();
   const isMobileViewport = useMobileViewport();
-  const [isSidebarClosed, setIsSidebarClosed] = useState(false);
+  const [isSidebarClosed, setIsSidebarClosed] = useState(readSidebarClosedPref);
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
   const { user, profileId, hasOrganizations, loading: authLoading } = useAuth();
 
@@ -46,7 +63,11 @@ export function Layout({ children }) {
   useNewOrdersSound({ enabled: Boolean(user?.id), profileId });
 
   const toggleSidebar = useCallback(() => {
-    setIsSidebarClosed((v) => !v);
+    setIsSidebarClosed((v) => {
+      const next = !v;
+      writeSidebarClosedPref(next);
+      return next;
+    });
   }, []);
 
   const toggleMobileSidebar = useCallback(() => {

@@ -6,6 +6,7 @@ import { Link } from 'react-router-dom';
 import api from '../../services/api.js';
 import { Button } from '../../components/common/Button/Button';
 import { BrandLogo } from '../../components/brand/BrandLogo.jsx';
+import { trackSiteEvent } from '../../utils/siteAnalytics.js';
 import '../Login/Login.css';
 import './DemoRequest.css';
 
@@ -25,6 +26,10 @@ export function DemoRequest() {
   const [turnstileToken, setTurnstileToken] = useState('');
 
   useEffect(() => {
+    trackSiteEvent('demo_open');
+  }, []);
+
+  useEffect(() => {
     let cancelled = false;
     (async () => {
       try {
@@ -32,7 +37,7 @@ export function DemoRequest() {
         const data = res?.data?.data || res?.data || {};
         if (cancelled) return;
         setEnabled(data.demoRequestEnabled !== false);
-        setTrialDays(Number(data.demoTrialDays) || 7);
+        setTrialDays(Number(data.demoTrialDays) || 14);
         setTurnstileSiteKey(String(data.turnstileSiteKey || '').trim());
       } catch {
         if (!cancelled) setEnabled(true);
@@ -164,10 +169,11 @@ export function DemoRequest() {
         <div className="login-brand">
           <BrandLogo height={36} />
         </div>
-        <h1 className="login-title">Бесплатный демо-доступ</h1>
+        <h1 className="login-title">Мгновенный демо-доступ</h1>
         <p className="login-lead">
-          Создадим кабинет за минуту: организация, склад, два демо-товара с ценами, доступ на{' '}
-          {trialDays} дней. Данные придут на email.
+          Создадим кабинет за минуту: организация, склад, два демо-товара с ценами. Базово —{' '}
+          {trialDays} дней бесплатно; по акции для первых кабинетов — до 2 месяцев. Доступ придёт на
+          email.
         </p>
 
         <div className="demo-walkthrough" aria-label="Что увидите в демо">

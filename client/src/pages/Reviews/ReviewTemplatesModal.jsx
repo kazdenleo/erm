@@ -11,6 +11,8 @@ import {
 } from '../../services/reviewAnswerTemplates.api';
 import { REVIEW_TEMPLATE_PRODUCT_TOKEN } from './reviewTemplateText';
 
+import { appConfirm } from '../../utils/uiFeedback.js';
+
 const EMPTY_FORM = { title: '', body: '' };
 
 const EMPTY_RULE = {
@@ -162,7 +164,7 @@ export function ReviewTemplatesModal({
   };
 
   const removeTemplate = async (id) => {
-    if (!window.confirm('Удалить этот шаблон?')) return;
+    if (!await appConfirm('Удалить этот шаблон?')) return;
     try {
       setSaving(true);
       setError('');

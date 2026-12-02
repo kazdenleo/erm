@@ -17,7 +17,23 @@
 .demo-guide-title {
   font-weight: 700;
   font-size: 1rem;
-  color: #0f766e;
+  color: var(--brand, #1faa6e);
+}
+
+.demo-guide-step-link {
+  font-weight: 600;
+  color: var(--text, #0c1210);
+  text-decoration: none;
+}
+
+.demo-guide-step-link:hover {
+  color: var(--brand, #1faa6e);
+  text-decoration: underline;
+}
+
+.demo-guide-step-hint {
+  font-size: 0.82rem;
+  color: var(--muted, #5a6f64);
 }
 
 .demo-guide-sub {

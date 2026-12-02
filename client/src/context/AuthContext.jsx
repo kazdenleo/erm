@@ -196,7 +196,7 @@ export function AuthProvider({ children }) {
           (status === 500 && String(err?.message || '').includes('status code 500')))
       ) {
         msg =
-          'Сервер API недоступен. Убедитесь, что backend запущен (cd server && npm run dev) или повторите попытку через минуту.';
+          'Нет связи с сервером. Проверьте интернет и попробуйте ещё раз через минуту.';
       }
       if (status === 429) {
         throw new Error(

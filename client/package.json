@@ -1,7 +1,7 @@
 {
   "name": "erp-client",
   "version": "1.0.0",
-  "description": "ERP System Frontend (React)",
+  "description": "MySell System Frontend (React)",
   "private": true,
   "overrides": {
     "yaml": "2.8.3"

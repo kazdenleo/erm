@@ -2,12 +2,23 @@
  * Дозаполнение product_skus.ozon (offer + finance sku) и product_id в строках отчётов.
  * Finance SKU Ozon (items[].sku) часто ≠ marketplace_product_id — без mp_extra.ozon_sku аналитика
  * уходит в «Без категории».
+ *
+ * На горячем пути аналитики: debounce + single-flight, иначе каждый отчёт гоняет сотни UPDATE
+ * и упирается в таймаут/обрыв соединения (Network Error в UI).
  */
 
 import { query } from '../config/database.js';
 import logger from '../utils/logger.js';
 import integrationsService from '../services/integrations.service.js';
 import { articlesMatch } from '../utils/offerArticleKey.js';
+
+/** Не чаще раза в N мс на профиль (если не force). */
+const ENSURE_TTL_MS = 10 * 60 * 1000;
+
+/** @type {Map<number, number>} */
+const lastDoneAt = new Map();
+/** @type {Map<number, Promise<{ resolved: number, linkedLines: number, skipped?: boolean }>>} */
+const inFlight = new Map();
 
 async function upsertOzonProductSku({ productId, offerId, ozonProductId, ozonFinanceSku }) {
   const offer = offerId != null ? String(offerId).trim() : '';
@@ -37,6 +48,13 @@ async function upsertOzonProductSku({ productId, offerId, ozonProductId, ozonFin
         : null;
 
   if (row) {
+    const prevSku = row.mp_extra && typeof row.mp_extra === 'object' ? row.mp_extra.ozon_sku : null;
+    const nextSku = extra.ozon_sku || null;
+    const sameSku = String(prevSku || '') === String(nextSku || '');
+    const sameMp =
+      String(row.marketplace_product_id || '') === String(mpId || '') || mpId == null;
+    const sameOffer = true; // sku в строке не критичен для линковки finance
+    if (sameSku && sameMp && sameOffer && prevSku) return;
     await query(
       `UPDATE product_skus
        SET sku = COALESCE(NULLIF(TRIM(sku), ''), $2),
@@ -68,11 +86,7 @@ function pickProductForOffer(products, offerId) {
   return null;
 }
 
-/**
- * @param {number} profileId
- * @param {{ limit?: number }} [opts]
- */
-export async function ensureOzonFinanceSkuLinks(profileId, opts = {}) {
+async function ensureOzonFinanceSkuLinksRaw(profileId, opts = {}) {
   const pid = Number(profileId);
   if (!Number.isFinite(pid) || pid < 1) return { resolved: 0, linkedLines: 0 };
 
@@ -95,7 +109,7 @@ export async function ensureOzonFinanceSkuLinks(profileId, opts = {}) {
   const productsRes = await query(
     `SELECT p.id, p.sku, p.name, p.organization_id,
             COALESCE(
-              (SELECT json_agg(json_build_object('marketplace', ps.marketplace, 'sku', ps.sku))
+              (SELECT json_agg(json_build_object('marketplace', ps.marketplace, 'sku', ps.sku, 'ozon_sku', ps.mp_extra->>'ozon_sku'))
                FROM product_skus ps WHERE ps.product_id = p.id),
               '[]'::json
             ) AS skus
@@ -109,6 +123,14 @@ export async function ensureOzonFinanceSkuLinks(profileId, opts = {}) {
   for (const row of fromOrders.rows || []) {
     const p = pickProductForOffer(products, row.offer_id);
     if (!p) continue;
+    const already = Array.isArray(p.skus)
+      ? p.skus.find(
+          (s) =>
+            s.marketplace === 'ozon' &&
+            String(s.ozon_sku || '').trim() === String(row.finance_sku || '').trim()
+        )
+      : null;
+    if (already) continue;
     await upsertOzonProductSku({
       productId: p.id,
       offerId: row.offer_id,
@@ -205,4 +227,46 @@ export async function ensureOzonFinanceSkuLinks(profileId, opts = {}) {
   return { resolved, linkedLines };
 }
 
-export default { ensureOzonFinanceSkuLinks };
+/**
+ * @param {number} profileId
+ * @param {{ limit?: number, force?: boolean }} [opts]
+ */
+export async function ensureOzonFinanceSkuLinks(profileId, opts = {}) {
+  const pid = Number(profileId);
+  if (!Number.isFinite(pid) || pid < 1) return { resolved: 0, linkedLines: 0 };
+
+  const force = opts.force === true;
+  const now = Date.now();
+  const prev = lastDoneAt.get(pid) || 0;
+  if (!force && now - prev < ENSURE_TTL_MS) {
+    return { resolved: 0, linkedLines: 0, skipped: true };
+  }
+
+  const existing = inFlight.get(pid);
+  if (existing) return existing;
+
+  const run = (async () => {
+    try {
+      return await ensureOzonFinanceSkuLinksRaw(pid, opts);
+    } finally {
+      inFlight.delete(pid);
+      lastDoneAt.set(pid, Date.now());
+    }
+  })();
+
+  inFlight.set(pid, run);
+  return run;
+}
+
+/**
+ * Не блокирует отчёт: линковка в фоне. Ошибки только в лог.
+ * @param {number} profileId
+ * @param {{ limit?: number }} [opts]
+ */
+export function scheduleEnsureOzonFinanceSkuLinks(profileId, opts = {}) {
+  ensureOzonFinanceSkuLinks(profileId, opts).catch((e) => {
+    logger.warn('[Ozon finance link] background ensure failed', e?.message || e);
+  });
+}
+
+export default { ensureOzonFinanceSkuLinks, scheduleEnsureOzonFinanceSkuLinks };

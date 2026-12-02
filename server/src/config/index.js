@@ -96,6 +96,8 @@ const configSchema = z.object({
   TURNSTILE_SITE_KEY: z.string().optional().default(''),
   /** Sentry DSN (опциональный мониторинг ошибок) */
   SENTRY_DSN: z.string().optional().default(''),
+  /** Яндекс.Метрика: номер счётчика для лендинга / воронки */
+  YANDEX_METRIKA_ID: z.string().optional().default(''),
   /**
    * role=admin без profile_id: отдавать все строки в мультитенантных списках (старое поведение).
    * В production по умолчанию выключено (безопасно). Явно: GLOBAL_ADMIN_UNFILTERED_LISTS=1
@@ -174,7 +176,7 @@ try {
   const demoTrialDays =
     Number.isFinite(demoTrialDaysParsed) && demoTrialDaysParsed > 0
       ? Math.min(90, demoTrialDaysParsed)
-      : 7;
+      : 14;
   
   config = {
     // Server
@@ -318,6 +320,10 @@ try {
       shopId: String(parsed.YOOKASSA_SHOP_ID || '').trim(),
       secretKey: String(parsed.YOOKASSA_SECRET_KEY || '').trim(),
       returnUrl: String(parsed.YOOKASSA_RETURN_URL || '').trim(),
+    },
+
+    analytics: {
+      yandexMetrikaId: String(parsed.YANDEX_METRIKA_ID || '').trim(),
     },
 
     secretsEncryptionKey: String(parsed.SECRETS_ENCRYPTION_KEY || '').trim(),

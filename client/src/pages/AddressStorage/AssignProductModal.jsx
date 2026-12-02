@@ -7,6 +7,8 @@ import { Modal } from '../../components/common/Modal/Modal';
 import { addressStorageApi, addressStorageError } from '../../services/addressStorage.api';
 import { ProductPicker } from './ProductPicker';
 
+import { appConfirm } from '../../utils/uiFeedback.js';
+
 export function AssignProductModal({ warehouseId, location, onClose, onChanged }) {
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -36,11 +38,11 @@ export function AssignProductModal({ warehouseId, location, onClose, onChanged }
         warehouseId={warehouseId}
         autoFocus
         placeholder="Найти товар, чтобы закрепить за ячейкой"
-        onPick={(p) => {
+        onPick={async (p) => {
           if (
             p.assignedLocationCode &&
             p.assignedLocationId !== location.id &&
-            !window.confirm(`Товар закреплён за ${p.assignedLocationCode}. Перезакрепить за ${location.code}?`)
+            !await appConfirm(`Товар закреплён за ${p.assignedLocationCode}. Перезакрепить за ${location.code}?`)
           ) {
             return;
           }

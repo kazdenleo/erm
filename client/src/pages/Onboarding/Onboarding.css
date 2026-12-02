@@ -4,7 +4,7 @@
   align-items: flex-start;
   justify-content: center;
   padding: 40px 16px 64px;
-  background: linear-gradient(180deg, #f8fafc 0%, #eef2ff 100%);
+  background: linear-gradient(180deg, var(--bg, #f3f7f5) 0%, #e8f8f0 100%);
 }
 
 .onboarding-card {
@@ -13,19 +13,27 @@
   padding: 28px 28px 32px;
 }
 
+.onboarding-brand {
+  display: flex;
+  justify-content: center;
+  margin-bottom: 0.5rem;
+}
+
 .onboarding-brand a {
-  font-weight: 600;
-  color: #1e3a8a;
+  display: inline-flex;
   text-decoration: none;
 }
 
 .onboarding-title {
   margin: 12px 0 8px;
   font-size: 1.5rem;
+  font-family: var(--font-display, inherit);
+  letter-spacing: -0.02em;
+  color: var(--text, #0c1210);
 }
 
 .onboarding-lead {
-  color: #64748b;
+  color: var(--muted, #5a6f64);
   margin: 0 0 16px;
   line-height: 1.45;
   font-size: 0.95rem;
@@ -42,17 +50,17 @@
   font-size: 12px;
   padding: 4px 10px;
   border-radius: 999px;
-  background: #e2e8f0;
-  color: #475569;
+  background: var(--hover, #eaf3ee);
+  color: var(--muted, #5a6f64);
 }
 
 .onboarding-step-pill.is-active {
-  background: #2563eb;
+  background: var(--brand, #1faa6e);
   color: #fff;
 }
 
 .onboarding-step-pill.is-done {
-  background: #bbf7d0;
+  background: var(--primary-100, #c6eed9);
   color: #166534;
 }
 
@@ -70,7 +78,7 @@
 }
 
 .onboarding-mp-block {
-  border: 1px solid #e2e8f0;
+  border: 1px solid var(--border, #d7e3dc);
   border-radius: 10px;
   padding: 12px;
   display: flex;

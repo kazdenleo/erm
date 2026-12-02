@@ -4,6 +4,9 @@ import {
   resolveWbSupplyWarehouseFields,
   normalizeWbSupplyClusterLabel,
   resolveWbPlacementCluster,
+  wbAcceptedQtyWithCorrection,
+  wbQtyFromGoodsRow,
+  wbQtyFromSupplyDetails,
 } from '../src/services/fboSuppliesImport.service.js';
 
 test('resolveWbSupplyWarehouseFields uses supply details warehouseName', () => {
@@ -40,4 +43,25 @@ test('normalizeWbSupplyClusterLabel strips sorting center prefix', () => {
 
 test('resolveWbPlacementCluster reads warehouse fields', () => {
   assert.equal(resolveWbPlacementCluster({ warehouseName: 'СЦ Абакан 2' }), 'СЦ Абакан 2');
+});
+
+test('wbAcceptedQtyWithCorrection adds correctedQuantity outside acceptedQuantity', () => {
+  assert.equal(wbAcceptedQtyWithCorrection({ acceptedQuantity: 10, correctedQuantity: 2 }), 12);
+  assert.equal(wbAcceptedQtyWithCorrection({ acceptedQuantity: 10 }), 10);
+  assert.equal(wbAcceptedQtyWithCorrection({}), null);
+  assert.equal(wbAcceptedQtyWithCorrection({ correctedQuantity: 3 }), 3);
+});
+
+test('wbQtyFromGoodsRow keeps declared quantity and falls back to accepted+corrected', () => {
+  assert.equal(wbQtyFromGoodsRow({ quantity: 8, acceptedQuantity: 7, correctedQuantity: 1 }), 8);
+  assert.equal(wbQtyFromGoodsRow({ acceptedQuantity: 7, correctedQuantity: 1 }), 8);
+  assert.equal(wbQtyFromGoodsRow({ readyForSaleQuantity: 5, acceptedQuantity: 7 }), 5);
+});
+
+test('wbQtyFromSupplyDetails prefers declared quantity over acceptance correction', () => {
+  assert.equal(
+    wbQtyFromSupplyDetails({ quantity: 20, acceptedQuantity: 18, correctedQuantity: 1 }),
+    20
+  );
+  assert.equal(wbQtyFromSupplyDetails({ acceptedQuantity: 18, correctedQuantity: 1 }), 19);
 });

@@ -13,8 +13,8 @@
 .assembly-next {
   margin: 0 0 20px;
   padding: 12px 14px;
-  background: linear-gradient(180deg, #eff6ff 0%, #f8fafc 100%);
-  border: 1px solid #93c5fd;
+  background: linear-gradient(180deg, var(--primary-50, #e8f8f0) 0%, #f8fafc 100%);
+  border: 1px solid color-mix(in srgb, var(--brand, #1faa6e) 35%, transparent);
   border-radius: 10px;
 }
 
@@ -86,14 +86,14 @@
   min-width: 0;
   text-align: left;
   padding: 10px 12px;
-  background: linear-gradient(180deg, #eff6ff 0%, #f8fafc 100%);
-  border: 1px solid #93c5fd;
+  background: linear-gradient(180deg, var(--primary-50, #e8f8f0) 0%, #f8fafc 100%);
+  border: 1px solid color-mix(in srgb, var(--brand, #1faa6e) 35%, transparent);
   border-radius: 8px;
 }
 
 .assembly-stage__current--next {
-  background: linear-gradient(180deg, #eff6ff 0%, #f8fafc 100%);
-  border-color: #93c5fd;
+  background: linear-gradient(180deg, var(--primary-50, #e8f8f0) 0%, #f8fafc 100%);
+  border-color: color-mix(in srgb, var(--brand, #1faa6e) 35%, transparent);
 }
 
 .assembly-stage__side--previous {
@@ -246,7 +246,7 @@
 }
 
 .assembly-next__scan .assembly-scan-label {
-  color: #1e40af;
+  color: var(--brand, #1faa6e);
   font-weight: 600;
   font-size: 12px;
   margin-bottom: 4px;
@@ -293,7 +293,7 @@
   font-weight: 600;
   letter-spacing: 0.02em;
   text-transform: uppercase;
-  color: #1e40af;
+  color: var(--brand, #1faa6e);
 }
 
 .assembly-hint-cols {
@@ -343,7 +343,7 @@
 }
 
 .assembly-stage__current--next .assembly-next__label {
-  color: #1e40af;
+  color: var(--brand, #1faa6e);
 }
 
 .assembly-stage__side--previous .assembly-next__label {
@@ -558,7 +558,7 @@
 
 .assembly-scan-input:focus {
   outline: none;
-  border-color: var(--primary, #0d6efd);
+  border-color: var(--brand, #1faa6e);
   box-shadow: 0 0 0 3px rgba(13, 110, 253, 0.15);
 }
 
@@ -740,15 +740,31 @@
 }
 
 .assembly-col-cell {
-  white-space: nowrap;
+  white-space: normal;
   vertical-align: top;
-  min-width: 7rem;
+  min-width: 5.5rem;
 }
 
 .assembly-col-cell .assembly-table-line {
   display: flex;
   align-items: center;
   min-height: 1.35em;
+}
+
+.assembly-col-cell .assembly-table-line--cells {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-height: 1.35em;
+}
+
+.assembly-cell-code {
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.35;
+  color: var(--text, #212529);
+  font-variant-numeric: tabular-nums;
 }
 
 .assembly-cell-empty {
@@ -768,7 +784,7 @@
 }
 
 .assembly-order-link {
-  color: var(--primary, #0d6efd);
+  color: var(--brand, #1faa6e);
   text-decoration: none;
 }
 .assembly-order-link:hover {
@@ -776,7 +792,7 @@
 }
 
 .assembly-product-link {
-  color: var(--primary, #0d6efd);
+  color: var(--brand, #1faa6e);
   text-decoration: none;
 }
 
@@ -788,7 +804,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  color: var(--primary, #0d6efd);
+  color: var(--brand, #1faa6e);
   text-decoration: none;
   font-size: 14px;
 }
@@ -849,6 +865,18 @@ button.assembly-label-link {
   align-items: center;
   gap: 6px;
   flex-wrap: nowrap;
+  justify-content: flex-end;
+}
+
+/* Слот под QR-этикетку: всегда одной ширины, чтобы кнопки не «прыгали» */
+.assembly-label-slot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  min-width: 24px;
+  height: 34px;
+  flex-shrink: 0;
 }
 
 .assembly-action-btn.btn {

@@ -21,6 +21,8 @@ import '../SalesAnalytics/SalesAnalytics.css';
 import './Hypotheses.css';
 import '../CardWork/CardWork.css';
 
+import { appConfirm } from '../../../utils/uiFeedback.js';
+
 const MARKETPLACE_OPTIONS = [
   { value: 'all', label: 'Все маркетплейсы' },
   { value: 'ozon', label: 'Ozon' },
@@ -371,7 +373,7 @@ export function Hypotheses() {
 
   const handleDelete = async () => {
     if (!editingId) return;
-    if (!window.confirm('Удалить гипотезу? Сравнение пропадёт, восстановить нельзя.')) return;
+    if (!await appConfirm('Удалить гипотезу? Сравнение пропадёт, восстановить нельзя.')) return;
     setSaving(true);
     setFormError(null);
     try {

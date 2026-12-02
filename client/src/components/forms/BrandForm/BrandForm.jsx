@@ -13,6 +13,8 @@ import { brandsApi } from '../../../services/brands.api';
 import { MpBrandSuggest } from '../../common/MpBrandSuggest/MpBrandSuggest.jsx';
 import { COUNTRY_OPTIONS } from '../../../constants/countryOptions.js';
 
+import { appConfirm, appNotify } from '../../../utils/uiFeedback.js';
+
 const MP_MARKETPLACES = [
   { key: 'ozon', label: 'Ozon' },
   { key: 'wb', label: 'Wildberries' },
@@ -238,7 +240,7 @@ export function BrandForm({ brand, onSubmit, onCancel }) {
       const res = await brandsApi.getMpBrandCandidates(brand.id);
       setMpCandidates(res?.data || null);
     } catch (e) {
-      alert(e?.message || 'Не удалось загрузить кандидатов с маркетплейсов');
+      appNotify(e?.message || 'Не удалось загрузить кандидатов с маркетплейсов');
     }
   };
 
@@ -251,7 +253,7 @@ export function BrandForm({ brand, onSubmit, onCancel }) {
       if (updated) setMpMappings(mappingsFromBrand(updated));
       setMpCandidates(res?.data?.suggestions || null);
     } catch (e) {
-      alert(e?.message || 'Ошибка сопоставления брендов');
+      appNotify(e?.message || 'Ошибка сопоставления брендов');
     } finally {
       setMpSyncLoading(false);
     }
@@ -426,19 +428,19 @@ export function BrandForm({ brand, onSubmit, onCancel }) {
       await loadCertificates();
       closeCertModal();
     } catch (err) {
-      alert(err?.message || 'Ошибка сохранения сертификата');
+      appNotify(err?.message || 'Ошибка сохранения сертификата');
     } finally {
       setCertSaving(false);
     }
   };
 
   const deleteCert = async (id) => {
-    if (!window.confirm('Удалить сертификат бренда?')) return;
+    if (!await appConfirm('Удалить сертификат бренда?')) return;
     try {
       await certificatesApi.remove(id);
       await loadCertificates();
     } catch (e) {
-      alert(e?.message || 'Ошибка удаления сертификата');
+      appNotify(e?.message || 'Ошибка удаления сертификата');
     }
   };
 
@@ -547,7 +549,7 @@ export function BrandForm({ brand, onSubmit, onCancel }) {
           </div>
         </div>
         <div style={{ fontSize: '12px', color: 'var(--muted)', marginTop: '6px' }}>
-          Сопоставление подставляется в карточку товара при выборе бренда в ERP.
+          Сопоставление подставляется в карточку товара при выборе бренда в MySell.
           Для WB и Ozon выбирайте имя из справочника МП (регистр важен). Справочники обновляются каждую ночь.
         </div>
         {!brand?.id && (

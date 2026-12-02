@@ -23,27 +23,36 @@ export function computeTrialEndsAt(fromDate = new Date(), days = TRIAL_DAYS) {
   return d;
 }
 
-/** Сводка акции лендинга: места = PROMO_SEATS_TOTAL − число организаций. */
+/**
+ * Сводка акции лендинга.
+ * Места = PROMO_SEATS_TOTAL − число зарегистрированных кабинетов (profiles).
+ * Модель: мгновенное демо → 14 дней бесплатно; для первых N — 2 месяца.
+ */
 export async function getLandingPromoSummary() {
-  const orgsRepo = repositoryFactory.getOrganizationsRepository();
-  const organizationsCount = await orgsRepo.countAll();
-  const seatsLeft = Math.max(0, PROMO_SEATS_TOTAL - organizationsCount);
+  const profilesRepo = repositoryFactory.getProfilesRepository();
+  const registeredCount =
+    typeof profilesRepo.countAll === 'function'
+      ? await profilesRepo.countAll()
+      : 0;
+  const seatsLeft = Math.max(0, PROMO_SEATS_TOTAL - registeredCount);
   return {
     trialDays: TRIAL_DAYS,
+    freeDays: TRIAL_DAYS,
+    demoDays: TRIAL_DAYS,
     promo: {
       active: seatsLeft > 0,
       freeMonths: PROMO_FREE_MONTHS,
       freeDays: PROMO_FREE_DAYS,
       seatsTotal: PROMO_SEATS_TOTAL,
-      organizationsCount,
+      registeredCount,
       seatsLeft,
       title: `Бесплатный доступ на ${PROMO_FREE_MONTHS} месяца`,
-      subtitle: 'Старт без оплаты — пока есть места по акции',
+      subtitle: `Для первых ${PROMO_SEATS_TOTAL} кабинетов — 2 месяца; иначе 14 дней после демо`,
     },
   };
 }
 
-/** Длительность trial для нового аккаунта: акция 2 мес., иначе обычный trial. */
+/** Длительность бесплатного доступа: акция 2 мес. или 14 дней. */
 export async function resolveNewAccountTrialDays() {
   const summary = await getLandingPromoSummary();
   if (summary.promo.active) return summary.promo.freeDays;

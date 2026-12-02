@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useState } from 'react';
 import adsApi from '../../services/ads.api';
 import './Ads.css';
 
+import { appConfirm } from '../../utils/uiFeedback.js';
+
 const RULE_TYPES = [
   { value: 'zero_stock_pause', label: 'Автопауза при нулевом остатке' },
   { value: 'target_drr_bid', label: 'Биддер целевого ДРР' },
@@ -91,7 +93,7 @@ export function AdsAutomation() {
   };
 
   const remove = async (id) => {
-    if (!window.confirm('Удалить правило?')) return;
+    if (!await appConfirm('Удалить правило?')) return;
     setBusy(true);
     try {
       await adsApi.deleteRule(id);

@@ -24,7 +24,7 @@ class MobileAppController {
       const png = await buildQrPng(info.downloadUrl);
       res.setHeader('Content-Type', 'image/png');
       res.setHeader('Cache-Control', 'public, max-age=300');
-      res.setHeader('Content-Disposition', 'inline; filename="erm-warehouse-qr.png"');
+      res.setHeader('Content-Disposition', 'inline; filename="mysell-qr.png"');
       return res.status(200).send(png);
     } catch (error) {
       next(error);
@@ -39,7 +39,7 @@ class MobileAppController {
       const info = getReleaseInfo(req);
       const filePath = getApkPath();
       const version = info.versionCode || info.version || 'latest';
-      const fileName = `erm-warehouse-${version}.apk`;
+      const fileName = `mysell-${version}.apk`;
       const size = fs.statSync(filePath).size;
       res.setHeader('Content-Type', 'application/vnd.android.package-archive');
       res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);

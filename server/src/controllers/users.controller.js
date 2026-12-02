@@ -13,7 +13,7 @@ import {
 } from '../utils/userAccessScope.js';
 import { ensurePhoneAvailable, preparePhoneFields, requirePhoneFields } from '../utils/userPhone.js';
 import { parseBirthDate } from '../utils/userBirthDate.js';
-import { ensureEmailAvailable, parseOptionalEmail } from '../utils/userEmail.js';
+import { ensureEmailAvailable, parseRequiredEmail } from '../utils/userEmail.js';
 import { normalizeAccountRoleKey } from '../utils/userNavSections.js';
 import {
   getPayrollSummary,
@@ -151,7 +151,7 @@ export const usersController = {
         await ensurePhoneAvailable(usersRepo, fields.phone_normalized, req.user.id);
       }
       if (email !== undefined) {
-        const emailParsed = parseOptionalEmail(email);
+        const emailParsed = parseRequiredEmail(email);
         if (emailParsed.error) {
           return res.status(400).json({ ok: false, message: emailParsed.error });
         }
@@ -292,7 +292,7 @@ export const usersController = {
       if (baseSalary !== undefined || baseSalarySnake !== undefined) {
         effectiveBaseSalary = parseBaseSalaryInput(baseSalary ?? baseSalarySnake);
       }
-      const emailParsed = parseOptionalEmail(email);
+      const emailParsed = parseRequiredEmail(email);
       if (emailParsed.error) {
         return res.status(400).json({ ok: false, message: emailParsed.error });
       }
@@ -342,9 +342,6 @@ export const usersController = {
         effectiveRole === 'admin' ? preparePhoneFields(phone) : requirePhoneFields(phone);
       if (phoneFields.error) {
         return res.status(400).json({ ok: false, message: phoneFields.error });
-      }
-      if (effectiveRole === 'admin' && !emailParsed.value) {
-        return res.status(400).json({ ok: false, message: 'Укажите email администратора системы' });
       }
       await ensurePhoneAvailable(usersRepo, phoneFields.phone_normalized);
       await ensureEmailAvailable(usersRepo, emailParsed.value);
@@ -414,7 +411,7 @@ export const usersController = {
       const updates = { ...req.body };
       delete updates.id;
       if (req.body?.email !== undefined) {
-        const emailParsed = parseOptionalEmail(req.body.email);
+        const emailParsed = parseRequiredEmail(req.body.email);
         if (emailParsed.error) {
           return res.status(400).json({ ok: false, message: emailParsed.error });
         }
@@ -699,11 +696,14 @@ export const usersController = {
 
   async delete(req, res, next) {
     try {
-      const canManage = req.user.role === 'admin' || req.user.isProfileAdmin;
+      const canManage = isAccountAdmin(req.user);
       if (!canManage) {
         return res.status(403).json({ ok: false, message: 'Удалять пользователей может только администратор профиля или системы' });
       }
       const { id } = req.params;
+      if (Number(id) === Number(req.user.id)) {
+        return res.status(400).json({ ok: false, message: 'Нельзя удалить свою учётную запись' });
+      }
       const existing = await usersRepo.findById(id);
       if (!existing) {
         return res.status(404).json({ ok: false, message: 'Пользователь не найден' });
@@ -715,9 +715,6 @@ export const usersController = {
         return res.status(403).json({ ok: false, message: 'Удаление администратора системы недоступно' });
       }
       if (existing.role === 'admin' && existing.profile_id == null) {
-        if (Number(existing.id) === Number(req.user.id)) {
-          return res.status(400).json({ ok: false, message: 'Нельзя удалить свою учётную запись' });
-        }
         const adminsLeft = await usersRepo.countPlatformAdmins();
         if (adminsLeft <= 1) {
           return res.status(400).json({
@@ -732,6 +729,12 @@ export const usersController = {
       }
       res.json({ ok: true, message: 'Пользователь удалён' });
     } catch (error) {
+      if (error?.code === '23503') {
+        return res.status(400).json({
+          ok: false,
+          message: 'Нельзя удалить пользователя: на него ссылаются другие данные в системе',
+        });
+      }
       next(error);
     }
   },

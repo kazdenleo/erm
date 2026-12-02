@@ -195,7 +195,7 @@ function publicApiBase() {
     .replace(/\/$/, '');
   if (fromEnv) return fromEnv;
   // Fallback: иначе относительные /uploads/... отбрасываются при push (ЯМ/Ozon требуют http).
-  const domain = String(process.env.LEGAL_DOMAIN || process.env.APP_DOMAIN || 'dttrade.ru')
+  const domain = String(process.env.LEGAL_DOMAIN || process.env.APP_DOMAIN || 'mysell.su')
     .trim()
     .replace(/^https?:\/\//i, '')
     .replace(/\/$/, '');

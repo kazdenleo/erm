@@ -40,6 +40,8 @@ import { AccessMultiSelect } from './Users/AccessMultiSelect.jsx';
 import './Users/Users.css';
 import './Settings.css';
 
+import { appConfirm, appNotify } from '../../utils/uiFeedback.js';
+
 export function Settings() {
   const location = useLocation();
   const [searchParams] = useSearchParams();
@@ -223,15 +225,15 @@ export function Settings() {
   const saveAccount = async () => {
     const name = form.name.trim();
     if (!name) {
-      alert('Укажите название аккаунта');
+      appNotify('Укажите название аккаунта');
       return;
     }
     if (form.allow_private_orders && !String(form.manual_orders_warehouse_id || '').trim()) {
-      alert('Укажите склад списания остатков для ручных заказов');
+      appNotify('Укажите склад списания остатков для ручных заказов');
       return;
     }
     if (form.fbo_enabled && !String(form.fbo_deduction_warehouse_id || '').trim()) {
-      alert('Укажите склад списания остатков для поставок FBO');
+      appNotify('Укажите склад списания остатков для поставок FBO');
       return;
     }
     setSaving(true);
@@ -301,7 +303,7 @@ export function Settings() {
         );
         return;
       }
-      alert('Сохранено');
+      appNotify('Сохранено');
     } catch (err) {
       setError(err?.response?.data?.message || err?.message || 'Ошибка сохранения');
     } finally {
@@ -311,7 +313,7 @@ export function Settings() {
 
   const resetAllStockHistory = async () => {
     if (!isProfileBoolFlag(form.allow_stock_history_reset)) return;
-    const confirmed = window.confirm(
+    const confirmed = await appConfirm(
       'Будет удалена вся история движений остатков по всем товарам аккаунта (кроме комплектов).\n\n' +
         'Текущие значения «В пути», «Наличие», «Резерв» и «Доступно» останутся без изменений.\n\n' +
         'Операция необратима. Продолжить?'

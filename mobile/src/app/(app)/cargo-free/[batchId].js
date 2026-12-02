@@ -425,7 +425,7 @@ const styles = StyleSheet.create({
   placeQty: { alignItems: 'center' },
   placeQtyValue: { fontSize: 20, fontWeight: '800', color: colors.text },
   option: { padding: 14, borderRadius: 10, borderWidth: 1, borderColor: colors.border },
-  optionActive: { borderColor: colors.primary, backgroundColor: '#EFF4FF' },
+  optionActive: { borderColor: colors.primary, backgroundColor: colors.primarySoft },
   optionText: { fontSize: 16, color: colors.text },
   optionTextActive: { color: colors.primary, fontWeight: '600' },
 });

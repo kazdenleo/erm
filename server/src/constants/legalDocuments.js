@@ -21,14 +21,14 @@ export function isLegalConfigured() {
 
 export function getLegalParty() {
   return {
-    brand: env('LEGAL_BRAND', 'Программа Ирина'),
+    brand: env('LEGAL_BRAND', 'MySell'),
     company: env('LEGAL_COMPANY', 'ИП / ООО «Название» (укажите реквизиты)'),
     inn: env('LEGAL_INN', 'ИНН ______________'),
     ogrn: env('LEGAL_OGRN', 'ОГРН(ИП) ______________'),
     address: env('LEGAL_ADDRESS', 'адрес для корреспонденции'),
     email: env('LEGAL_EMAIL', 'support@example.com'),
     telegram: env('LEGAL_TELEGRAM', '@example_support'),
-    domain: env('LEGAL_DOMAIN', 'dttrade.ru'),
+    domain: env('LEGAL_DOMAIN', 'mysell.su'),
     revisedAt: env('LEGAL_REVISED_AT', '2026-10-30'),
     configured: isLegalConfigured(),
   };
@@ -52,7 +52,7 @@ export function buildOfferDocument() {
       },
       {
         heading: '3. Регистрация и пробный период',
-        body: `Заказчик регистрирует аккаунт, указывая достоверные данные. Пробный период — 7 (семь) календарных дней с момента регистрации, если иное не указано на сайте. По окончании пробного периода доступ к платным функциям приостанавливается до оплаты тарифа.`,
+        body: `Заказчик получает доступ к Сервису через демо-кабинет или регистрацию, указывая достоверные данные. Базовый бесплатный период — 14 (четырнадцать) календарных дней с момента создания кабинета, если иное не указано на сайте. В рамках ограниченной акции для первых зарегистрированных кабинетов срок бесплатного доступа может составлять до 2 (двух) месяцев. По окончании бесплатного периода доступ к платным функциям приостанавливается до оплаты тарифа.`,
       },
       {
         heading: '4. Тарифы и оплата',

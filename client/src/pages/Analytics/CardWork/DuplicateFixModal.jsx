@@ -11,7 +11,7 @@ import { MP_IDENTITY_LINK_META } from '../../../utils/productMpFieldLinks.js';
 import { productCardPath } from '../../../utils/productCardPath.js';
 
 const FIELD_BY_LABEL = {
-  'Артикул ERP': { key: 'sku', kind: 'sku' },
+  'Артикул MySell': { key: 'sku', kind: 'sku' },
   'Артикул продавца Ozon': { key: 'sku_ozon', kind: 'seller', marketplace: 'ozon' },
   'Артикул продавца WB': { key: 'mp_wb_vendor_code', kind: 'seller', marketplace: 'wb' },
   'Артикул продавца Я.Маркет': { key: 'sku_ym', kind: 'seller', marketplace: 'ym' },
@@ -123,7 +123,7 @@ function resolveFieldSpecs(group) {
 
   const kinds = group?.kinds || [];
   const v = String(group?.value || '');
-  if (kinds.includes('sku')) push({ ...FIELD_BY_LABEL['Артикул ERP'], label: 'Артикул ERP' });
+  if (kinds.includes('sku')) push({ ...FIELD_BY_LABEL['Артикул MySell'], label: 'Артикул MySell' });
   if (kinds.includes('seller_sku')) {
     for (const [label, meta] of Object.entries(FIELD_BY_LABEL)) {
       if (meta.kind === 'seller') push({ ...meta, label });

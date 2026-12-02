@@ -39,7 +39,7 @@ function attrLinked(linkedEntries, attr) {
 }
 
 /**
- * Группы «авто» из схемы Ozon + связи ERP-атрибута.
+ * Группы «авто» из схемы Ozon + связи MySell-атрибута.
  * @returns {Array<{ complexId: number, attrs: { mark?, model?, modification? } }>}
  */
 export function findOzonVehicleGroups(schemaAttrs, linkedOzonEntries = []) {

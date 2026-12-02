@@ -1,6 +1,6 @@
-# ERP System Backend
+# MySell Backend
 
-Backend API для ERP системы с поддержкой PostgreSQL и Redis.
+Backend API для MySell системы с поддержкой PostgreSQL и Redis.
 
 ## 🚀 Быстрый старт
 

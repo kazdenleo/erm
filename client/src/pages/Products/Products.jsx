@@ -4,7 +4,7 @@
  */
 
 import React, { useState, useRef, useEffect, useMemo } from 'react';
-import { useSearchParams, useNavigate, Navigate } from 'react-router-dom';
+import { useSearchParams, useNavigate, Navigate, Link } from 'react-router-dom';
 import { useProducts } from '../../hooks/useProducts';
 import { useCategories } from '../../hooks/useCategories';
 import { useBrands } from '../../hooks/useBrands';
@@ -32,6 +32,8 @@ import { isProfileKitsEnabled, isProfileProductSupplierBindingEnabled, isProfile
 import { useSuppliers } from '../../hooks/useSuppliers';
 import { MarketplaceToggle } from '../../components/common/MarketplaceToggle/MarketplaceToggle.jsx';
 import './Products.css';
+
+import { appConfirm, appNotify } from '../../utils/uiFeedback.js';
 
 function AddProductHoverMenu({ onOne, onMany, className = '', label = '+ Добавить товар' }) {
   const rootRef = useRef(null);
@@ -88,6 +90,87 @@ function AddProductHoverMenu({ onOne, onMany, className = '', label = '+ Доб�
         >
           Несколько товаров
         </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+
+function ExcelActionsMenu({
+  onTemplate,
+  onImport,
+  onExport,
+  disabled = false,
+  busyLabel = null,
+  className = '',
+}) {
+  const rootRef = useRef(null);
+  const [open, setOpen] = useState(false);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const onDoc = (e) => {
+      if (!rootRef.current?.contains(e.target)) setOpen(false);
+    };
+    document.addEventListener('pointerdown', onDoc);
+    return () => document.removeEventListener('pointerdown', onDoc);
+  }, [open]);
+
+  const closeAnd = (fn) => () => {
+    setOpen(false);
+    fn();
+  };
+
+  return (
+    <div
+      ref={rootRef}
+      className={`products-add-hover me-2 ${open ? 'is-open' : ''} ${className}`.trim()}
+      onMouseEnter={() => { if (!disabled) setOpen(true); }}
+      onMouseLeave={() => setOpen(false)}
+    >
+      <Button
+        className="btn-shadow"
+        variant="secondary"
+        size="small"
+        type="button"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        disabled={disabled}
+        title="Шаблон импорта, загрузка и выгрузка Excel"
+        onClick={() => { if (!disabled) setOpen((v) => !v); }}
+      >
+        {busyLabel || 'Excel'}
+      </Button>
+      <div className="products-add-hover__menu" role="menu">
+        <div className="products-add-hover__panel">
+          <button
+            type="button"
+            role="menuitem"
+            className="products-add-hover__item"
+            disabled={disabled}
+            onClick={closeAnd(onTemplate)}
+          >
+            Шаблон
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            className="products-add-hover__item"
+            disabled={disabled}
+            onClick={closeAnd(onImport)}
+          >
+            Импорт
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            className="products-add-hover__item"
+            disabled={disabled}
+            onClick={closeAnd(onExport)}
+          >
+            Экспорт
+          </button>
         </div>
       </div>
     </div>
@@ -226,7 +309,6 @@ export function Products() {
     error: labelPrintError,
     setError: setLabelPrintError,
   } = useProductLabelPrint(printHelperUrl);
-  const [isRefreshingStocks, setIsRefreshingStocks] = useState(false);
   const [exportLoading, setExportLoading] = useState(false);
   const [exportModalOpen, setExportModalOpen] = useState(false);
   const [exportOrgId, setExportOrgId] = useState('');
@@ -637,7 +719,7 @@ export function Products() {
     if (mpListLinkingKey === linkKey) return;
     const check = canLinkProductToMpFromList(product, marketplace);
     if (!check.ok) {
-      alert(check.reason);
+      appNotify(check.reason);
       return;
     }
     setMpListLinkingKey(linkKey);
@@ -657,14 +739,14 @@ export function Products() {
       }
     } catch (err) {
       const msg = err?.response?.data?.message || err?.message || 'Не удалось связать с маркетплейсом';
-      alert(msg);
+      appNotify(msg);
     } finally {
       setMpListLinkingKey('');
     }
   };
 
   const handleDelete = async (id) => {
-    if (!window.confirm('Вы уверены, что хотите удалить этот товар?')) return;
+    if (!await appConfirm('Вы уверены, что хотите удалить этот товар?')) return;
     try {
       await deleteProduct(id);
       setSelectedProductIds((prev) => {
@@ -676,12 +758,12 @@ export function Products() {
     } catch (error) {
       console.error('Error deleting product:', error);
       const message = error.response?.data?.message || error.message || 'Неизвестная ошибка';
-      alert('Ошибка удаления товара: ' + message);
+      appNotify('Ошибка удаления товара: ' + message);
     }
   };
 
   const handleArchive = async (id) => {
-    if (!window.confirm('Отправить товар в архив? Он скроется из списка по умолчанию, история сохранится.')) return;
+    if (!await appConfirm('Отправить товар в архив? Он скроется из списка по умолчанию, история сохранится.')) return;
     try {
       await archiveProduct(id);
       setSelectedProductIds((prev) => {
@@ -693,12 +775,12 @@ export function Products() {
     } catch (error) {
       console.error('Error archiving product:', error);
       const message = error.response?.data?.message || error.message || 'Неизвестная ошибка';
-      alert('Ошибка архивации товара: ' + message);
+      appNotify('Ошибка архивации товара: ' + message);
     }
   };
 
   const handleUnarchive = async (id) => {
-    if (!window.confirm('Вернуть товар из архива?')) return;
+    if (!await appConfirm('Вернуть товар из архива?')) return;
     try {
       await unarchiveProduct(id);
       setSelectedProductIds((prev) => {
@@ -710,13 +792,13 @@ export function Products() {
     } catch (error) {
       console.error('Error unarchiving product:', error);
       const message = error.response?.data?.message || error.message || 'Неизвестная ошибка';
-      alert('Ошибка восстановления товара: ' + message);
+      appNotify('Ошибка восстановления товара: ' + message);
     }
   };
 
   const runBulkProductAction = async ({ ids, confirmText, action, successVerb }) => {
     if (!ids.length || bulkActionBusy) return;
-    if (!window.confirm(confirmText)) return;
+    if (!await appConfirm(confirmText)) return;
     setBulkActionBusy(true);
     let ok = 0;
     const errors = [];
@@ -733,7 +815,7 @@ export function Products() {
       setSelectedProductIds(new Set());
       await loadList();
       if (errors.length) {
-        alert(
+        appNotify(
           `${successVerb}: ${ok} из ${ids.length}.\nНе удалось (${errors.length}):\n` +
             errors.slice(0, 8).join('\n') +
             (errors.length > 8 ? `\n…и ещё ${errors.length - 8}` : '')
@@ -776,47 +858,6 @@ export function Products() {
       action: unarchiveProduct,
       successVerb: 'Восстановлено',
     });
-  };
-
-  const handleRefreshSupplierStocks = async () => {
-    if (isRefreshingStocks) return;
-    
-    const confirmed = window.confirm(
-      'Запустить обновление остатков у поставщиков для всех товаров? Синхронизация выполняется в фоне (10–30 минут).'
-    );
-
-    if (!confirmed) return;
-
-    setIsRefreshingStocks(true);
-    try {
-      const result = await productsApi.refreshSupplierStocks();
-
-      if (result?.ok && result?.data) {
-        if (result.data.inProgress && result.data.started !== false) {
-          alert(
-            result.data.message ||
-              'Синхронизация запущена в фоне. Через 10–30 минут обновите страницу.'
-          );
-          return;
-        }
-        if (result.data.inProgress && result.data.started === false) {
-          alert(result.data.message || 'Синхронизация уже выполняется.');
-          return;
-        }
-        const { success, failed, total } = result.data;
-        alert(
-          `Обновление завершено!\n\nВсего товаров: ${total}\nУспешно: ${success}\nОшибок: ${failed}`
-        );
-        await loadList();
-      } else {
-        alert('Ошибка обновления остатков: ' + (result?.message || 'Неизвестная ошибка'));
-      }
-    } catch (error) {
-      console.error('[Products] Error refreshing supplier stocks:', error);
-      alert('Ошибка обновления остатков: ' + (error.response?.data?.message || error.message || 'Неизвестная ошибка'));
-    } finally {
-      setIsRefreshingStocks(false);
-    }
   };
 
   if (loading) {
@@ -882,7 +923,7 @@ export function Products() {
         includeMp: !exportExcludeMpAttributes
       });
       if (exportedCount === 0) {
-        alert(
+        appNotify(
           'В выгрузку не попало ни одного товара.\n\n' +
             'Частая причина: у товаров не заполнено поле «Организация» в карточке, а у выбранной организации другой профиль.\n' +
             'Попробуйте «Все организации» или укажите организацию у товаров.'
@@ -911,7 +952,7 @@ export function Products() {
           /* ignore */
         }
       }
-      alert('Экспорт в Excel: ' + msg);
+      appNotify('Экспорт в Excel: ' + msg);
     } finally {
       setExportLoading(false);
     }
@@ -954,7 +995,7 @@ export function Products() {
           /* ignore */
         }
       }
-      alert('Шаблон для импорта: ' + msg);
+      appNotify('Шаблон для импорта: ' + msg);
     } finally {
       setImportTemplateLoading(false);
     }
@@ -981,10 +1022,10 @@ export function Products() {
           ...summary.errors.slice(0, 5).map((err) => `Строка ${err.row}: ${err.message}`)
         );
       }
-      alert(lines.join('\n\n'));
+      appNotify(lines.join('\n\n'));
     } catch (err) {
       const msg = err.response?.data?.message || err.message || 'Ошибка импорта';
-      alert('Импорт Excel: ' + msg);
+      appNotify('Импорт Excel: ' + msg);
     } finally {
       setImportExcelLoading(false);
     }
@@ -1091,10 +1132,10 @@ export function Products() {
         title="Товары"
         subtitle={(
           <>
-            Просмотр, добавление и редактирование товаров в системе.
+            Каталог и карточки
             {' '}
             <span className="text-muted" aria-live="polite">
-              Показано: <strong>{visibleProducts.length}</strong> из <strong>{totalProducts}</strong>
+              · Показано: <strong>{visibleProducts.length}</strong> из <strong>{totalProducts}</strong>
               {selectedProductIds.size > 0 ? (
                 <>
                   {' · '}
@@ -1128,15 +1169,6 @@ export function Products() {
             >
               Массовое редактирование
             </Button>
-            <Button
-              className="btn-shadow"
-              variant="secondary"
-              size="small"
-              onClick={handleRefreshSupplierStocks}
-              disabled={isRefreshingStocks}
-            >
-              {isRefreshingStocks ? '⏳ Обновление...' : '🔄 Обновить остатки'}
-            </Button>
             <input
               ref={importFileInputRef}
               type="file"
@@ -1145,36 +1177,19 @@ export function Products() {
               aria-hidden
               onChange={handleImportExcelFile}
             />
-            <Button
-              className="btn-shadow me-2"
-              variant="secondary"
-              size="small"
-              onClick={openImportTemplateModal}
-              disabled={importTemplateLoading || importExcelLoading || loading}
-              title="Скачать пустой файл с колонками как в экспорте; можно выбрать категорию — в справочнике останется только она"
-            >
-              {importTemplateLoading ? '⏳ …' : '📄 Шаблон импорта'}
-            </Button>
-            <Button
-              className="btn-shadow me-2"
-              variant="secondary"
-              size="small"
-              onClick={handleImportExcelPick}
-              disabled={importExcelLoading || loading}
-              title="Загрузить .xlsx из системы: строки с колонкой ID обновят товары, без ID — новые (нужны артикул и название)"
-            >
-              {importExcelLoading ? '⏳ Импорт…' : '📤 Загрузить Excel'}
-            </Button>
-            <Button
-              className="btn-shadow"
-              variant="secondary"
-              size="small"
-              onClick={openExportModal}
-              disabled={exportLoading || loading}
-              title="Экспорт в Excel: по умолчанию все атрибуты; при необходимости можно исключить атрибуты маркетплейсов"
-            >
-              📥 Excel
-            </Button>
+            <ExcelActionsMenu
+              onTemplate={openImportTemplateModal}
+              onImport={handleImportExcelPick}
+              onExport={openExportModal}
+              disabled={importTemplateLoading || importExcelLoading || exportLoading || loading}
+              busyLabel={
+                importExcelLoading
+                  ? '⏳ Импорт…'
+                  : importTemplateLoading || exportLoading
+                    ? '⏳ …'
+                    : null
+              }
+            />
           </>
         )}
       />
@@ -1463,12 +1478,30 @@ export function Products() {
           <div className={`products-list ${listRefreshing ? 'products-list--refreshing' : ''}`}>
             {!loading && visibleProducts.length === 0 ? (
               <div className="empty-state">
-                <p>Товары не найдены</p>
-                <AddProductHoverMenu
-                  label="Добавить первый товар"
-                  onOne={handleCreate}
-                  onMany={handleCreateMany}
-                />
+                <p>{activeFiltersCount > 0 ? 'Нет товаров по фильтрам' : 'Пока нет товаров'}</p>
+                <p className="empty-state__hint">
+                  {activeFiltersCount > 0
+                    ? 'Сбросьте фильтры или измените условия поиска.'
+                    : 'Добавьте товар вручную или подключите маркетплейс и импортируйте карточки.'}
+                </p>
+                <div className="empty-state__actions">
+                  {activeFiltersCount > 0 ? (
+                    <button type="button" className="btn btn-sm btn-outline-primary" onClick={clearListFilters}>
+                      Сбросить фильтры
+                    </button>
+                  ) : (
+                    <>
+                      <AddProductHoverMenu
+                        label="Добавить товар"
+                        onOne={handleCreate}
+                        onMany={handleCreateMany}
+                      />
+                      <Link className="btn btn-sm btn-outline-primary" to="/integrations">
+                        Интеграции МП
+                      </Link>
+                    </>
+                  )}
+                </div>
               </div>
             ) : (
               <div className="products-table-container">
@@ -1713,7 +1746,7 @@ export function Products() {
                           {product.quantity ?? 0}
                         </div>
                         <div style={{fontSize: '10px', color: buyoutRateColor, marginTop: '2px', fontWeight: 600}}>
-                          📊 {buyoutRate === 100 ? '100%' : `${buyoutRate}%`} {buyoutRate !== 100 && <span style={{fontSize: '9px', color: 'var(--muted)'}}>(средний)</span>}
+                          {buyoutRate === 100 ? '100%' : `${buyoutRate}%`}{buyoutRate !== 100 ? <span style={{fontSize: '9px', color: 'var(--muted)'}}> (средний)</span> : null}
                         </div>
                       </td>
                       <td>

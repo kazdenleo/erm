@@ -38,7 +38,7 @@ function csvEscape(v) {
 const COLUMNS = [
   { key: 'marketplace', label: 'МП', group: 'id', sticky: true, format: (r) => String(r.marketplace || '').toUpperCase() },
   { key: 'sku', label: 'Артикул продавца', group: 'id', sticky2: true },
-  { key: 'erpSku', label: 'Артикул ERP', group: 'id' },
+  { key: 'erpSku', label: 'Артикул MySell', group: 'id' },
   { key: 'productName', label: 'Название', group: 'id' },
   { key: 'soldQty', label: 'Продажи шт', group: 'qty', format: (r) => formatQty(r.soldQty), num: true },
   { key: 'returnQty', label: 'Возвраты шт', group: 'qty', format: (r) => formatQty(r.returnQty), num: true },

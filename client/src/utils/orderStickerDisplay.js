@@ -33,7 +33,7 @@ function stickerNumbersFromOrders(list) {
 
 /**
  * Номер заказа Ozon (без суффикса отправления): `74369038-0308-1` → `74369038-0308`.
- * На этикетке Ozon обычно крупно этот номер, а в ERP в ID лежит posting_number.
+ * На этикетке Ozon обычно крупно этот номер, а в MySell в ID лежит posting_number.
  */
 export function ozonOrderNumberFromPostingNumber(postingNumberRaw) {
   const s = String(postingNumberRaw ?? '').trim();

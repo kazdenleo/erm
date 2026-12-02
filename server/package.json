@@ -1,7 +1,7 @@
 {
   "name": "erp-server",
   "version": "1.0.0",
-  "description": "ERP System Backend API",
+  "description": "MySell System Backend API",
   "type": "module",
   "main": "server.js",
   "scripts": {

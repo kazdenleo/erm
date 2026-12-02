@@ -167,15 +167,17 @@ async function batchSalesByProductDay(profileId, productIds, fromYmd, toYmd) {
   return map;
 }
 
-const SEASON_MIN_CATEGORY_UNITS = 10;
-const SEASON_MIN_PROFILE_UNITS = 30;
+const SEASON_MIN_CATEGORY_UNITS = 30;
+const SEASON_MIN_PROFILE_UNITS = 80;
 const SEASON_COEF_MIN = 0.5;
 const SEASON_COEF_MAX = 3;
 const SEASON_MIN_FUTURE_WINDOW_DAYS = 28;
 
 /**
  * Сезонный коэффициент: темп продаж год назад в окне будущей закупки / темп год назад в окне продаж.
- * Сначала по категории товара, при малом объёме — по всему профилю, иначе 1.
+ * Только по категории товара при достаточном объёме год назад; иначе 1.
+ * Общий коэффициент по профилю больше не подставляем в строки — из‑за роста продаж
+ * или тонкой базы он часто упирался в ×3 и раздувал весь ассортимент.
  */
 async function seasonalCoefficients(profileId, productIds, fromYmd, toYmd, procDays) {
   const salesDays = daysInclusive(fromYmd, toYmd);
@@ -218,7 +220,13 @@ async function seasonalCoefficients(profileId, productIds, fromYmd, toYmd, procD
 
   const coefOf = (salesQty, futureQty, minUnits) => {
     if (salesQty < minUnits || futureQty < minUnits) return null;
-    const raw = futureQty / futureDays / (salesQty / salesDays);
+    const baseRate = salesQty / salesDays;
+    const futureRate = futureQty / futureDays;
+    if (!(baseRate > 0) || !Number.isFinite(futureRate)) return null;
+    const raw = futureRate / baseRate;
+    if (!Number.isFinite(raw) || raw <= 0) return null;
+    // Тонкая база год назад + упор в потолок ×3 = шум, а не сезон → не применяем.
+    if (raw >= SEASON_COEF_MAX && salesQty < minUnits * 3) return null;
     return Math.min(SEASON_COEF_MAX, Math.max(SEASON_COEF_MIN, raw));
   };
 
@@ -232,13 +240,13 @@ async function seasonalCoefficients(profileId, productIds, fromYmd, toYmd, procD
     totalFuture += f;
     if (row.cat != null) byCat.set(String(row.cat), coefOf(s, f, SEASON_MIN_CATEGORY_UNITS));
   }
+  // Только для справки в UI; в строки товаров не подставляем.
   const profileCoef = coefOf(totalSales, totalFuture, SEASON_MIN_PROFILE_UNITS);
 
   const result = new Map();
   for (const row of catRes.rows || []) {
     const catCoef = row.cat != null ? byCat.get(String(row.cat)) : null;
     if (catCoef != null) result.set(Number(row.id), { coef: catCoef, source: 'category' });
-    else if (profileCoef != null) result.set(Number(row.id), { coef: profileCoef, source: 'profile' });
     else result.set(Number(row.id), { coef: 1, source: 'none' });
   }
   return {
@@ -344,6 +352,7 @@ class ProcurementForecastService {
         p.sku AS product_sku,
         p.supplier_id,
         s.name AS supplier_name,
+        COALESCE(p.user_category_id, p.category_id) AS category_id,
         COALESCE(sb.sold_qty, 0)::int AS sold_qty,
         COALESCE(pws.quantity, 0)::int AS on_hand,
         CASE
@@ -425,6 +434,7 @@ class ProcurementForecastService {
         productSku: row.product_sku || '',
         supplierId: row.supplier_id != null ? Number(row.supplier_id) : null,
         supplierName: row.supplier_name || '',
+        categoryId: row.category_id != null ? Number(row.category_id) : null,
         isComponent: Boolean(row.is_component),
         soldQty,
         salesPeriodDays,

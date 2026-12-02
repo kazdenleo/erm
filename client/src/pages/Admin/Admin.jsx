@@ -10,6 +10,8 @@ import { Button } from '../../components/common/Button/Button';
 import { Modal } from '../../components/common/Modal/Modal';
 import './Admin.css';
 
+import { appConfirm, appNotify, appPrompt } from '../../utils/uiFeedback.js';
+
 function emptyProfileForm() {
   return {
     name: '',
@@ -197,7 +199,7 @@ export function Admin() {
   }, [isAdmin, loadBillingRequests, loadOpsSummary, loadPlansCatalog]);
 
   const approveBillingRequest = async (id) => {
-    if (!window.confirm('Активировать тариф по заявке? Срок подписки продлится на месяц или год.')) {
+    if (!await appConfirm('Активировать тариф по заявке? Срок подписки продлится на месяц или год.')) {
       return;
     }
     setBillingBusyId(id);
@@ -205,20 +207,20 @@ export function Admin() {
       await api.post(`/billing/admin/requests/${id}/approve`);
       await loadData();
     } catch (err) {
-      alert(err?.response?.data?.message || err?.message || 'Ошибка активации');
+      appNotify(err?.response?.data?.message || err?.message || 'Ошибка активации');
     } finally {
       setBillingBusyId(null);
     }
   };
 
   const rejectBillingRequest = async (id) => {
-    const note = window.prompt('Причина отклонения (необязательно):') ?? '';
+    const note = await appPrompt('Причина отклонения (необязательно):') ?? '';
     setBillingBusyId(id);
     try {
       await api.post(`/billing/admin/requests/${id}/reject`, { adminNote: note });
       await loadBillingRequests();
     } catch (err) {
-      alert(err?.response?.data?.message || err?.message || 'Ошибка отклонения');
+      appNotify(err?.response?.data?.message || err?.message || 'Ошибка отклонения');
     } finally {
       setBillingBusyId(null);
     }
@@ -362,7 +364,7 @@ export function Admin() {
         product_enrichment_enabled: profileForm.product_enrichment_enabled === true,
       };
       if (!payload.name) {
-        alert('Укажите название аккаунта');
+        appNotify('Укажите название аккаунта');
         return;
       }
       if (editingProfile) {
@@ -373,7 +375,7 @@ export function Admin() {
       setProfileModal(false);
       loadData();
     } catch (err) {
-      alert(err?.response?.data?.message || err?.message || 'Ошибка сохранения');
+      appNotify(err?.response?.data?.message || err?.message || 'Ошибка сохранения');
     }
   };
 
@@ -390,24 +392,24 @@ export function Admin() {
         product_enrichment_enabled: cabinetForm.product_enrichment_enabled === true,
       };
       if (!payload.name) {
-        alert('Укажите название');
+        appNotify('Укажите название');
         return;
       }
       await profilesApi.update(cabinetId, payload);
       setCabinetId(null);
       loadData();
     } catch (err) {
-      alert(err?.response?.data?.message || err?.message || 'Ошибка сохранения');
+      appNotify(err?.response?.data?.message || err?.message || 'Ошибка сохранения');
     }
   };
 
   const deleteProfile = async (id) => {
-    if (!window.confirm('Удалить аккаунт? Организации и пользователи останутся без привязки.')) return;
+    if (!await appConfirm('Удалить аккаунт? Организации и пользователи останутся без привязки.')) return;
     try {
       await profilesApi.delete(id);
       loadData();
     } catch (err) {
-      alert(err?.response?.data?.message || err?.message || 'Ошибка удаления');
+      appNotify(err?.response?.data?.message || err?.message || 'Ошибка удаления');
     }
   };
 
@@ -421,7 +423,7 @@ export function Admin() {
         )
       );
     } catch (err) {
-      alert(err?.response?.data?.message || err?.message || 'Не удалось изменить обогащение');
+      appNotify(err?.response?.data?.message || err?.message || 'Не удалось изменить обогащение');
     }
   };
 

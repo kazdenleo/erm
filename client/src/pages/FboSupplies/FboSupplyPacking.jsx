@@ -4,6 +4,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { fboSuppliesApi } from '../../services/fboSupplies.api';
+import { purchasesApi } from '../../services/purchases.api';
 import { Button } from '../../components/common/Button/Button';
 import { Modal } from '../../components/common/Modal/Modal';
 import { BarcodeScanField } from '../../components/common/BarcodeScanField/BarcodeScanField';
@@ -32,14 +33,28 @@ import { ozonPlacementZoneLabel } from '../../constants/ozonPlacementZones';
 import { FboSupplyItemPackingCell } from './FboSupplyItemPackingCell.jsx';
 import { fboBoxPrintKind } from '../../utils/labelPrinterSettings.js';
 import {
-  useProductLabelPrint,
+useProductLabelPrint,
   canUsePrintHelper,
   resolvePrintHelperUrl,
 } from '../../hooks/useProductLabelPrint.js';
+import { appConfirm } from '../../utils/uiFeedback.js';
 
 /** Лимит сервера на одно создание грузомест в Ozon. */
 const OZON_CARGO_CREATE_MAX = 30;
 const NO_CATEGORY_VALUE = '__none__';
+
+function expressPurchaseStorageKey(supplyId) {
+  return `fbo-express-purchase:${supplyId}`;
+}
+
+function formatExpressPurchaseOption(p) {
+  const supplier = p?.supplier_name || 'Без поставщика';
+  const exp = Math.max(0, Number(p?.expected_total) || 0);
+  const rec = Math.max(0, Number(p?.received_total) || 0);
+  const left = Math.max(0, exp - rec);
+  const wh = p?.warehouse_name ? ` · ${p.warehouse_name}` : '';
+  return `№${p.id} · ${supplier} · осталось ${left} шт.${wh}`;
+}
 
 function fmtDt(iso) {
   if (!iso) return '—';
@@ -109,6 +124,10 @@ export function FboSupplyPacking({
   /** packing — обычная упаковка; express — приёмка+сборка+упаковка+этикетка за один скан */
   mode = 'packing',
   onSupplyStatusChange,
+  /** Склад списания поставки — для фильтра закупок в экспрессе */
+  deductionWarehouseId = null,
+  /** Если списание со склада включено — в экспрессе нужна закупка для приёмки */
+  deductStock = true,
 }) {
   const isExpress = mode === 'express';
   const [scanLoading, setScanLoading] = useState(false);
@@ -131,6 +150,10 @@ export function FboSupplyPacking({
   /** Экспресс: список номеров ГМ скрыт по умолчанию. */
   const [expressCargoListOpen, setExpressCargoListOpen] = useState(false);
   const [categoryFilter, setCategoryFilter] = useState('');
+  const [expressPurchases, setExpressPurchases] = useState([]);
+  const [expressPurchasesLoading, setExpressPurchasesLoading] = useState(false);
+  const [expressPurchasesError, setExpressPurchasesError] = useState(null);
+  const [expressPurchaseId, setExpressPurchaseId] = useState('');
   const scanLoadingRef = useRef(false);
   const { printProductLabel, printing: labelPrinting, setError: setPrintHookError } =
     useProductLabelPrint(printHelperUrl);
@@ -206,6 +229,73 @@ export function FboSupplyPacking({
       return Number(a.id) - Number(b.id);
     });
   }, [cargoUnits, activeCargoUnitId]);
+
+  useEffect(() => {
+    if (!isExpress || !supplyId) {
+      setExpressPurchases([]);
+      setExpressPurchaseId('');
+      setExpressPurchasesError(null);
+      return undefined;
+    }
+    let cancelled = false;
+    setExpressPurchasesLoading(true);
+    setExpressPurchasesError(null);
+    (async () => {
+      try {
+        const rows = await purchasesApi.list({ activeOnly: true, limit: 200 });
+        const list = Array.isArray(rows) ? rows : [];
+        const whId =
+          deductionWarehouseId != null && deductionWarehouseId !== ''
+            ? Number(deductionWarehouseId)
+            : null;
+        const filtered = list.filter((p) => {
+          if (String(p?.status || '') !== 'open') return false;
+          const exp = Math.max(0, Number(p?.expected_total) || 0);
+          const rec = Math.max(0, Number(p?.received_total) || 0);
+          if (exp <= rec) return false;
+          if (Number.isFinite(whId) && whId > 0) {
+            return Number(p?.warehouse_id) === whId;
+          }
+          return true;
+        });
+        if (cancelled) return;
+        setExpressPurchases(filtered);
+        let stored = '';
+        try {
+          stored = String(sessionStorage.getItem(expressPurchaseStorageKey(supplyId)) || '');
+        } catch {
+          stored = '';
+        }
+        const stillOk = filtered.some((p) => String(p.id) === stored);
+        setExpressPurchaseId(stillOk ? stored : '');
+      } catch (e) {
+        if (cancelled) return;
+        setExpressPurchases([]);
+        setExpressPurchaseId('');
+        setExpressPurchasesError(
+          e?.response?.data?.message || e?.message || 'Не удалось загрузить закупки'
+        );
+      } finally {
+        if (!cancelled) setExpressPurchasesLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [isExpress, supplyId, deductionWarehouseId]);
+
+  useEffect(() => {
+    if (!isExpress || !supplyId) return;
+    try {
+      if (expressPurchaseId) {
+        sessionStorage.setItem(expressPurchaseStorageKey(supplyId), String(expressPurchaseId));
+      } else {
+        sessionStorage.removeItem(expressPurchaseStorageKey(supplyId));
+      }
+    } catch {
+      /* ignore */
+    }
+  }, [isExpress, supplyId, expressPurchaseId]);
 
   useEffect(() => {
     if (!cargoUnits.length) {
@@ -301,6 +391,17 @@ export function FboSupplyPacking({
       if (isExpress && data?.action === 'express_packed' && data?.print?.productId) {
         await sendExpressPrint(data.print);
       }
+      if (isExpress && data?.received && data?.receive?.purchaseId) {
+        const pid = Number(data.receive.purchaseId);
+        setExpressPurchases((prev) =>
+          (Array.isArray(prev) ? prev : []).map((p) => {
+            if (Number(p.id) !== pid) return p;
+            const rec = Math.max(0, Number(p.received_total) || 0) + 1;
+            const exp = Math.max(0, Number(p.expected_total) || 0);
+            return { ...p, received_total: rec, expected_total: exp };
+          })
+        );
+      }
     },
     [activeCargoUnitId, onPackingChange, onSupplyStatusChange, isExpress, sendExpressPrint]
   );
@@ -309,6 +410,18 @@ export function FboSupplyPacking({
     async (raw, { allowOverage = false } = {}) => {
       const trimmed = (raw || '').trim();
       if (trimmed.length < 2 || scanLoadingRef.current) return;
+      const asProduct = !newCargoMode;
+      if (
+        isExpress &&
+        deductStock &&
+        asProduct &&
+        activeCargoUnitId &&
+        !(expressPurchaseId && Number(expressPurchaseId) > 0)
+      ) {
+        setScanError('Сначала выберите закупку, из которой принимаете товар');
+        playEventSound(SOUND_EVENTS.scan_error);
+        return;
+      }
       setScanError(null);
       setScanMsg(null);
       setWeightWarning(null);
@@ -321,6 +434,9 @@ export function FboSupplyPacking({
           activeCargoUnitId,
           scanMode: newCargoMode ? 'cargo' : 'product',
           ...(allowOverage ? { allowOverage: true } : {}),
+          ...(isExpress && expressPurchaseId && Number(expressPurchaseId) > 0
+            ? { purchaseId: Number(expressPurchaseId) }
+            : {}),
         };
         const data = isExpress
           ? await fboSuppliesApi.expressScan(supplyId, scanPayload)
@@ -362,7 +478,16 @@ export function FboSupplyPacking({
         setScanLoading(false);
       }
     },
-    [supplyId, activeCargoUnitId, newCargoMode, applyScanResult, isExpress, setPrintHookError]
+    [
+      supplyId,
+      activeCargoUnitId,
+      newCargoMode,
+      applyScanResult,
+      isExpress,
+      deductStock,
+      expressPurchaseId,
+      setPrintHookError,
+    ]
   );
 
   const handleConfirmOverage = async () => {
@@ -375,6 +500,9 @@ export function FboSupplyPacking({
         activeCargoUnitId,
         scanMode: 'product',
         allowOverage: true,
+        ...(isExpress && expressPurchaseId && Number(expressPurchaseId) > 0
+          ? { purchaseId: Number(expressPurchaseId) }
+          : {}),
       };
       const data = isExpress
         ? await fboSuppliesApi.expressScan(supplyId, scanPayload)
@@ -596,7 +724,7 @@ export function FboSupplyPacking({
 
   const handleDeleteCargo = async (cargoUnitId, e) => {
     e?.stopPropagation?.();
-    if (!window.confirm('Удалить грузоместо и весь его состав?')) return;
+    if (!await appConfirm('Удалить грузоместо и весь его состав?')) return;
     try {
       const data = await fboSuppliesApi.deleteCargoUnit(supplyId, cargoUnitId);
       if (data?.packing) {
@@ -641,12 +769,42 @@ export function FboSupplyPacking({
     <div className={`fbo-packing${isExpress ? ' fbo-packing--express' : ''}`}>
       {isExpress ? (
         <p className="fbo-packing-hint" style={{ marginBottom: 12 }}>
-          Экспресс: скан грузоместа, затем товара — за один скан приёмка с «в пути» (если нужно), сборка,
-          упаковка в активное ГМ и печать этикетки. Комплекты можно собирать по комплектующим.
+          Экспресс: выберите закупку, отсканируйте грузоместо, затем товар — за один скан приёмка по
+          этой закупке, сборка, упаковка в активное ГМ и печать этикетки. Комплекты можно собирать по
+          комплектующим.
         </p>
       ) : null}
       {isExpress ? (
-        <div className="fbo-express-filters">
+        <div className="fbo-express-filters" style={{ maxWidth: 720 }}>
+          {deductStock ? (
+            <label className="fbo-collect-category-filter" style={{ flex: '1 1 280px' }}>
+              <span className="muted-hint">Закупка для приёмки</span>
+              <select
+                className="form-select form-select-sm"
+                value={expressPurchaseId}
+                onChange={(e) => setExpressPurchaseId(e.target.value)}
+                disabled={expressPurchasesLoading}
+                aria-label="Закупка для приёмки в экспрессе"
+              >
+                <option value="">
+                  {expressPurchasesLoading ? 'Загрузка…' : 'Выберите закупку…'}
+                </option>
+                {expressPurchases.map((p) => (
+                  <option key={p.id} value={String(p.id)}>
+                    {formatExpressPurchaseOption(p)}
+                  </option>
+                ))}
+              </select>
+              {expressPurchasesError ? (
+                <span className="text-danger small">{expressPurchasesError}</span>
+              ) : !expressPurchasesLoading && expressPurchases.length === 0 ? (
+                <span className="muted-hint small">
+                  Нет открытых закупок с остатком
+                  {deductionWarehouseId ? ' на складе списания поставки' : ''}
+                </span>
+              ) : null}
+            </label>
+          ) : null}
           <label className="fbo-collect-category-filter">
             <span className="muted-hint">Категория</span>
             <select
@@ -679,7 +837,9 @@ export function FboSupplyPacking({
                   ? 'Сначала грузоместо, затем товар'
                   : 'Сначала штрихкод грузоместа, затем товар внутрь'
                 : isExpress
-                  ? 'Товар в активное грузоместо (приёмка + сборка + упаковка)'
+                  ? expressPurchaseId
+                    ? 'Товар в активное грузоместо (приёмка из закупки + сборка + упаковка)'
+                    : 'Сначала выберите закупку, затем товар'
                   : 'Товар в активное грузоместо'
           }
           loading={scanLoading || labelPrinting}
@@ -689,9 +849,9 @@ export function FboSupplyPacking({
           hint={
             isExpress ? (
               <>
-                Сначала отсканируйте <strong>грузоместо</strong> (или «Новое грузоместо» / короб на Ozon).
-                Затем сканируйте <strong>товар</strong> или <strong>комплектующую</strong>: приёмка с
-                «в пути» + сборка + упаковка + этикетка (этикетка — после полного набора комплекта).
+                Выберите <strong>закупку</strong>, отсканируйте <strong>грузоместо</strong>, затем{' '}
+                <strong>товар</strong> или <strong>комплектующую</strong>: приёмка по выбранной закупке +
+                сборка + упаковка + этикетка (этикетка — после полного набора комплекта).
               </>
             ) : isOzon ? (
               <>

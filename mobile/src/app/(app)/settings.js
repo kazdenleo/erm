@@ -9,6 +9,7 @@ import {
   loadCameraScanMode,
   saveCameraScanMode,
 } from '../../lib/cameraScanMode';
+import { notifyFlag } from '../../lib/appSettings';
 import { readItem, writeItem } from '../../lib/storage';
 import { Button, Card } from '../../ui/components';
 import { colors } from '../../ui/theme';
@@ -17,10 +18,16 @@ export default function SettingsScreen() {
   const { user, organizations, organizationId, selectOrganization, serverUrl, signOut } = useAuth();
   const [autoPrint, setAutoPrint] = useState(false);
   const [cameraScanMode, setCameraScanMode] = useState(CAMERA_SCAN_MODES.continuous);
+  const [notifyOrders, setNotifyOrders] = useState(true);
+  const [notifyReturns, setNotifyReturns] = useState(true);
+  const [notifyQuestions, setNotifyQuestions] = useState(true);
 
   useEffect(() => {
     readItem('autoPrintLabel').then((v) => setAutoPrint(v === '1'));
     loadCameraScanMode().then(setCameraScanMode);
+    readItem('notifyOrders').then((v) => setNotifyOrders(notifyFlag(v)));
+    readItem('notifyReturns').then((v) => setNotifyReturns(notifyFlag(v)));
+    readItem('notifyQuestions').then((v) => setNotifyQuestions(notifyFlag(v)));
   }, []);
 
   const toggleAutoPrint = (v) => {
@@ -53,6 +60,46 @@ export default function SettingsScreen() {
             );
           })
         )}
+      </Card>
+
+      <Card style={styles.gap}>
+        <Text style={styles.section}>Уведомления</Text>
+        <View style={styles.row}>
+          <Text style={styles.rowText}>Новые заказы</Text>
+          <Switch
+            value={notifyOrders}
+            onValueChange={(v) => {
+              setNotifyOrders(v);
+              writeItem('notifyOrders', v ? '1' : '0');
+            }}
+            trackColor={{ false: colors.border, true: colors.primary }}
+          />
+        </View>
+        <View style={styles.row}>
+          <Text style={styles.rowText}>Новые возвраты</Text>
+          <Switch
+            value={notifyReturns}
+            onValueChange={(v) => {
+              setNotifyReturns(v);
+              writeItem('notifyReturns', v ? '1' : '0');
+            }}
+            trackColor={{ false: colors.border, true: colors.primary }}
+          />
+        </View>
+        <View style={styles.row}>
+          <Text style={styles.rowText}>Новые вопросы</Text>
+          <Switch
+            value={notifyQuestions}
+            onValueChange={(v) => {
+              setNotifyQuestions(v);
+              writeItem('notifyQuestions', v ? '1' : '0');
+            }}
+            trackColor={{ false: colors.border, true: colors.primary }}
+          />
+        </View>
+        <Text style={styles.muted}>
+          Пуш приходит на этот телефон. При обновлении приложения уведомления и остальные настройки сохраняются.
+        </Text>
       </Card>
 
       <Card style={styles.gap}>
@@ -111,7 +158,7 @@ const styles = StyleSheet.create({
   text: { fontSize: 16, color: colors.text },
   muted: { fontSize: 14, color: colors.muted },
   option: { padding: 14, borderRadius: 10, borderWidth: 1, borderColor: colors.border },
-  optionActive: { borderColor: colors.primary, backgroundColor: '#EFF4FF' },
+  optionActive: { borderColor: colors.primary, backgroundColor: colors.primarySoft },
   optionText: { fontSize: 16, color: colors.text },
   optionTextActive: { color: colors.primary, fontWeight: '600' },
   row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
@@ -126,7 +173,7 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
     alignItems: 'center',
   },
-  modeBtnActive: { borderColor: colors.primary, backgroundColor: '#EFF4FF' },
+  modeBtnActive: { borderColor: colors.primary, backgroundColor: colors.primarySoft },
   modeBtnText: { fontSize: 16, color: colors.text, fontWeight: '600' },
   modeBtnTextActive: { color: colors.primary },
 });

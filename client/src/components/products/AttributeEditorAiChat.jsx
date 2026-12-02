@@ -272,7 +272,7 @@ export function AttributeEditorAiChat({
           ) : null}
         </div>
         <p className="product-desc-ai-chat__apply-hint">
-          В ERP и на МП ничего не уходит, пока не нажмёте «Сохранить» в карточке или таблице.
+          В MySell и на МП ничего не уходит, пока не нажмёте «Сохранить» в карточке или таблице.
         </p>
       </form>
     </div>

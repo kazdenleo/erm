@@ -55,8 +55,6 @@ import { MarketplaceCardQualityPanel } from './MarketplaceCardQualityPanel.jsx';
 import { isOzonRichContentAttrId, OZON_RICH_CONTENT_ATTR_ID } from '../../../constants/marketplaceRichContent.js';
 import { WbBrandSuggest } from '../../common/WbBrandSuggest/WbBrandSuggest.jsx';
 import {
-  canUsePrintHelper,
-  openProductLabelPrintTab,
   useProductLabelPrint,
   printPackagingBarcodeLabel,
 } from '../../../hooks/useProductLabelPrint.js';
@@ -245,6 +243,8 @@ import {
   wbProductDimAxis,
 } from '../../../utils/marketplaceDimensions.js';
 import './ProductForm.css';
+
+import { appConfirm, appNotify } from '../../../utils/uiFeedback.js';
 
 const TYPE_LABELS = {
   text: 'Текст',
@@ -898,7 +898,7 @@ function normalizeWbAttributeScalar(v) {
 /**
  * Справочник значений характеристики WB из схемы категории
  * (charcValues / values / allowedValues — уже приходят с Content API).
- * В ERP храним подпись (как при pull с WB), не id варианта.
+ * В MySell храним подпись (как при pull с WB), не id варианта.
  * @returns {{ value: string, label: string, id: string|null }[]|null}
  */
 function getWbCharcDictionaryOptions(attr) {
@@ -1398,7 +1398,7 @@ function YmPackagingDimensionFields({
 
 /**
  * value — см (длина/ширина/высота) или кг (вес), как в инпутах YM.
- * Связь dimensions↔ym: пишет ERP мм/г + зеркало в ym_draft.
+ * Связь dimensions↔ym: пишет MySell мм/г + зеркало в ym_draft.
  * Без связи: только ym_draft.weightDimensions.
  */
 function applyYmPackagingDimChange(prev, key, value) {
@@ -1810,9 +1810,13 @@ export const ProductForm = React.forwardRef(function ProductForm({
     fetch(`${resolveApiBaseUrl().replace(/\/$/, '')}/config`)
       .then((r) => r.json())
       .then((body) => {
-        if (!cancelled) setPrintHelperUrl((body?.data?.printHelperUrl ?? '').trim());
+        if (cancelled) return;
+        const url = (body?.data?.printHelperUrl ?? '').trim() || 'http://127.0.0.1:9100';
+        setPrintHelperUrl(url);
       })
-      .catch(() => {});
+      .catch(() => {
+        if (!cancelled) setPrintHelperUrl('http://127.0.0.1:9100');
+      });
     return () => {
       cancelled = true;
     };
@@ -1848,7 +1852,7 @@ export const ProductForm = React.forwardRef(function ProductForm({
   const [errors, setErrors] = useState({});
   const [calculatedVolume, setCalculatedVolume] = useState('');
   const [allAttributes, setAllAttributes] = useState([]);
-  /** Связи ERP→МП по категориям: { [categoryId]: { [attributeId]: mp_links } } */
+  /** Связи MySell→МП по категориям: { [categoryId]: { [attributeId]: mp_links } } */
   const [categoryMpLinksOverlay, setCategoryMpLinksOverlay] = useState({});
   const [ozonAttributes, setOzonAttributes] = useState([]);
   const [ozonAttributesLoading, setOzonAttributesLoading] = useState(false);
@@ -1869,7 +1873,7 @@ export const ProductForm = React.forwardRef(function ProductForm({
   const [ozonAttributesError, setOzonAttributesError] = useState('');
   /** Пара desc/type после ответа GET marketplace-attributes (бэкенд разрешает один id по дереву Ozon) */
   const [ozonResolvedPair, setOzonResolvedPair] = useState({ descId: null, typeId: 0 });
-  /** Схема и пара типа с живой карточки Ozon (может отличаться от сопоставления ERP) */
+  /** Схема и пара типа с живой карточки Ozon (может отличаться от сопоставления MySell) */
   const [ozonLiveTypeAttributes, setOzonLiveTypeAttributes] = useState([]);
   const [ozonLivePair, setOzonLivePair] = useState({ descId: null, typeId: 0 });
   const [ozonLiveFetchedAttributes, setOzonLiveFetchedAttributes] = useState([]);
@@ -1931,7 +1935,7 @@ export const ProductForm = React.forwardRef(function ProductForm({
   /** Раскрыт ли сырой ответ API YM */
   const [ymShowAllFields, setYmShowAllFields] = useState(false);
   const [mpContentRatings, setMpContentRatings] = useState({});
-  // Images (ERP storage + targeting marketplaces)
+  // Images (MySell storage + targeting marketplaces)
   const [productImages, setProductImages] = useState([]);
   const [imageLightboxIndex, setImageLightboxIndex] = useState(null);
   const [imageUploadLoading, setImageUploadLoading] = useState(false);
@@ -2333,7 +2337,7 @@ export const ProductForm = React.forwardRef(function ProductForm({
           )
         : {};
       setWbAttributeValues(wbAttrs);
-      // Если габариты товара в ERP пустые — подставить из характеристик предмета WB (см → мм)
+      // Если габариты товара в MySell пустые — подставить из характеристик предмета WB (см → мм)
       const itemL = wbAttrs[WB_ITEM_DIM_CHARC.length];
       const itemW = wbAttrs[WB_ITEM_DIM_CHARC.width];
       const itemH = wbAttrs[WB_ITEM_DIM_CHARC.height];
@@ -2778,7 +2782,7 @@ export const ProductForm = React.forwardRef(function ProductForm({
     return { ozonCategoryId: ozon, ozonTypeId: Number.isFinite(typeId) ? typeId : 0 };
   }, [formData.categoryId, categoryResolvedForMappings]);
 
-  /** Есть ли в сопоставлении ERP→Ozon хотя бы ozon или полная пара полей (чтобы запросить схему атрибутов с API) */
+  /** Есть ли в сопоставлении MySell→Ozon хотя бы ozon или полная пара полей (чтобы запросить схему атрибутов с API) */
   const hasOzonMarketplaceMapping = useMemo(() => {
     const cid = formData.categoryId ? String(formData.categoryId) : '';
     if (!cid) return false;
@@ -3884,7 +3888,7 @@ export const ProductForm = React.forwardRef(function ProductForm({
       if (name) next.mp_ozon_name = name;
       if (description) next.mp_ozon_description = description;
       if (brand) next.mp_ozon_brand = brand;
-      // Ozon depth/width/height — мм; weight — г. Всегда в ozon_draft; в ERP — при связи.
+      // Ozon depth/width/height — мм; weight — г. Всегда в ozon_draft; в MySell — при связи.
       const dx = data.dimension_x ?? data.width;
       const dy = data.dimension_y ?? data.height;
       const dz = data.dimension_z ?? data.depth ?? data.length;
@@ -3912,7 +3916,7 @@ export const ProductForm = React.forwardRef(function ProductForm({
       const erpHeight = toNum(prev.height);
       const erpWeight = toNum(prev.weight);
       // Если Ozon не вернул габариты (часто 0 в attrs), берём упаковку с «Основного» в draft —
-      // иначе в мин. ценах «нет габаритов» при заполненных ERP L×W×H.
+      // иначе в мин. ценах «нет габаритов» при заполненных MySell L×W×H.
       const lengthF = length ?? erpLength;
       const widthF = width ?? erpWidth;
       const heightF = height ?? erpHeight;
@@ -4367,7 +4371,7 @@ export const ProductForm = React.forwardRef(function ProductForm({
       const resolvedOfferId = String(data.offerId ?? offerId).trim();
       const name = data.name != null ? String(data.name).trim() : '';
       const description = data.description != null ? String(data.description).trim() : '';
-      // YM API: weightDimensions в см / кг → ERP мм / г
+      // YM API: weightDimensions в см / кг → MySell мм / г
       const dimsErp = ymWeightDimensionsToErp(data.weightDimensions);
       const countries = Array.isArray(data.manufacturerCountries) ? data.manufacturerCountries : [];
       const country = countries.map((c) => String(c || '').trim()).find(Boolean) || '';
@@ -4423,7 +4427,7 @@ export const ProductForm = React.forwardRef(function ProductForm({
             next.country_of_origin = country;
           }
         }
-        // Габариты: в ym_draft всегда; в ERP — только если связь dimensions↔ym
+        // Габариты: в ym_draft всегда; в MySell — только если связь dimensions↔ym
         if (data.weightDimensions && typeof data.weightDimensions === 'object') {
           const prevDraft =
             next.ym_draft && typeof next.ym_draft === 'object' && !Array.isArray(next.ym_draft)
@@ -5413,7 +5417,7 @@ export const ProductForm = React.forwardRef(function ProductForm({
 
   /**
    * Артикул продавца на вкладке Ozon/WB/YM: связь вкл. → зеркало Main / атрибута категории.
-   * Правка на МП отвязывает sku→МП и зеркало ERP-атрибута на vendorCode, иначе поле «не сохраняется».
+   * Правка на МП отвязывает sku→МП и зеркало MySell-атрибута на vendorCode, иначе поле «не сохраняется».
    */
   const handleMpSkuMetaChange = useCallback((mp, value) => {
     const code = String(mp || '').toLowerCase();
@@ -5430,7 +5434,7 @@ export const ProductForm = React.forwardRef(function ProductForm({
       let links = prev.mp_field_links;
       // Артикул продавца МП — ключ карточки: пишем только в поле МП.
       // Main SKU не трогаем (иначе «Сохранить» меняет Основное, а после F5
-      // связь категории снова путает значения). Отвязываем зеркало ERP-атрибута.
+      // связь категории снова путает значения). Отвязываем зеркало MySell-атрибута.
       if (offerId && Array.isArray(categoryAttributes) && categoryAttributes.length) {
         const erp = findErpAttrLinkedToMpTarget(
           categoryAttributes,
@@ -5916,7 +5920,7 @@ export const ProductForm = React.forwardRef(function ProductForm({
 
   const handlePushCard = async (marketplace) => {
     if (!currentProduct?.id) {
-      setPushCardError('Сначала сохраните товар в ERP (кнопка «Сохранить» внизу формы).');
+      setPushCardError('Сначала сохраните товар в MySell (кнопка «Сохранить» внизу формы).');
       return;
     }
     const productPatch = buildProductSubmitPayload();
@@ -6020,7 +6024,7 @@ export const ProductForm = React.forwardRef(function ProductForm({
         setPushCardMessage(text || 'Карточка отправлена, но Ozon вернул замечания');
       } else {
         setPushCardMessage(
-          (text ? `${text}\n` : '') + 'Изменения сохранены в ERP и отправлены в кабинет маркетплейса.'
+          (text ? `${text}\n` : '') + 'Изменения сохранены в MySell и отправлены в кабинет маркетплейса.'
         );
         refreshMpBaselineFromState(
           formData,
@@ -6081,7 +6085,7 @@ export const ProductForm = React.forwardRef(function ProductForm({
 
   const handleGenerateRichContent = async (marketplace, linksOverride = null) => {
     if (!currentProduct?.id) {
-      setRichContentError('Сначала сохраните товар в ERP.');
+      setRichContentError('Сначала сохраните товар в MySell.');
       return;
     }
     const productPatch = buildProductSubmitPayload();
@@ -6190,7 +6194,7 @@ export const ProductForm = React.forwardRef(function ProductForm({
 
   const handleGenerateVideoCover = async () => {
     if (!currentProduct?.id) {
-      alert('Сначала сохраните товар');
+      appNotify('Сначала сохраните товар');
       return;
     }
     setVideoCoverLoading(true);
@@ -7728,7 +7732,7 @@ export const ProductForm = React.forwardRef(function ProductForm({
       const names = formatDirtyMpList(dirtyMpsForPush);
       const shouldPush =
         forceAskPush ||
-        window.confirm(
+        await appConfirm(
           `Изменены поля карточки: ${names}.\n\nОтправить эти изменения на маркетплейсы?`
         );
       if (shouldPush) {
@@ -7737,7 +7741,7 @@ export const ProductForm = React.forwardRef(function ProductForm({
           const detail = (pushResult.failed || [])
             .map((r) => `${MP_LABELS[r.marketplace] || r.marketplace}: ${r.error || 'ошибка'}`)
             .join('\n');
-          alert(`Сохранено в ERP, но отправка на МП частично не удалась:\n${detail}`);
+          appNotify(`Сохранено в MySell, но отправка на МП частично не удалась:\n${detail}`);
         } else {
           setPushCardMessage(`Изменения отправлены на ${names}.`);
         }
@@ -7859,7 +7863,7 @@ export const ProductForm = React.forwardRef(function ProductForm({
         return true;
       }
       const names = formatDirtyMpList(dirtyMps);
-      const savePush = window.confirm(
+      const savePush = await appConfirm(
         `Есть несохранённые изменения полей МП (${names}).\n\nСохранить и отправить на маркетплейсы?`
       );
       if (savePush) {
@@ -7870,7 +7874,7 @@ export const ProductForm = React.forwardRef(function ProductForm({
           return false;
         }
       }
-      const discard = window.confirm('Закрыть без сохранения изменений полей маркетплейсов?');
+      const discard = await appConfirm('Закрыть без сохранения изменений полей маркетплейсов?');
       if (discard) {
         onCancelRef.current?.();
         return true;
@@ -7912,6 +7916,11 @@ export const ProductForm = React.forwardRef(function ProductForm({
         {product?.id ? <ProductStorageBlock productId={product.id} /> : null}
         <div className="product-form-block">
         <h4 className="product-form-block__title">Главные атрибуты</h4>
+        {!currentProduct?.id ? (
+          <p className="text-muted small mb-2">
+            Для старта достаточно названия и артикула. Категорию, фото и МП можно заполнить после создания.
+          </p>
+        ) : null}
         <div className="row g-2">
         <div className="col-md-9">
           <MpFieldLabel
@@ -8028,7 +8037,7 @@ export const ProductForm = React.forwardRef(function ProductForm({
           🖼️ Изображения товара
         </h3>
         <div style={{ fontSize: '11px', color: 'var(--muted)', marginBottom: '12px' }}>
-          Карточки перетаскивайте для порядка (первое — главное в ERP). Файлы с компьютера — в пунктирную область или на карточку.
+          Карточки перетаскивайте для порядка (первое — главное в MySell). Файлы с компьютера — в пунктирную область или на карточку.
           ★ — главное фото на включённых рядом площадках; на каждом МП звезда только у одного кадра.
           Бейджи Oz / WB / Я — где использовать фото. Под фото — <strong>Сделать 3:4</strong>; после неё можно <strong>Вернуть оригинал</strong>.
         </div>
@@ -8648,7 +8657,7 @@ export const ProductForm = React.forwardRef(function ProductForm({
             value={formData.tn_ved_code || ''}
             onChange={(code) => handleChange('tn_ved_code', code)}
             marketplaceContext={tnVedMarketplaceContext}
-            hint="Код карточки товара: подставится в характеристики ТН ВЭД ERP/МП и уйдёт при отправке карточек. Выберите из классификатора ЕАЭС."
+            hint="Код карточки товара: подставится в характеристики ТН ВЭД MySell/МП и уйдёт при отправке карточек. Выберите из классификатора ЕАЭС."
             error={errors.tn_ved_code}
           />
         </div>
@@ -9177,7 +9186,7 @@ export const ProductForm = React.forwardRef(function ProductForm({
                           border: 0,
                           background: 'transparent',
                           padding: 0,
-                          color: generating ? 'var(--muted)' : '#2563eb',
+                          color: generating ? 'var(--muted)' : 'var(--brand, #1faa6e)',
                           cursor: generating ? 'wait' : 'pointer',
                           fontSize: '13px',
                           lineHeight: 1,
@@ -9291,7 +9300,7 @@ export const ProductForm = React.forwardRef(function ProductForm({
                       border: 0,
                       background: 'transparent',
                       padding: 0,
-                      color: generating ? 'var(--muted)' : '#2563eb',
+                      color: generating ? 'var(--muted)' : 'var(--brand, #1faa6e)',
                       cursor: generating ? 'wait' : 'pointer',
                       fontSize: '13px',
                       lineHeight: 1,
@@ -9401,7 +9410,7 @@ export const ProductForm = React.forwardRef(function ProductForm({
                   !String(formData.sku_ozon || formData.sku || '').trim()
                 )
               }
-              title={!currentProduct?.id ? 'Сначала сохраните товар' : 'Скачать только изображения с Ozon в галерею ERP'}
+              title={!currentProduct?.id ? 'Сначала сохраните товар' : 'Скачать только изображения с Ozon в галерею MySell'}
             >
               {mpImagesPullLoading === 'ozon' ? 'Изображения…' : 'Загрузка изображений'}
             </Button>
@@ -9707,7 +9716,7 @@ export const ProductForm = React.forwardRef(function ProductForm({
                   )}
                   {ozonLiveTypeMismatch && (
                     <div className="alert alert-info py-2 mb-2" style={{ fontSize: '12px' }}>
-                      Тип товара на карточке Ozon отличается от сопоставления категории ERP — показаны характеристики с Ozon (включая пустые поля вроде формы и диаметра).
+                      Тип товара на карточке Ozon отличается от сопоставления категории MySell — показаны характеристики с Ozon (включая пустые поля вроде формы и диаметра).
                     </div>
                   )}
                   {ozonAttributesError && ozonRestFormAttrs.length === 0 && ozonPrimaryFormAttrs.length === 0 ? (
@@ -10018,7 +10027,7 @@ export const ProductForm = React.forwardRef(function ProductForm({
                   ).trim()
                 )
               }
-              title={!currentProduct?.id ? 'Сначала сохраните товар' : 'Скачать только изображения с WB в галерею ERP'}
+              title={!currentProduct?.id ? 'Сначала сохраните товар' : 'Скачать только изображения с WB в галерею MySell'}
             >
               {mpImagesPullLoading === 'wb' ? 'Изображения…' : 'Загрузка изображений'}
             </Button>
@@ -10330,7 +10339,7 @@ export const ProductForm = React.forwardRef(function ProductForm({
                     </div>
                   ) : !effectiveWbSubjectId || effectiveWbSubjectId <= 0 ? (
                     <div className="alert alert-warning py-2 mb-0" style={{ fontSize: '12px' }}>
-                      Нет subjectId WB. Заполните сопоставление в категории ERP или нажмите «Обновить данные с WB».
+                      Нет subjectId WB. Заполните сопоставление в категории MySell или нажмите «Обновить данные с WB».
                     </div>
                   ) : (
                     <div className="text-muted" style={{ fontSize: '12px' }}>
@@ -10392,7 +10401,7 @@ export const ProductForm = React.forwardRef(function ProductForm({
                 !currentProduct?.id ||
                 !String(formData.sku_ym || formData.sku || '').trim()
               }
-              title={!currentProduct?.id ? 'Сначала сохраните товар' : 'Скачать только изображения с Я.Маркета в галерею ERP'}
+              title={!currentProduct?.id ? 'Сначала сохраните товар' : 'Скачать только изображения с Я.Маркета в галерею MySell'}
             >
               {mpImagesPullLoading === 'ym' ? 'Изображения…' : 'Загрузка изображений'}
             </Button>
@@ -11076,10 +11085,6 @@ export const ProductForm = React.forwardRef(function ProductForm({
                   : 'Печать стикера по шаблону категории'
               }
               onClick={() => {
-                if (!canUsePrintHelper(printHelperUrl)) {
-                  openProductLabelPrintTab(currentProduct.id);
-                  return;
-                }
                 printProductLabel(currentProduct.id);
               }}
             >
@@ -11087,7 +11092,7 @@ export const ProductForm = React.forwardRef(function ProductForm({
             </Button>
           ) : null}
           <Button type="submit" form={productFormDomId} variant="primary">
-            Сохранить
+            {currentProduct?.id ? 'Сохранить' : 'Создать'}
           </Button>
           {labelPrintError ? (
             <span className="product-form__label-print-error" role="alert">

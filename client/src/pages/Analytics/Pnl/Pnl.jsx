@@ -23,6 +23,8 @@ import {
 import '../SalesAnalytics/SalesAnalytics.css';
 import '../ProductDynamics/ProductDynamics.css';
 
+import { appConfirm } from '../../../utils/uiFeedback.js';
+
 const MONTH_NAMES = ['янв', 'фев', 'мар', 'апр', 'май', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек'];
 
 function monthLabel(ym) {
@@ -371,7 +373,7 @@ function ExpensesEditor({ organizations, onChanged }) {
   };
 
   const remove = async (it) => {
-    if (!window.confirm(`Удалить расход «${it.category}${it.description ? `: ${it.description}` : ''}»?`)) return;
+    if (!await appConfirm(`Удалить расход «${it.category}${it.description ? `: ${it.description}` : ''}»?`)) return;
     try {
       await salesAnalyticsApi.deleteExpense(it.id);
       await loadList();

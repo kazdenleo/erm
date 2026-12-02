@@ -1,28 +1,32 @@
 import { useState } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Image, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAuth } from '../context/AuthContext';
 import { errorMessage } from '../api/client';
 import { Banner, Button, Card, Field, Loading } from '../ui/components';
 import { colors } from '../ui/theme';
 
+const logoSource = require('../../assets/logo.png');
+
+const DEFAULT_SERVER = 'https://mysell.su';
+
 export default function LoginScreen() {
-  const { status, serverUrl } = useAuth();
+  const { status } = useAuth();
   if (status === 'loading') return <Loading text="Подключение к серверу…" />;
-  return <LoginForm initialServer={serverUrl} />;
+  return <LoginForm />;
 }
 
-function LoginForm({ initialServer }) {
+function LoginForm() {
   const { status, bootError, retry, signIn } = useAuth();
-  const [server, setServer] = useState(initialServer);
+  const server = String(process.env.EXPO_PUBLIC_API_URL || DEFAULT_SERVER).replace(/\/+$/, '');
   const [login, setLogin] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
 
   const submit = async () => {
-    if (!server.trim() || !login.trim() || !password) {
-      setError('Заполните адрес сервера, логин и пароль');
+    if (!login.trim() || !password) {
+      setError('Заполните логин и пароль');
       return;
     }
     setBusy(true);
@@ -41,7 +45,8 @@ function LoginForm({ initialServer }) {
       <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
           <View style={styles.header}>
-            <Text style={styles.title}>MySell Склад</Text>
+            <Image source={logoSource} style={styles.logo} accessibilityLabel="MySell" />
+            <Text style={styles.title}>MySell</Text>
             <Text style={styles.subtitle}>Сборка заказов и приёмка товара</Text>
           </View>
 
@@ -54,22 +59,14 @@ function LoginForm({ initialServer }) {
 
           <Card style={styles.gap}>
             <Field
-              label="Адрес сервера"
-              value={server}
-              onChangeText={setServer}
-              placeholder="192.168.1.10:3001 или https://erp.example.ru"
-              autoCapitalize="none"
-              autoCorrect={false}
-              keyboardType="url"
-            />
-            <Field
               label="Email или телефон"
               value={login}
               onChangeText={setLogin}
               autoCapitalize="none"
               autoCorrect={false}
-              keyboardType="email-address"
+              keyboardType="default"
               textContentType="username"
+              autoComplete="username"
             />
             <Field
               label="Пароль"
@@ -93,7 +90,13 @@ const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.bg },
   flex: { flex: 1 },
   content: { padding: 20, gap: 16, flexGrow: 1, justifyContent: 'center' },
-  header: { alignItems: 'center', marginBottom: 8, gap: 4 },
+  header: { alignItems: 'center', marginBottom: 8, gap: 8 },
+  logo: {
+    width: 88,
+    height: 88,
+    borderRadius: 20,
+    marginBottom: 4,
+  },
   title: { fontSize: 30, fontWeight: '700', color: colors.text },
   subtitle: { fontSize: 16, color: colors.muted },
   gap: { gap: 14 },

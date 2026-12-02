@@ -39,7 +39,7 @@ export function EditableAttributeEditorModal({
   return (
     <Modal isOpen={isOpen} onClose={onClose} title={attr.name || 'Редактирование'} size="large" scrollable>
       <div key={openKey}>
-        <label className="form-label small text-muted">Значение в ERP</label>
+        <label className="form-label small text-muted">Значение в MySell</label>
         <textarea
           className="form-control"
           rows={10}

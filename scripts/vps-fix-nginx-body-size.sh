@@ -35,7 +35,7 @@ if 'client_max_body_size' in text:
         print('already has client_max_body_size 512m')
     text = text2
 else:
-    needle = f'server_name dttrade.ru www.dttrade.ru;{nl}'
+    needle = f'server_name mysell.su www.mysell.su;{nl}'
     if needle not in text:
         m = re.search(r'(server_name[^\n]*;\r?\n)', text)
         if not m:

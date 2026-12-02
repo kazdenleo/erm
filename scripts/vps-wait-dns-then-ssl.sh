@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Ждёт, пока DNS dttrade.ru укажет на этот сервер, затем выпускает SSL.
+# Ждёт, пока DNS mysell.su укажет на этот сервер, затем выпускает SSL.
 # nohup: bash /opt/erm/scripts/vps-wait-dns-then-ssl.sh >/tmp/erm-ssl-wait.log 2>&1 &
 set -uo pipefail
 
 APP_ROOT="${APP_ROOT:-/opt/erm}"
-DOMAIN="${DOMAIN:-dttrade.ru}"
+DOMAIN="${DOMAIN:-mysell.su}"
 LOG="${SSL_WAIT_LOG:-/tmp/erm-ssl-wait.log}"
 MAX_HOURS="${SSL_WAIT_HOURS:-48}"
 SLEEP_SEC="${SSL_WAIT_SLEEP:-60}"

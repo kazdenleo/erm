@@ -223,7 +223,7 @@ export const productsApi = {
     return response.data;
   },
 
-  /** Загрузка карточек по списку ERP id (batch + getById для пропущенных). */
+  /** Загрузка карточек по списку MySell id (batch + getById для пропущенных). */
   getManyByIds: async function getManyByIds(ids, options = {}) {
     const uniqueIds = [...new Set(
       (Array.isArray(ids) ? ids : [])
@@ -280,7 +280,7 @@ export const productsApi = {
     return response.data;
   },
 
-  /** DISTINCT ERP-категории по фильтрам списка (столбцы МП в массовом редактировании). */
+  /** DISTINCT MySell-категории по фильтрам списка (столбцы МП в массовом редактировании). */
   getDistinctUserCategoryIds: async (options = {}) => {
     const params = { ...(options.cacheBust ? { _t: Date.now() } : {}) };
     if (options.organizationId != null && options.organizationId !== '') {
@@ -331,7 +331,7 @@ export const productsApi = {
     if (options.organizationId != null && options.organizationId !== '') params.organizationId = options.organizationId;
     if (options.categoryId != null && options.categoryId !== '') params.categoryId = options.categoryId;
     if (options.search != null && options.search !== '') params.search = options.search;
-    /** false — только ERP; иначе — полный набор колонок МП */
+    /** false — только MySell; иначе — полный набор колонок МП */
     params.includeMp = options.includeMp === false ? '0' : '1';
     const response = await api.get('/products/export/excel', {
       params: Object.keys(params).length ? params : undefined,
@@ -549,7 +549,7 @@ export const productsApi = {
   },
 
   /**
-   * Отправить карточку на МП. При productPatch сначала сохраняет поля в ERP (тот же запрос).
+   * Отправить карточку на МП. При productPatch сначала сохраняет поля в MySell (тот же запрос).
    * @param {object|null} [productPatch]
    */
   pushCard: async (productId, marketplace, productPatch = null) => {
@@ -585,7 +585,7 @@ export const productsApi = {
   },
 
   /**
-   * Обновить карточку ERP данными с маркетплейса (ozon | wb | ym | all).
+   * Обновить карточку MySell данными с маркетплейса (ozon | wb | ym | all).
    */
   pullCard: async (productId, marketplace) => {
     const id = encodeURIComponent(String(productId));
@@ -595,7 +595,7 @@ export const productsApi = {
   },
 
   /**
-   * Только изображения с МП → галерея ERP (без обновления полей карточки).
+   * Только изображения с МП → галерея MySell (без обновления полей карточки).
    */
   pullImages: async (productId, marketplace) => {
     const id = encodeURIComponent(String(productId));
@@ -619,7 +619,7 @@ export const productsApi = {
   },
 
   /**
-   * Массовое обновление карточек ERP данными с маркетплейсов.
+   * Массовое обновление карточек MySell данными с маркетплейсов.
    * @param {{ productIds: number[], marketplaces: string|string[] }} payload
    */
   pullCardBulk: async (payload, opts) => postMarketplaceCardBulk('/products/pull-card', payload, opts),

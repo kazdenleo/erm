@@ -10,6 +10,8 @@ import { Modal } from '../../components/common/Modal/Modal';
 import { BrandForm } from '../../components/forms/BrandForm/BrandForm';
 import './Brands.css';
 
+import { appConfirm, appNotify } from '../../utils/uiFeedback.js';
+
 export function Brands() {
   const { brands, loading, error, createBrand, updateBrand, deleteBrand } = useBrands();
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -36,17 +38,17 @@ export function Brands() {
       setEditingBrand(null);
     } catch (error) {
       console.error('Error saving brand:', error);
-      alert('Ошибка сохранения бренда: ' + error.message);
+      appNotify('Ошибка сохранения бренда: ' + error.message);
     }
   };
 
   const handleDelete = async (id) => {
-    if (window.confirm('Вы уверены, что хотите удалить этот бренд?')) {
+    if (await appConfirm('Вы уверены, что хотите удалить этот бренд?')) {
       try {
         await deleteBrand(id);
       } catch (error) {
         console.error('Error deleting brand:', error);
-        alert('Ошибка удаления бренда: ' + error.message);
+        appNotify('Ошибка удаления бренда: ' + error.message);
       }
     }
   };
@@ -61,14 +63,17 @@ export function Brands() {
 
   return (
     <div className="card">
-      <h1 className="title">🏷️ Бренды</h1>
+      <h1 className="title">Бренды</h1>
       <p className="subtitle">Сопоставление с брендами Ozon, Wildberries и Яндекс.Маркета</p>
 
       <div className="brands-list" style={{marginTop: '16px'}}>
         {brands.length === 0 ? (
           <div className="empty-state">
             <p>Брендов пока нет</p>
-            <Button onClick={handleCreate}>Добавить первый бренд</Button>
+            <p className="empty-state__hint">Добавьте бренд и при необходимости сопоставьте его с маркетплейсами.</p>
+            <div className="empty-state__actions">
+              <Button variant="primary" onClick={handleCreate}>Добавить бренд</Button>
+            </div>
           </div>
         ) : (
           <div>
@@ -97,17 +102,19 @@ export function Brands() {
                       variant="secondary" 
                       size="small"
                       onClick={() => handleEdit(brand)}
+                      aria-label="Изменить"
                       style={{padding: '6px 12px', fontSize: '12px'}}
                     >
-                      ✏️
+                      Изменить
                     </Button>
                     <Button 
                       variant="secondary" 
                       size="small"
                       onClick={() => handleDelete(brand.id)}
+                      aria-label="Удалить"
                       style={{padding: '6px 12px', fontSize: '12px', color: '#fca5a5', borderColor: '#fca5a5'}}
                     >
-                      🗑️
+                      Удалить
                     </Button>
                   </div>
                 </div>
@@ -118,7 +125,7 @@ export function Brands() {
       </div>
 
       <div className="actions" style={{marginTop: '16px'}}>
-        <Button variant="primary" onClick={handleCreate}>➕ Добавить бренд</Button>
+        <Button variant="primary" onClick={handleCreate}>Добавить бренд</Button>
       </div>
 
       <Modal

@@ -11,6 +11,8 @@ const router = express.Router();
 
 router.use(requireAuth);
 
+router.get('/settings', wrapAsync(controller.getSettings));
+router.put('/settings', wrapAsync(controller.updateSettings));
 router.get('/', wrapAsync(controller.listNews));
 router.post('/read-all', wrapAsync(controller.markAllRead));
 router.get('/:id', wrapAsync(controller.getNews));

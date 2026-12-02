@@ -128,6 +128,7 @@ export default function AddressTransferOutScreen() {
             quantity: qty,
             fromLocationId,
             fromLocationCode,
+            availableOnSource: maxInCell,
           },
         ];
       });
@@ -155,13 +156,22 @@ export default function AddressTransferOutScreen() {
         if (r.type === 'location' || r.location) {
           scanOk();
           const items = (r.items || []).filter((it) => it?.productId && Number(it.quantity) > 0);
+          const assigned = (Array.isArray(r.assigned) ? r.assigned : []).filter((it) => it?.productId);
           const loc = r.location;
-          setCell({ location: loc, items });
+          setCell({ location: loc, items, assigned });
           const drafts = {};
           for (const it of items) drafts[it.productId] = String(it.quantity);
           setDraftQty(drafts);
           if (items.length === 0) {
-            setMessage({ kind: 'error', text: `Ячейка ${loc?.code || code} пуста` });
+            setMessage({
+              kind: 'error',
+              text:
+                assigned.length > 0
+                  ? `Ячейка ${loc?.code || code}: закреплено ${assigned
+                      .map((a) => a.sku)
+                      .join(', ')}, остатка нет — сначала положите товар в ячейку`
+                  : `Ячейка ${loc?.code || code} пуста`,
+            });
             return;
           }
           if (items.length === 1) {
@@ -257,7 +267,16 @@ export default function AddressTransferOutScreen() {
 
   if (warehouses === null) return <Loading text="Загружаем склады…" />;
 
-  const destName = destWarehouses.find((w) => String(w.id) === String(toWarehouseId))?.name;
+  const sourceName =
+    sourceWarehouses.find((w) => String(w.id) === String(fromWarehouseId))?.name ||
+    `Склад #${fromWarehouseId || '?'}`;
+  const destName =
+    destWarehouses.find((w) => String(w.id) === String(toWarehouseId))?.name ||
+    `Склад #${toWarehouseId || '?'}`;
+  const formatPlace = (whName, cellCode) => {
+    const cell = String(cellCode || '').trim();
+    return cell ? `${whName} · ${cell}` : whName;
+  };
 
   return (
     <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
@@ -333,7 +352,13 @@ export default function AddressTransferOutScreen() {
                   disabled={busy}
                 />
               </View>
-              {(cell.items || []).length === 0 ? <Text style={styles.muted}>Пусто</Text> : null}
+              {(cell.items || []).length === 0 ? (
+                <Text style={styles.muted}>
+                  {(cell.assigned || []).length > 0
+                    ? `Закреплено: ${(cell.assigned || []).map((a) => a.sku).join(', ')} (остаток 0)`
+                    : 'Пусто'}
+                </Text>
+              ) : null}
               {(cell.items || []).length > 1 ? (
                 <Text style={styles.muted}>Выберите товар</Text>
               ) : null}
@@ -392,9 +417,15 @@ export default function AddressTransferOutScreen() {
               <Text style={styles.section}>В документе ({lines.length})</Text>
               {lines.map((l) => (
                 <View key={lineKey(l.productId, l.fromLocationId)} style={styles.lineRow}>
-                  <Text style={styles.itemTitle}>
-                    {l.fromLocationCode || '—'} → {l.sku} · {l.quantity} шт
-                  </Text>
+                  <View style={{ flex: 1, gap: 2 }}>
+                    <Text style={styles.itemTitle}>
+                      {l.sku} · {l.quantity}
+                      {l.availableOnSource != null ? ` из ${l.availableOnSource}` : ''} шт
+                    </Text>
+                    <Text style={styles.muted}>
+                      {formatPlace(sourceName, l.fromLocationCode)} → {formatPlace(destName, null)}
+                    </Text>
+                  </View>
                   <Button
                     title="Убрать"
                     variant="secondary"
@@ -414,7 +445,6 @@ export default function AddressTransferOutScreen() {
                   />
                 </View>
               ))}
-              <Text style={styles.muted}>→ {destName || '…'}</Text>
               <Button
                 title={busy ? 'Оформляю…' : 'Создать документ перемещения'}
                 onPress={submit}
@@ -442,7 +472,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.border,
   },
-  optionActive: { borderColor: colors.primary, backgroundColor: '#EEF5FF' },
+  optionActive: { borderColor: colors.primary, backgroundColor: colors.primarySoft },
   optionText: { fontSize: 16, color: colors.text },
   optionTextActive: { fontWeight: '700', color: colors.primary },
   rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
@@ -454,7 +484,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.border,
   },
-  itemRowActive: { borderColor: colors.primary, backgroundColor: '#EEF5FF' },
+  itemRowActive: { borderColor: colors.primary, backgroundColor: colors.primarySoft },
   itemTitle: { fontSize: 16, fontWeight: '600', color: colors.text },
   itemTitleActive: { color: colors.primary },
   lineRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },

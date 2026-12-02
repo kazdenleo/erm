@@ -14,6 +14,8 @@ import { purchasesApi } from '../../services/purchases.api';
 import { getApiErrorMessage } from '../../utils/apiErrorMessage.js';
 import { playEventSound, SOUND_EVENTS } from '../../utils/soundSettings';
 
+import { appConfirm } from '../../utils/uiFeedback.js';
+
 const MULTIPLIERS = [1, 5, 10, 20];
 
 const CARGO_PLACE_STATUS_LABEL = {
@@ -201,7 +203,7 @@ export function PurchaseCargoReceive({
           place &&
           (place.status === 'accepted' || place.status === 'opened' || place.status === 'closed')
         ) {
-          if (window.confirm(`Грузоместо «${code}» уже принято.\n\nПерейти к приёмке товара из него?`)) {
+          if (await appConfirm(`Грузоместо «${code}» уже принято.\n\nПерейти к приёмке товара из него?`)) {
             await openPlacePanel(res.placeId);
           } else {
             focusProductScanAfterPlace();
@@ -240,7 +242,7 @@ export function PurchaseCargoReceive({
           const errCode = purchaseCargoErrorCode(e);
           if (errCode === 'PRODUCT_BARCODE') {
             if (
-              window.confirm(
+              await appConfirm(
                 `${getApiErrorMessage(e, 'Похоже на штрихкод товара')}.\n\nВсё равно принять как грузоместо?`
               )
             ) {
@@ -308,7 +310,7 @@ export function PurchaseCargoReceive({
             if (
               Number.isFinite(otherId) &&
               otherId > 0 &&
-              window.confirm('Это штрихкод другого грузоместа. Закрыть текущее и перейти к нему?')
+              await appConfirm('Это штрихкод другого грузоместа. Закрыть текущее и перейти к нему?')
             ) {
               try {
                 if (placeData?.place?.status === 'opened') {
@@ -380,7 +382,7 @@ export function PurchaseCargoReceive({
   const removePlace = async (place) => {
     if (!place?.id || !editable || busy) return;
     if (
-      !window.confirm(
+      !await appConfirm(
         `Удалить грузоместо «${place.barcode}»? Можно только если в нём ещё нет принятого товара.`
       )
     ) {
@@ -400,7 +402,7 @@ export function PurchaseCargoReceive({
   const closeActivePlace = async () => {
     if (!activePlaceId) return;
     const items = placeData?.items || [];
-    if (items.length === 0 && !window.confirm('Грузоместо пустое. Закрыть место без товара?')) {
+    if (items.length === 0 && !await appConfirm('Грузоместо пустое. Закрыть место без товара?')) {
       return;
     }
     await runBusy(async () => {
@@ -430,7 +432,7 @@ export function PurchaseCargoReceive({
     if (withoutItems) warnings.push(`Мест без разбора товара: ${withoutItems}.`);
     if (inProgress) warnings.push(`Не закрыто мест: ${inProgress}.`);
     if (
-      !window.confirm(
+      !await appConfirm(
         [`Оформить приёмку? Будет оприходовано ${receipt.scannedTotal} шт.`, ...warnings]
           .filter(Boolean)
           .join('\n')
@@ -713,12 +715,14 @@ export function PurchaseCargoReceive({
                                   <Button
                                     variant="secondary"
                                     disabled={busy}
-                                    onClick={() =>
-                                      item.quantity <= 1
-                                        ? window.confirm(`Убрать «${item.name}» из грузоместа?`) &&
-                                          changeItemQty(item, 0)
-                                        : changeItemQty(item, item.quantity - 1)
-                                    }
+                                    onClick={async () => {
+                                      if (item.quantity <= 1) {
+                                        if (!(await appConfirm(`Убрать «${item.name}» из грузоместа?`))) return;
+                                        changeItemQty(item, 0);
+                                        return;
+                                      }
+                                      changeItemQty(item, item.quantity - 1);
+                                    }}
                                   >
                                     −
                                   </Button>

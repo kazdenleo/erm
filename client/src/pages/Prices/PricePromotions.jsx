@@ -67,14 +67,25 @@ function tabCountLabel(erpCount, mpCount) {
   if (mp == null) return ` (${erp})`;
   if (erp == null) return ` (${mp} на МП)`;
   if (erp === mp) return ` (${erp})`;
-  return ` (${erp} в ERP · ${mp} на МП)`;
+  return ` (${erp} в MySell · ${mp} на МП)`;
 }
 
 function joinTitle(row) {
   if (row?.join_block_reason === 'below_floor') return 'Цена входа ниже минимальной — продажа в минус';
   if (row?.join_block_reason === 'no_floor') return 'Минимальная цена не посчитана — вход закрыт';
   if (row?.join_block_reason === 'no_entry_price') return 'Нет цены входа';
+  if (row?.join_block_reason === 'negative_profit') return 'Прогноз прибыли отрицательный — вход закрыт';
   return 'Войти в акцию';
+}
+
+function joinButtonLabel(row, busy) {
+  if (busy) return '...';
+  if (!row?.join_block_reason) return 'Войти';
+  if (row.join_block_reason === 'below_floor') return 'Ниже мин.';
+  if (row.join_block_reason === 'no_floor') return 'Нет мин.';
+  if (row.join_block_reason === 'no_entry_price') return 'Нет цены';
+  if (row.join_block_reason === 'negative_profit') return 'Убыток';
+  return 'Закрыто';
 }
 
 function positivePrice(value) {
@@ -595,7 +606,7 @@ export function PricePromotions() {
       <p className="subtitle">
         {sectionTab === 'pulse'
           ? 'Автоматический цикл участия в акциях (набор цены → удар → выход).'
-          : 'Акции маркетплейсов. В списке счётчики — как отдаёт МП; внутри акции — только товары, связанные с каталогом ERP. Вход закрыт, если цена ниже минимума.'}
+          : 'Акции маркетплейсов. В списке счётчики — как отдаёт МП; внутри акции — только товары, связанные с каталогом MySell. Вход закрыт, если цена ниже минимума.'}
         {' · '}
         <Link to="/prices" style={{ color: 'var(--primary)' }}>Минимальные цены</Link>
       </p>
@@ -806,7 +817,7 @@ export function PricePromotions() {
           </button>
         </div>
         <p style={{ color: 'var(--muted)', fontSize: '12px', margin: '0 0 10px' }}>
-          В таблице только товары, привязанные к каталогу ERP; цифры «на МП» — полный счётчик Ozon.
+          В таблице только товары, привязанные к каталогу MySell; цифры «на МП» — полный счётчик Ozon.
           У товара одна предельная цена: вход по цене акции обновляет её и в разделе «Цены». Если она не выше требуемой цены акции, товар участвует; чтобы выйти — поднимите предельную цену выше этого порога или снимите товар с акции. У эластичного бустинга шкала: чем ниже цена, тем выше процент. Края присылает Ozon, промежуточные цены считаются по прямой между ними.
         </p>
         {noticeBox}
@@ -970,9 +981,14 @@ export function PricePromotions() {
                               ourProductId: p.our_product_id,
                               stock: p.stock,
                             }]))}
-                            style={{ padding: '4px 8px', fontSize: 12 }}
+                            style={{
+                              padding: '4px 8px',
+                              fontSize: 12,
+                              whiteSpace: 'nowrap',
+                              color: p.join_block_reason ? 'var(--danger, #b91c1c)' : undefined,
+                            }}
                           >
-                            {promoBusyKey === `ozon-in-${p.id}` ? '...' : 'Войти'}
+                            {joinButtonLabel(p, promoBusyKey === `ozon-in-${p.id}`)}
                           </button>
                         </td>
                         <td style={{ maxWidth: '200px', overflow: 'hidden', textOverflow: 'ellipsis' }} title={p.our_product_name || ''}>{p.our_product_name || '—'}</td>
@@ -1259,7 +1275,7 @@ export function PricePromotions() {
         </div>
         {noticeBox}
         <p style={{ color: 'var(--muted)', fontSize: 12 }}>
-          В таблице — офферы, связанные с ERP; «на МП» — счётчик Яндекс Маркета. Изменения на Маркете применяются несколько часов.
+          В таблице — офферы, связанные с MySell; «на МП» — счётчик Яндекс Маркета. Изменения на Маркете применяются несколько часов.
         </p>
         {ymOffersLoading ? (
           <p style={{ color: 'var(--muted)' }}>Загрузка товаров...</p>

@@ -1,7 +1,10 @@
 /**
  * Динамика продаж для главной: заказы FBS по маркетплейсам и частные заказы (по дате оформления,
- * без отменённых) + FBO. FBO — из marketplace_fbo_orders (по дате оформления, без отменённых)
- * начиная с live_from маркетплейса; раньше этой даты и без синхронизации — из финансовых отчётов.
+ * без отменённых) + FBO.
+ *
+ * FBO на длинных периодах — из финансовых отчётов (marketplace_fbo_report_lines): они полнее.
+ * Живые marketplace_fbo_orders подмешиваем только после последней даты отчёта по МП
+ * (иначе после live_from зелёный ряд «пропадает» — live сильно недолётывает к отчётам).
  */
 
 import { query } from '../config/database.js';
@@ -62,9 +65,14 @@ class HomeSalesDynamicsService {
        GROUP BY 1, 2`;
 
     const fboLive = await marketplaceFboOrdersService.getCoverage(pid);
-    const liveFromParams = [fboLive.ozon?.liveFrom ?? null, fboLive.wb?.liveFrom ?? null, fboLive.ym?.liveFrom ?? null];
-    const liveFromFor = (mpExpr) =>
-      `CASE ${mpExpr} WHEN 'ozon' THEN $4::date WHEN 'wb' THEN $5::date WHEN 'ym' THEN $6::date END`;
+
+    /** Последняя дата финотчёта FBO по каждому МП — live только «впереди» отчёта. */
+    const fboReportLastSql = `
+      SELECT ${SQL_MP_NORM} AS mp,
+             to_char(MAX(l.operation_date), 'YYYY-MM-DD') AS last_date
+        FROM marketplace_fbo_report_lines l
+       WHERE l.profile_id = $1
+       GROUP BY 1`;
 
     const fboReportsSql = `
       SELECT to_char(date_trunc('${gran}', l.operation_date), 'YYYY-MM-DD') AS bucket,
@@ -76,20 +84,30 @@ class HomeSalesDynamicsService {
          AND l.operation_date >= $2::date
          AND l.operation_date <= $3::date
          AND ${SALE_LINE}
-         AND (${liveFromFor(SQL_MP_NORM)} IS NULL OR l.operation_date < ${liveFromFor(SQL_MP_NORM)})
        GROUP BY 1, 2`;
 
     const fboLiveSql = `
+      WITH report_last AS (
+        SELECT ${SQL_MP_NORM.replace(/\bl\./g, 'r.')} AS mp,
+               MAX(r.operation_date) AS last_date
+          FROM marketplace_fbo_report_lines r
+         WHERE r.profile_id = $1
+         GROUP BY 1
+      )
       SELECT to_char(date_trunc('${gran}', f.ordered_at AT TIME ZONE 'Europe/Moscow'), 'YYYY-MM-DD') AS bucket,
              f.marketplace AS mp,
              SUM(f.quantity)::numeric AS qty,
              SUM(f.quantity * f.price)::numeric AS amount
         FROM marketplace_fbo_orders f
+        LEFT JOIN report_last rl ON rl.mp = f.marketplace
        WHERE f.profile_id = $1
          AND f.ordered_at >= ${mskStart('$2')}
          AND f.ordered_at < ${mskStart('$3')} + INTERVAL '1 day'
          AND NOT f.is_cancelled
-         AND (f.ordered_at AT TIME ZONE 'Europe/Moscow')::date >= ${liveFromFor('f.marketplace')}
+         AND (
+           rl.last_date IS NULL
+           OR (f.ordered_at AT TIME ZONE 'Europe/Moscow')::date > rl.last_date
+         )
        GROUP BY 1, 2`;
 
     const fboLastSql = `
@@ -97,13 +115,14 @@ class HomeSalesDynamicsService {
         FROM marketplace_fbo_report_lines
        WHERE profile_id = $1`;
 
-    const fboParams = [pid, fromYmd, toYmd, ...liveFromParams];
-    const [bucketsRes, ordersRes, fboReportsRes, fboLiveRes, fboLastRes] = await Promise.all([
+    const fboParams = [pid, fromYmd, toYmd];
+    const [bucketsRes, ordersRes, fboReportsRes, fboLiveRes, fboLastRes, fboReportLastRes] = await Promise.all([
       query(bucketsSql, [fromYmd, toYmd]),
       query(ordersSql, [pid, fromYmd, toYmd]),
       query(fboReportsSql, fboParams),
-      query(fboLiveSql, fboParams),
+      query(fboLiveSql, [pid, fromYmd, toYmd]),
       query(fboLastSql, [pid]),
+      query(fboReportLastSql, [pid]),
     ]);
 
     const byBucket = new Map();
@@ -158,6 +177,9 @@ class HomeSalesDynamicsService {
       total: { qty: Math.round(totalAll.qty), amount: round2(totalAll.amount) },
       fboByMarketplace: roundSeries(fboByMarketplace),
       fboLastDate: fboLastRes.rows?.[0]?.last_date || null,
+      fboReportLastByMarketplace: Object.fromEntries(
+        (fboReportLastRes.rows || []).map((r) => [r.mp, r.last_date])
+      ),
       fboLive,
     };
   }

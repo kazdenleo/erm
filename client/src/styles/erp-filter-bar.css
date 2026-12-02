@@ -44,8 +44,8 @@
 }
 
 .erp-filter-btn--active {
-  background: var(--primary-600, #2563eb);
-  border-color: var(--primary-600, #2563eb);
+  background: var(--brand, #1faa6e);
+  border-color: var(--brand, #1faa6e);
   color: #fff;
 }
 

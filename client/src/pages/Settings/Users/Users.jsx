@@ -21,6 +21,8 @@ import {
 } from '../../../utils/userNavSections.js';
 import './Users.css';
 
+import { appConfirm, appNotify } from '../../../utils/uiFeedback.js';
+
 const TABS = [
   { id: 'list', label: 'Список' },
   { id: 'roles', label: 'Роли' },
@@ -185,6 +187,11 @@ export function SettingsUsers() {
       setFormError('Введите телефон (логин)');
       return;
     }
+    const emailValue = String(form.email ?? '').trim();
+    if (!emailValue) {
+      setFormError('Укажите email');
+      return;
+    }
     if (!editing && !form.password) {
       setFormError('Введите пароль для нового пользователя');
       return;
@@ -193,7 +200,7 @@ export function SettingsUsers() {
     setFormError('');
     try {
       const payload = {
-        email: String(form.email ?? '').trim() || null,
+        email: emailValue,
         lastName: String(form.lastName ?? '').trim(),
         firstName: String(form.firstName ?? '').trim(),
         middleName: String(form.middleName ?? '').trim(),
@@ -230,12 +237,12 @@ export function SettingsUsers() {
   };
 
   const remove = async (id) => {
-    if (!window.confirm('Удалить этого пользователя?')) return;
+    if (!await appConfirm('Удалить этого пользователя?')) return;
     try {
       await usersApi.delete(id);
       load();
     } catch (err) {
-      alert(err?.response?.data?.message || err?.message || 'Ошибка удаления');
+      appNotify(err?.response?.data?.message || err?.message || 'Ошибка удаления');
     }
   };
 
@@ -367,13 +374,15 @@ export function SettingsUsers() {
               />
             </label>
             <label>
-              Почта
+              Почта <span style={{ color: 'var(--error)' }}>*</span>
               <input
                 type="email"
                 value={form.email}
                 onChange={(e) => setForm((f) => ({ ...f, email: e.target.value }))}
                 className="login-input"
                 style={{ width: '100%', marginTop: '4px' }}
+                required
+                autoComplete="email"
                 disabled={savingUser}
               />
             </label>

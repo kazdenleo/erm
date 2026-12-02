@@ -8,6 +8,8 @@ import { Modal } from '../../components/common/Modal/Modal';
 import { questionAnswerTemplatesApi } from '../../services/questionAnswerTemplates.api';
 import { QuestionTemplateBodyEditor, TemplateBodySnippet } from './QuestionTemplateBodyEditor';
 
+import { appConfirm } from '../../utils/uiFeedback.js';
+
 const EMPTY_FORM = { title: '', body: '' };
 
 export function QuestionTemplatesModal({
@@ -96,7 +98,7 @@ export function QuestionTemplatesModal({
   };
 
   const removeTemplate = async (id) => {
-    if (!window.confirm('Удалить этот шаблон?')) return;
+    if (!await appConfirm('Удалить этот шаблон?')) return;
     try {
       setSaving(true);
       setError('');

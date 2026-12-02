@@ -4,15 +4,30 @@
  * При PUBLIC_SIGNUP_ENABLED=0 показывается сообщение о закрытой бете.
  */
 
-import React, { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import { authApi } from '../../services/auth.api.js';
 import { Button } from '../../components/common/Button/Button';
 import { BrandLogo } from '../../components/brand/BrandLogo.jsx';
 import api from '../../services/api.js';
 import '../Login/Login.css';
 
+const PLAN_LABELS = {
+  start: 'Старт',
+  business: 'Бизнес',
+  pro: 'Про',
+};
+
+const SELECTED_PLAN_KEY = 'erm.selectedPlan';
+
 export function PublicRegister() {
+  const [searchParams] = useSearchParams();
+  const planCode = useMemo(() => {
+    const raw = String(searchParams.get('plan') || '').trim().toLowerCase();
+    return raw && PLAN_LABELS[raw] ? raw : raw || '';
+  }, [searchParams]);
+  const planLabel = PLAN_LABELS[planCode] || (planCode ? planCode : '');
+
   const [accountName, setAccountName] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
@@ -22,10 +37,20 @@ export function PublicRegister() {
   const [acceptOffer, setAcceptOffer] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
+  const [loginPrefill, setLoginPrefill] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [signupEnabled, setSignupEnabled] = useState(null);
   const [turnstileSiteKey, setTurnstileSiteKey] = useState('');
   const [turnstileToken, setTurnstileToken] = useState('');
+
+  useEffect(() => {
+    if (!planCode) return;
+    try {
+      localStorage.setItem(SELECTED_PLAN_KEY, planCode);
+    } catch {
+      /* ignore */
+    }
+  }, [planCode]);
 
   useEffect(() => {
     let cancelled = false;
@@ -86,6 +111,7 @@ export function PublicRegister() {
     e.preventDefault();
     setError('');
     setSuccess('');
+    setLoginPrefill('');
     if (!signupEnabled) {
       setError('Публичная регистрация временно закрыта.');
       return;
@@ -110,12 +136,19 @@ export function PublicRegister() {
       setError('Пройдите проверку «я не робот»');
       return;
     }
+    const phoneValue = phone.trim();
+    const emailValue = email.trim();
+    if (!emailValue) {
+      setError('Укажите email');
+      return;
+    }
     setSubmitting(true);
     try {
+      // Backend POST /auth/register-account не принимает plan/planCode — не отправляем.
       const res = await authApi.registerAccount({
         accountName: accountName.trim(),
-        email: email.trim() || undefined,
-        phone: phone.trim(),
+        email: emailValue,
+        phone: phoneValue,
         fullName: fullName.trim(),
         password,
         acceptOffer: true,
@@ -123,6 +156,7 @@ export function PublicRegister() {
         website: '', // honeypot
       });
       if (res?.ok) {
+        setLoginPrefill(phoneValue || emailValue);
         setSuccess(res.message || 'Аккаунт создан. Войдите по телефону или email.');
         setAccountName('');
         setEmail('');
@@ -161,6 +195,11 @@ export function PublicRegister() {
     return (
       <div className="login-page">
         <div className="login-card card" style={{ maxWidth: 440 }}>
+          <div className="login-brand">
+            <Link to="/" aria-label="MySell">
+              <BrandLogo height={36} />
+            </Link>
+          </div>
           <h1 className="login-title">Регистрация закрыта</h1>
           <p className="login-subtitle">
             Сейчас идёт закрытая бета. Аккаунт создаёт администратор платформы.
@@ -169,9 +208,6 @@ export function PublicRegister() {
           </p>
           <p className="login-footer-text">
             Уже есть аккаунт? <Link to="/login">Вход</Link>
-          </p>
-          <p className="login-footer-text">
-            <Link to="/">← На главную</Link>
           </p>
         </div>
       </div>
@@ -188,17 +224,27 @@ export function PublicRegister() {
         </div>
         <h1 className="login-title">Регистрация</h1>
         <p className="login-subtitle">
-          <Link to="/">MySell</Link> — создание личного кабинета.
-          14 дней бесплатно (тариф «Бизнес»), по акции на старте — до 2 месяцев.{' '}
-          <Link to="/offer">Оферта</Link>
-          {' · '}
-          <Link to="/privacy">Конфиденциальность</Link>
+          14 дней бесплатно на тарифе «Бизнес».
+          {planLabel ? (
+            <>
+              <br />
+              <span className="text-muted">Тариф: {planLabel}</span>
+            </>
+          ) : null}
         </p>
         <form onSubmit={handleSubmit} className="login-form">
           {error && <div className="login-error">{error}</div>}
           {success && (
-            <div className="login-error" style={{ background: '#e8f4ec', color: '#1e7e34' }}>
-              {success}
+            <div className="login-success">
+              <p style={{ margin: '0 0 0.75rem' }}>{success}</p>
+              <Link
+                to="/login"
+                state={loginPrefill ? { login: loginPrefill } : undefined}
+                className="btn btn-primary"
+                style={{ display: 'inline-flex', justifyContent: 'center', width: '100%' }}
+              >
+                Войти
+              </Link>
             </div>
           )}
           {/* honeypot */}
@@ -243,7 +289,9 @@ export function PublicRegister() {
               className="login-input"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
+              required
               autoComplete="email"
+              placeholder="name@company.ru"
             />
           </label>
           <label className="login-label">
@@ -282,9 +330,6 @@ export function PublicRegister() {
               autoComplete="new-password"
             />
           </label>
-          <p className="login-footer-text" style={{ textAlign: 'left', marginTop: 0 }}>
-            Вход в систему — по телефону или email и паролю. Телефон обязателен, почта необязательна.
-          </p>
           <label
             className="login-label"
             style={{ display: 'flex', gap: 8, alignItems: 'flex-start', fontWeight: 400 }}
@@ -301,14 +346,11 @@ export function PublicRegister() {
             </span>
           </label>
           {turnstileSiteKey ? <div id="erm-turnstile" style={{ margin: '8px 0' }} /> : null}
-          <Button type="submit" disabled={submitting} className="login-submit">
+          <Button type="submit" disabled={submitting || !!success} className="login-submit">
             {submitting ? 'Отправка…' : 'Зарегистрироваться'}
           </Button>
           <p className="login-footer-text">
             Уже есть аккаунт? <Link to="/login">Вход</Link>
-          </p>
-          <p className="login-footer-text">
-            <Link to="/">← На главную</Link>
           </p>
         </form>
       </div>

@@ -4,7 +4,7 @@
 set -euo pipefail
 
 APP_ROOT="${APP_ROOT:-/opt/erm}"
-DOMAIN="${DOMAIN:-dttrade.ru}"
+DOMAIN="${DOMAIN:-mysell.su}"
 SITE="/etc/nginx/sites-available/erm"
 
 cp -a "$SITE" "${SITE}.bak.$(date +%Y%m%d%H%M%S)" 2>/dev/null || true

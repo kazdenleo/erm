@@ -14,6 +14,8 @@ import { Modal } from '../../components/common/Modal/Modal';
 import { CertificateBindingReport } from './CertificateBindingReport';
 import './Certificates.css';
 
+import { appConfirm, appNotify } from '../../utils/uiFeedback.js';
+
 const DOC_TYPE_LABELS = {
   certificate: 'Сертификат соответствия',
   declaration: 'Декларация',
@@ -779,13 +781,13 @@ export function Certificates() {
       setDeleteModalCert(c);
       return;
     }
-    if (!window.confirm('Удалить этот документ?')) return;
+    if (!await appConfirm('Удалить этот документ?')) return;
     try {
       await certificatesApi.remove(c.id);
       await load();
       if (activeTab === 'without') await loadWithoutCerts();
     } catch (err) {
-      alert(err?.response?.data?.message || err?.message || 'Ошибка удаления');
+      appNotify(err?.response?.data?.message || err?.message || 'Ошибка удаления');
     }
   };
 
@@ -1037,7 +1039,7 @@ export function Certificates() {
               >
                 {importBusy ? 'Импортирую…' : 'Импорт с маркетплейсов'}
               </Button>
-              <Button variant="primary" onClick={openCreate}>➕ Добавить</Button>
+              <Button variant="primary" onClick={openCreate}>Добавить</Button>
             </div>
           </div>
 
@@ -1661,7 +1663,7 @@ export function Certificates() {
         {bindingCert && (
           <div className="certificate-form">
             <p className="form-hint">
-              Сверка для <strong>{bindingCert.certificate_number}</strong>: привязанные к сертификату товары ERP
+              Сверка для <strong>{bindingCert.certificate_number}</strong>: привязанные к сертификату товары MySell
               против того, что реально привязано в кабинетах.
             </p>
             {bindingError ? <div className="form-error">{bindingError}</div> : null}

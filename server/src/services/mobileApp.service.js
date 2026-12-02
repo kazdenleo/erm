@@ -42,8 +42,24 @@ export function apkAvailable() {
   }
 }
 
-/** Публичный origin из запроса (за прокси). */
+/** Канонический публичный origin (APK/QR всегда с mysell.su — 301 с dttrade ломает скачивание). */
 export function publicOriginFromReq(req) {
+  const fromEnv = String(process.env.PUBLIC_API_BASE_URL || process.env.CLIENT_URL || '')
+    .trim()
+    .replace(/\/+$/, '')
+    .replace(/\/api$/i, '');
+  if (fromEnv && /^https?:\/\//i.test(fromEnv)) {
+    try {
+      const u = new URL(fromEnv);
+      const host = u.hostname.toLowerCase();
+      if (host === 'dttrade.ru' || host === 'www.dttrade.ru') {
+        return 'https://mysell.su';
+      }
+      return `${u.protocol}//${u.host}`.replace(/\/+$/, '');
+    } catch {
+      /* fall through */
+    }
+  }
   const xfProto = String(req.get('x-forwarded-proto') || '')
     .split(',')[0]
     .trim();
@@ -51,7 +67,11 @@ export function publicOriginFromReq(req) {
   const xfHost = String(req.get('x-forwarded-host') || '')
     .split(',')[0]
     .trim();
-  const host = xfHost || req.get('host') || 'localhost';
+  let host = xfHost || req.get('host') || 'localhost';
+  const hostOnly = String(host).split(':')[0].toLowerCase();
+  if (hostOnly === 'dttrade.ru' || hostOnly === 'www.dttrade.ru') {
+    return 'https://mysell.su';
+  }
   return `${proto}://${host}`.replace(/\/+$/, '');
 }
 
@@ -71,7 +91,7 @@ export function getReleaseInfo(req) {
   }
   return {
     available,
-    name: 'MySell Склад',
+    name: 'MySell',
     version: meta.version != null ? String(meta.version) : null,
     versionCode: meta.versionCode != null ? Number(meta.versionCode) : null,
     updatedAt: meta.updatedAt || null,

@@ -8,7 +8,7 @@ import config from '../config/index.js';
 import { query, transaction } from '../config/database.js';
 import { buildFullName, splitFullName } from '../utils/userName.js';
 import { ensurePhoneAvailable, requirePhoneFields } from '../utils/userPhone.js';
-import { ensureEmailAvailable, parseOptionalEmail } from '../utils/userEmail.js';
+import { ensureEmailAvailable, parseRequiredEmail } from '../utils/userEmail.js';
 import { newAccountTrialFields } from '../utils/profileSubscription.js';
 import { DEMO_PLAN_CODE, DEMO_TRIAL_DAYS } from '../constants/subscriptionPlans.js';
 import { sendDemoAccessEmail } from './mail.service.js';
@@ -242,9 +242,13 @@ export async function provisionDemoAccess(input = {}) {
     throw err;
   }
 
-  const emailParsed = parseOptionalEmail(input.email);
-  if (emailParsed.error || !emailParsed.value) {
-    const err = new Error(emailParsed.error || 'Укажите email — на него придут доступ и инструкция');
+  const emailParsed = parseRequiredEmail(input.email);
+  if (emailParsed.error) {
+    const err = new Error(
+      emailParsed.error === 'Укажите email'
+        ? 'Укажите email — на него придут доступ и инструкция'
+        : emailParsed.error
+    );
     err.statusCode = 400;
     throw err;
   }
@@ -268,7 +272,13 @@ export async function provisionDemoAccess(input = {}) {
   const plainPassword = generatePassword();
   const passwordHash = await bcrypt.hash(plainPassword, 10);
   const names = splitFullName(fn);
-  const trialDays = Number(config.auth?.demoTrialDays) || DEMO_TRIAL_DAYS;
+  // Акция: 2 месяца для первых N кабинетов; иначе 14 дней бесплатно.
+  const { resolveNewAccountTrialDays } = await import('../utils/profileSubscription.js');
+  const promoDays = await resolveNewAccountTrialDays();
+  const envDemoDays = Number(config.auth?.demoTrialDays);
+  const baseDemoDays =
+    Number.isFinite(envDemoDays) && envDemoDays > 0 ? envDemoDays : DEMO_TRIAL_DAYS;
+  const trialDays = Math.max(baseDemoDays, promoDays);
   const trial = newAccountTrialFields({ days: trialDays, planCode: DEMO_PLAN_CODE });
   const accountName = company.slice(0, 120);
   const loginUrl = `${clientBaseUrl()}/login`;
@@ -369,6 +379,17 @@ export async function provisionDemoAccess(input = {}) {
         })
       )
       .catch((err) => logger.warn?.('[Telegram] demo notify:', err?.message || err));
+    import('./siteFunnel.service.js')
+      .then((mod) =>
+        mod.trackFunnelEvent({
+          eventName: 'demo_submit',
+          path: '/demo',
+          profileId: created.profileId,
+          meta: { accountName, email: emailParsed.value, trialDays },
+          ip: input.ip || null,
+        })
+      )
+      .catch((err) => logger.warn?.('[funnel] demo_submit:', err?.message || err));
   });
 
   return {

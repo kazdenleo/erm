@@ -15,7 +15,7 @@ import { buildFullName, splitFullName } from '../utils/userName.js';
 import { buildUserNavFeatures, resolveDailyLogoutForUser, resolveNavSectionsForUser } from '../utils/userNavSections.js';
 import { ensurePhoneAvailable, requirePhoneFields } from '../utils/userPhone.js';
 import { parseBirthDate } from '../utils/userBirthDate.js';
-import { ensureEmailAvailable, parseOptionalEmail } from '../utils/userEmail.js';
+import { ensureEmailAvailable, parseRequiredEmail } from '../utils/userEmail.js';
 import { sendPasswordResetEmail } from '../services/mail.service.js';
 import logger from '../utils/logger.js';
 import { resolveClientKind } from '../utils/clientKind.js';
@@ -139,7 +139,7 @@ export const authController = {
       }
 
       const name = String(accountName || '').trim();
-      const emailParsed = parseOptionalEmail(email);
+      const emailParsed = parseRequiredEmail(email);
       if (emailParsed.error) {
         return res.status(400).json({ ok: false, message: emailParsed.error });
       }

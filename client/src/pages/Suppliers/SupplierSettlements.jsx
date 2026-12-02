@@ -18,6 +18,8 @@ import {
 } from './settlementFormat';
 import './Suppliers.css';
 
+import { appConfirm, appNotify } from '../../utils/uiFeedback.js';
+
 export function SupplierSettlements() {
   const { supplierId } = useParams();
   const [data, setData] = useState(null);
@@ -43,12 +45,12 @@ export function SupplierSettlements() {
 
   const handleDeleteEntry = async (op) => {
     const label = SETTLEMENT_OPERATION_LABELS[op.type] || 'операцию';
-    if (!window.confirm(`Удалить «${label}» на ${formatMoney(Math.abs(op.amount))}?`)) return;
+    if (!await appConfirm(`Удалить «${label}» на ${formatMoney(Math.abs(op.amount))}?`)) return;
     try {
       await suppliersApi.deleteSettlementEntry(supplierId, op.entryId);
       await load();
     } catch (err) {
-      alert(getApiErrorMessage(err, 'Не удалось удалить операцию'));
+      appNotify(getApiErrorMessage(err, 'Не удалось удалить операцию'));
     }
   };
 

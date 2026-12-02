@@ -1,8 +1,8 @@
 /**
  * Габариты для логистики/мин. цен:
- * Ozon — связь → ERP; иначе ozon_draft; иначе attrs; иначе упаковка ERP (L×W×H);
- * WB — связь → ERP; иначе pack attrs / wb_draft; иначе упаковка ERP;
- * YM — связь → ERP; иначе ym_draft.weightDimensions; иначе упаковка ERP.
+ * Ozon — связь → MySell; иначе ozon_draft; иначе attrs; иначе упаковка MySell (L×W×H);
+ * WB — связь → MySell; иначе pack attrs / wb_draft; иначе упаковка MySell;
+ * YM — связь → MySell; иначе ym_draft.weightDimensions; иначе упаковка MySell.
  * products.volume как fallback не используем (только явное L×W×H).
  */
 
@@ -103,7 +103,7 @@ function isDimensionsLinked(product, mp) {
   return false;
 }
 
-/** Ozon: упаковка как в push — связь → ERP; иначе draft; иначе упаковка ERP.
+/** Ozon: упаковка как в push — связь → MySell; иначе draft; иначе упаковка MySell.
  * 9802/6605/6606 не берём: в части типов это «Длина/Ширина/Высота, мм» товара. */
 export function extractOzonDimensionsMm(product) {
   if (isDimensionsLinked(product, 'ozon')) {
@@ -330,7 +330,7 @@ export function formatVolumeLitersLabel(length, width, height, unit = 'mm', opts
 }
 
 /**
- * WB: упаковка — при связи dimensions↔wb → ERP (как push/UI);
+ * WB: упаковка — при связи dimensions↔wb → MySell (как push/UI);
  * иначе атрибуты 90849/90745/90846 (см) или wb_draft.dimensions (мм).
  * Габариты «предмета» для логистики не используем.
  */
@@ -375,8 +375,8 @@ export function extractWbDimensionsMm(product) {
 }
 
 /**
- * YM: как push — связь dimensions↔ym → ERP (мм); иначе ym_draft.weightDimensions (см).
- * Иначе устаревший draft (округлённые см) даёт неверный объём при актуальных ERP-габаритах.
+ * YM: как push — связь dimensions↔ym → MySell (мм); иначе ym_draft.weightDimensions (см).
+ * Иначе устаревший draft (округлённые см) даёт неверный объём при актуальных MySell-габаритах.
  */
 export function extractYmDimensionsMm(product) {
   if (isDimensionsLinked(product, 'ym')) {
@@ -427,7 +427,7 @@ function extractErpPackagingMm(product) {
 /**
  * @param {object|null|undefined} product
  * @param {string|null|undefined} marketplace — ozon|wb|ym
- * @param {{ allowGeneralFallback?: boolean }} [opts] — только явный true включает ERP
+ * @param {{ allowGeneralFallback?: boolean }} [opts] — только явный true включает MySell
  * @returns {{ length: number, width: number, height: number, source: string }|null}
  */
 export function resolveMarketplaceDimensionsMm(product, marketplace, opts = {}) {

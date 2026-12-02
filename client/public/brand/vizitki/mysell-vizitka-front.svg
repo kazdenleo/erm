@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="96mm" height="56mm" viewBox="0 0 960 560" role="img" aria-label="MySell визитка — лицо">
+  <title>MySell — визитка (лицо)</title>
+  <defs>
+    <linearGradient id="bgF" x1="0" y1="0" x2="960" y2="560" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#f7fbf8"/>
+      <stop offset="1" stop-color="#eef6f1"/>
+    </linearGradient>
+    <radialGradient id="glowF" cx="85%" cy="10%" r="55%">
+      <stop stop-color="#3dcf8e" stop-opacity="0.22"/>
+      <stop offset="1" stop-color="#3dcf8e" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="markGrad" x1="80" y1="80" x2="190" y2="190" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#42d498"/>
+      <stop offset="0.48" stop-color="#1faa6e"/>
+      <stop offset="1" stop-color="#117a48"/>
+    </linearGradient>
+  </defs>
+  <rect width="960" height="560" fill="url(#bgF)"/>
+  <rect width="960" height="560" fill="url(#glowF)"/>
+  <g transform="translate(30,30)">
+    <rect x="50" y="50" width="110" height="110" rx="26.0" fill="url(#markGrad)"/><rect x="72.0" y="111.6" width="18.7" height="26.4" rx="4.1" fill="#ffffff"/><rect x="95.7" y="95.1" width="18.7" height="42.9" rx="4.1" fill="#ffffff"/><rect x="119.3" y="72.0" width="18.7" height="66.0" rx="4.1" fill="#ffffff"/>
+    <text x="180" y="118" fill="#0c1210" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif" font-size="54" font-weight="800" letter-spacing="-2">MySell</text>
+
+    <rect x="480" y="48" width="92" height="28" rx="14" fill="#1faa6e"/>
+    <text x="526" y="67" text-anchor="middle" dominant-baseline="middle" fill="#0c1210" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif" font-size="18" font-weight="800" letter-spacing="1.2">АКЦИЯ</text>
+
+    <text x="480" y="130" fill="#117a48" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif" font-size="52" font-weight="800" letter-spacing="-1.5">2 месяца</text>
+    <text x="480" y="185" fill="#117a48" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif" font-size="52" font-weight="800" letter-spacing="-1.5">бесплатно</text>
+    <text x="480" y="230" fill="#5a6b62" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif" font-size="22">
+      <tspan x="480" dy="0">ERP для селлеров: Ozon, Wildberries</tspan>
+      <tspan x="480" dy="28">и Яндекс Маркет в одном кабинете</tspan>
+    </text>
+
+    <line x1="50" y1="430" x2="850" y2="430" stroke="#d7e6dc" stroke-width="2"/>
+    <text x="50" y="465" fill="#5a6b62" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif" font-size="22">mysell.su</text>
+    <text x="850" y="465" text-anchor="end" fill="#5a6b62" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif" font-size="22">Telegram @Mysell_chatbot</text>
+  </g>
+</svg>

@@ -12,6 +12,8 @@ import { Button } from '../../components/common/Button/Button';
 import { buildFullName } from '../../utils/userName.js';
 import './Cabinet.css';
 
+import { appNotify } from '../../utils/uiFeedback.js';
+
 export function Cabinet() {
   const { user, isAdmin, profileId, isProfileAdmin, refreshUser } = useAuth();
   const [loading, setLoading] = useState(true);
@@ -99,7 +101,7 @@ export function Cabinet() {
         birthDate: personal.birthDate.trim() || null,
       });
       await refreshUser();
-      alert('Сохранено');
+      appNotify('Сохранено');
     } catch (err) {
       setError(err?.response?.data?.message || err?.message || 'Ошибка сохранения');
     } finally {
@@ -110,7 +112,7 @@ export function Cabinet() {
   const saveAccount = async () => {
     const name = accountForm.name.trim();
     if (!name) {
-      alert('Укажите название аккаунта');
+      appNotify('Укажите название аккаунта');
       return;
     }
     setSavingAccount(true);
@@ -122,7 +124,7 @@ export function Cabinet() {
         contact_phone: accountForm.contact_phone.trim() || null,
       });
       await refreshUser();
-      alert('Реквизиты аккаунта сохранены');
+      appNotify('Реквизиты аккаунта сохранены');
     } catch (err) {
       setError(err?.response?.data?.message || err?.message || 'Ошибка сохранения');
     } finally {
@@ -132,7 +134,7 @@ export function Cabinet() {
 
   const savePassword = async () => {
     if (pwd.next !== pwd.next2) {
-      alert('Новый пароль и подтверждение не совпадают');
+      appNotify('Новый пароль и подтверждение не совпадают');
       return;
     }
     setSavingPwd(true);
@@ -143,7 +145,7 @@ export function Cabinet() {
         localStorage.setItem('token', res.data.token);
       }
       setPwd({ current: '', next: '', next2: '' });
-      alert('Пароль изменён');
+      appNotify('Пароль изменён');
     } catch (err) {
       setError(err?.response?.data?.message || err?.message || 'Не удалось сменить пароль');
     } finally {

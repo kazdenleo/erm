@@ -91,12 +91,19 @@ async function resolveExpressPackBarcode(collectResult, resolved, scannedCode) {
 class FboSuppliesExpressService {
   /**
    * @param {number|string} supplyId
-   * @param {{ barcode: string, activeCargoUnitId?: number|null, scanMode?: string, allowOverage?: boolean, allowReceive?: boolean }} body
+   * @param {{ barcode: string, activeCargoUnitId?: number|null, scanMode?: string, allowOverage?: boolean, allowReceive?: boolean, purchaseId?: number|null }} body
    * @param {{ profileId?: number|null, userId?: number|null, userName?: string|null }} ctx
    */
   async scan(
     supplyId,
-    { barcode, activeCargoUnitId, scanMode, allowOverage = false, allowReceive = true } = {},
+    {
+      barcode,
+      activeCargoUnitId,
+      scanMode,
+      allowOverage = false,
+      allowReceive = true,
+      purchaseId: purchaseIdRaw = null,
+    } = {},
     { profileId, userId, userName } = {}
   ) {
     const supply = await loadSupply(supplyId, profileId);
@@ -231,8 +238,66 @@ class FboSuppliesExpressService {
 
     let received = false;
     let receiveInfo = null;
+    const selectedPurchaseId =
+      purchaseIdRaw != null && purchaseIdRaw !== '' ? Number(purchaseIdRaw) : null;
+    const hasSelectedPurchase =
+      Number.isFinite(selectedPurchaseId) && selectedPurchaseId > 0;
 
-    if (supply.deduct_stock === true && receiveProductId) {
+    if (supply.deduct_stock === true && receiveProductId && allowReceive !== false) {
+      // Экспресс: всегда принимаем из выбранной закупки, затем сразу собираем/упаковываем.
+      if (!hasSelectedPurchase) {
+        const err = new Error(
+          'Выберите закупку, из которой принимаете товар в экспрессе'
+        );
+        err.statusCode = 409;
+        err.code = 'EXPRESS_PURCHASE_REQUIRED';
+        throw err;
+      }
+
+      const whId = Number(supply.deduction_warehouse_id);
+      if (!Number.isFinite(whId) || whId < 1) {
+        const err = new Error(
+          'Не задан склад списания поставки — нельзя принять товар с «в пути»'
+        );
+        err.statusCode = 400;
+        err.code = 'EXPRESS_NO_WAREHOUSE';
+        throw err;
+      }
+
+      const recv = await purchasesService.receiveOneUnitFromOpenPurchase({
+        productId: receiveProductId,
+        warehouseId: whId,
+        profileId,
+        userId,
+        purchaseId: selectedPurchaseId,
+        meta: {
+          fbo_supply_id: Number(supplyId),
+          fbo_supply_item_id: itemId,
+          ...(isKitComponent ? { kit_component_receive: true } : {}),
+        },
+      });
+
+      if (!recv) {
+        const err = new Error(
+          `Не удалось принять товар из закупки №${selectedPurchaseId}`
+        );
+        err.statusCode = 409;
+        err.code = 'COLLECT_NO_STOCK';
+        err.details = { purchaseId: selectedPurchaseId };
+        throw err;
+      }
+      received = true;
+      receiveInfo = {
+        purchaseId: recv.purchaseId,
+        receiptId: recv.receiptId,
+        warehouseReceiptId: recv.warehouseReceiptId ?? null,
+      };
+    } else if (
+      supply.deduct_stock === true &&
+      receiveProductId &&
+      allowReceive === false
+    ) {
+      // Явный запрет приёмки: только если на складе уже хватает резерва с наличия.
       const enriched = await fboSupplyReserveService.enrichItemsWithReserved(
         [{ id: itemId, productId, quantity: planned }],
         {
@@ -241,64 +306,16 @@ class FboSuppliesExpressService {
         }
       );
       const reservedFromStock = Math.max(0, Number(enriched?.[0]?.reservedFromStock) || 0);
-      const reservedFromIncoming = Math.max(
-        0,
-        Number(enriched?.[0]?.reservedFromIncoming) || 0
-      );
-      // Для комплекта: следующий собранный комплект; для обычного товара — +1 к collected.
-      // Комплектующие принимаем с «в пути», пока следующий комплект не покрыт наличием.
       const needCollect = collected + 1;
-
       if (needCollect > reservedFromStock) {
-        if (allowReceive === false) {
-          const err = new Error(
-            reservedFromStock <= 0
-              ? 'На складе нет свободного остатка для этой поставки: товар в пути или уже зарезервирован.'
-              : `С наличия можно собрать только ${reservedFromStock} шт. Остальное в пути.`
-          );
-          err.statusCode = 409;
-          err.code = 'COLLECT_NO_STOCK';
-          throw err;
-        }
-
-        const whId = Number(supply.deduction_warehouse_id);
-        if (!Number.isFinite(whId) || whId < 1) {
-          const err = new Error(
-            'Не задан склад списания поставки — нельзя принять товар с «в пути»'
-          );
-          err.statusCode = 400;
-          err.code = 'EXPRESS_NO_WAREHOUSE';
-          throw err;
-        }
-
-        const recv = await purchasesService.receiveOneUnitFromOpenPurchase({
-          productId: receiveProductId,
-          warehouseId: whId,
-          profileId,
-          userId,
-          meta: {
-            fbo_supply_id: Number(supplyId),
-            fbo_supply_item_id: itemId,
-            ...(isKitComponent ? { kit_component_receive: true } : {}),
-          },
-        });
-
-        if (!recv) {
-          const err = new Error(
-            reservedFromStock <= 0
-              ? 'На складе нет свободного остатка и нет открытой закупки для приёмки с «в пути».'
-              : `С наличия можно собрать только ${reservedFromStock} шт. Нет открытой закупки для приёмки остатка с «в пути».`
-          );
-          err.statusCode = 409;
-          err.code = 'COLLECT_NO_STOCK';
-          err.details = { reservedFromStock, reservedFromIncoming };
-          throw err;
-        }
-        received = true;
-        receiveInfo = {
-          purchaseId: recv.purchaseId,
-          receiptId: recv.receiptId,
-        };
+        const err = new Error(
+          reservedFromStock <= 0
+            ? 'На складе нет свободного остатка для этой поставки: товар в пути или уже зарезервирован.'
+            : `С наличия можно собрать только ${reservedFromStock} шт. Остальное в пути.`
+        );
+        err.statusCode = 409;
+        err.code = 'COLLECT_NO_STOCK';
+        throw err;
       }
     }
 

@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 48" role="img" aria-label="MySell">
+  <defs>
+    <linearGradient id="ms-mark" x1="4" y1="2" x2="42" y2="46" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#3dcf8e"/>
+      <stop offset="0.55" stop-color="#1faa6e"/>
+      <stop offset="1" stop-color="#148a56"/>
+    </linearGradient>
+  </defs>
+  <rect x="0" y="2" width="44" height="44" rx="12" fill="url(#ms-mark)"/>
+  <text
+    x="22"
+    y="25"
+    fill="#ffffff"
+    font-family="Arial Black, Arial, Helvetica, sans-serif"
+    font-size="18"
+    font-weight="800"
+    letter-spacing="-0.06em"
+    text-anchor="middle"
+    dominant-baseline="central"
+  >MS</text>
+  <text
+    x="56"
+    y="33"
+    fill="#0c1210"
+    font-family="Syne, DM Sans, Arial Black, Arial, sans-serif"
+    font-size="28"
+    font-weight="800"
+    letter-spacing="-0.04em"
+  >MySell</text>
+</svg>

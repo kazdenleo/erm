@@ -65,6 +65,23 @@ describe('marketplaceFboOrdersMap', () => {
     });
   });
 
+  test('WB: warehouseName Склад WB СГТ РФ при warehouseType Склад WB всё ещё FBO', () => {
+    const lines = mapWbOrders([
+      {
+        date: '2026-11-10T12:00:00',
+        warehouseType: 'Склад WB',
+        warehouseName: 'Склад WB СГТ РФ',
+        supplierArticle: 'sgt-1',
+        nmId: 1,
+        priceWithDisc: 100,
+        srid: 'sgt.1',
+        isCancel: false,
+      },
+    ]);
+    expect(lines).toHaveLength(1);
+    expect(lines[0].warehouse_name).toBe('Склад WB СГТ РФ');
+  });
+
   test('Яндекс: цена = покупатель + компенсация Маркета, статусы отмены', () => {
     const item = {
       offerName: 'Наконечник',

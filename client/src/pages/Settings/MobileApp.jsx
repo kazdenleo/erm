@@ -130,7 +130,7 @@ export function MobileApp() {
     <div className="page settings-mobile-app">
       <h1 className="title">Приложение</h1>
       <p className="subtitle">
-        Мобильное приложение «MySell Склад» для сборки и приёмки. Отсканируйте QR-код камерой телефона, чтобы
+        Мобильное приложение MySell для сборки и приёмки. Отсканируйте QR-код камерой телефона, чтобы
         скачать последнюю версию.
       </p>
 
@@ -146,10 +146,10 @@ export function MobileApp() {
       {!loading && info?.available ? (
         <div className="settings-mobile-card">
           <div className="settings-mobile-qr-wrap">
-            <img className="settings-mobile-qr" src={qrSrc} alt="QR-код для скачивания MySell Склад" />
+            <img className="settings-mobile-qr" src={qrSrc} alt="QR-код для скачивания MySell" />
           </div>
           <div className="settings-mobile-meta">
-            <div className="settings-mobile-name">{info.name || 'MySell Склад'}</div>
+            <div className="settings-mobile-name">{info.name || 'MySell'}</div>
             {versionLabel ? (
               <div className="settings-mobile-row">
                 <span className="settings-mobile-label">Версия</span>
@@ -177,7 +177,9 @@ export function MobileApp() {
               </Button>
             </div>
             <p className="settings-mobile-hint">
-              Если установка блокируется — удалите старую версию приложения и разрешите установку из браузера.
+              Скачивайте только с mysell.su. Перед установкой удалите старое приложение MySell
+              (иначе Android отклонит APK из‑за другой подписи), дождитесь полного скачивания файла
+              (~{sizeLabel || '120 МБ'}) и разрешите установку из браузера/файлового менеджера.
             </p>
           </div>
         </div>

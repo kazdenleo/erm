@@ -4,6 +4,7 @@
  */
 
 import React, { useCallback, useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { Button } from '../../components/common/Button/Button';
 import { PageTitle } from '../../components/layout/PageTitle/PageTitle';
 import { useAuth } from '../../context/AuthContext.jsx';
@@ -13,6 +14,7 @@ import { isProfileFboEnabled } from '../../utils/profileFlags.js';
 import { WIDGETS, defaultLayout, sizeColClass } from './widgets/widgetRegistry';
 import { HomeWidgetsEditor } from './widgets/HomeWidgetsEditor';
 import { DemoGuidePanel } from '../../components/DemoGuide/DemoGuidePanel.jsx';
+import { GettingStartedPanel } from '../../components/GettingStarted/GettingStartedPanel.jsx';
 import { errorMessage } from './widgets/widgetUtils';
 import './Home.css';
 
@@ -96,16 +98,14 @@ export function Home() {
         iconClass="pe-7s-home"
         iconBgClass="bg-mean-fruit"
         title="Главная"
-        subtitle="Сводка по заказам, продажам, складу и аналитике — набор виджетов настраивается"
         actions={(
           <Button
-            className="btn-shadow"
-            variant="info"
+            variant="secondary"
             size="small"
             disabled={items == null}
             onClick={() => setEditorOpen(true)}
           >
-            <i className="fa fa-th-large me-2" /> Настроить главную
+            Настроить
           </Button>
         )}
       />
@@ -117,16 +117,23 @@ export function Home() {
       )}
 
       <DemoGuidePanel />
+      <GettingStartedPanel />
 
       {items == null ? (
         <div className="text-muted">Загрузка…</div>
       ) : visible.length === 0 ? (
-        <div className="card">
-          <div className="card-body text-center py-5">
-            <div className="mb-3 text-muted">На главной нет виджетов.</div>
+        <div className="empty-state">
+          <p>Главная пока пустая</p>
+          <p className="empty-state__hint">
+            Добавьте виджеты или перейдите к товарам.
+          </p>
+          <div className="empty-state__actions">
             <Button variant="primary" size="small" onClick={() => setEditorOpen(true)}>
               Добавить виджеты
             </Button>
+            <Link className="btn btn-sm btn-outline-primary" to="/products">
+              К товарам
+            </Link>
           </div>
         </div>
       ) : (

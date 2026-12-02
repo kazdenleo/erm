@@ -166,6 +166,16 @@ export async function createSubscriptionRequest({
       userId,
       profileId,
     }).catch(() => {});
+    import('./siteFunnel.service.js')
+      .then((mod) =>
+        mod.trackFunnelEvent({
+          eventName: 'subscription_request',
+          path: '/pricing',
+          profileId,
+          meta: { requestId: row.id, planCode: code, period: per, amountRub },
+        })
+      )
+      .catch(() => {});
   });
 
   return row;
@@ -472,6 +482,19 @@ export async function createOnlineCheckout({
     },
   });
 
+  setImmediate(() => {
+    import('./siteFunnel.service.js')
+      .then((mod) =>
+        mod.trackFunnelEvent({
+          eventName: 'checkout_start',
+          path: '/pricing',
+          profileId,
+          meta: { requestId: row.id, planCode: code, period: per, amountRub },
+        })
+      )
+      .catch(() => {});
+  });
+
   return updated || { ...row, confirmation_url: payment.confirmationUrl };
 }
 
@@ -530,7 +553,22 @@ export async function handleYookassaNotification(body) {
     return { ok: false, reason: 'bad_payload' };
   }
   if (event === 'payment.succeeded' || obj.status === 'succeeded') {
-    return applySucceededPayment(obj.id, { source: 'webhook' });
+    const result = await applySucceededPayment(obj.id, { source: 'webhook' });
+    if (result?.ok) {
+      setImmediate(() => {
+        import('./siteFunnel.service.js')
+          .then((mod) =>
+            mod.trackFunnelEvent({
+              eventName: 'payment_success',
+              path: '/pricing',
+              profileId: result.profile?.id || null,
+              meta: { paymentId: obj.id, requestId: result.requestId || null },
+            })
+          )
+          .catch(() => {});
+      });
+    }
+    return result;
   }
   if (event === 'payment.canceled' || obj.status === 'canceled') {
     const req = await requestsRepo.findByExternalPaymentId(obj.id);

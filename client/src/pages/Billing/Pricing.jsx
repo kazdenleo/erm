@@ -3,6 +3,22 @@ import { Link, useSearchParams } from 'react-router-dom';
 import api from '../../services/api.js';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { Button } from '../../components/common/Button/Button';
+import { trackSiteEvent } from '../../utils/siteAnalytics.js';
+import '../Login/Login.css';
+import './Pricing.css';
+
+const SUB_STATUS_LABELS = {
+  trial: 'Пробный',
+  active: 'Активен',
+  past_due: 'Просрочен',
+  suspended: 'Приостановлен',
+};
+
+function formatSubStatus(status) {
+  const key = String(status || '').trim().toLowerCase();
+  if (!key) return '—';
+  return SUB_STATUS_LABELS[key] || status;
+}
 
 export function Pricing() {
   const { isAuthenticated, user, refreshUser } = useAuth();
@@ -50,6 +66,10 @@ export function Pricing() {
       .then((res) => setUsage(res.data?.data ?? null))
       .catch(() => setUsage(null));
   }, [isAuthenticated]);
+
+  useEffect(() => {
+    trackSiteEvent('pricing_view');
+  }, []);
 
   useEffect(() => {
     loadPlans();
@@ -159,54 +179,58 @@ export function Pricing() {
     return `${used} / ${max}`;
   };
 
+  const isHit = (p) => highlightPlan === p.code || p.highlighted;
+
   return (
-    <div
-      className={isAuthenticated ? 'card' : 'login-page'}
-      style={isAuthenticated ? { padding: 20 } : undefined}
-    >
-      <div
-        className={isAuthenticated ? undefined : 'login-card card'}
-        style={isAuthenticated ? undefined : { maxWidth: 960, width: '100%', padding: 24 }}
-      >
+    <div className={`pricing-page ${isAuthenticated ? 'pricing-page--auth' : 'pricing-page--guest login-page'}`}>
+      <div className={`pricing-card-shell${isAuthenticated ? '' : ' card'}`}>
       <h1 className="title">Тарифы</h1>
-      <p className="subtitle text-muted">
-        Пробный период — {data?.trialDays ?? 14} дней
+      <p className="pricing-lead">
+        {data?.trialDays ?? 14} дней бесплатно
         {data?.promo?.active
-          ? `. Акция: ${data.promo.freeMonths} мес. бесплатно, осталось мест: ${data.promo.seatsLeft}.`
-          : '.'}{' '}
-        {data?.paymentNote || ''}
+          ? ` · акция: ${data.promo.freeMonths} мес. для первых ${data.promo.seatsTotal || 8} кабинетов (осталось: ${data.promo.seatsLeft})`
+          : ''}
+        {data?.paymentNote ? `. ${data.paymentNote}` : '.'}
       </p>
       {!isAuthenticated ? (
         <p className="small mb-2">
-          <Link to="/register">Регистрация</Link>
-          {' · '}
           <Link to="/login">Вход</Link>
           {' · '}
           <Link to="/">На главную</Link>
         </p>
       ) : null}
       {sub ? (
-        <p className="small mb-2">
+        <p className="pricing-current">
           Сейчас:{' '}
           <strong>
-            {sub.planName || sub.effectivePlanCode || '—'} ({sub.status})
+            {sub.planName || sub.effectivePlanCode || '—'} ({formatSubStatus(sub.status)})
           </strong>
           {sub.trialEndsAt ? (
             <>
               {' '}
-              · trial до {new Date(sub.trialEndsAt).toLocaleString('ru-RU')}
+              · пробный до{' '}
+              {new Date(sub.trialEndsAt).toLocaleDateString('ru-RU', {
+                day: '2-digit',
+                month: '2-digit',
+                year: 'numeric',
+              })}
             </>
           ) : null}
           {sub.subscriptionEndsAt ? (
             <>
               {' '}
-              · оплачено до {new Date(sub.subscriptionEndsAt).toLocaleString('ru-RU')}
+              · оплачено до{' '}
+              {new Date(sub.subscriptionEndsAt).toLocaleDateString('ru-RU', {
+                day: '2-digit',
+                month: '2-digit',
+                year: 'numeric',
+              })}
             </>
           ) : null}
         </p>
       ) : null}
       {usage?.usage && usage?.plan ? (
-        <p className="small text-muted mb-2">
+        <p className="pricing-usage">
           Использование: пользователи {formatLimit(usage.usage.users, usage.plan.maxUsers)}, орг.{' '}
           {formatLimit(usage.usage.organizations, usage.plan.maxOrganizations)}, кабинеты МП{' '}
           {formatLimit(usage.usage.cabinets, usage.plan.maxMpCabinets)}, товары{' '}
@@ -214,26 +238,26 @@ export function Pricing() {
         </p>
       ) : null}
       {pending ? (
-        <div
-          className="alert alert-info py-2 px-3 mb-3"
-          style={{ background: 'rgba(59,130,246,0.08)', borderRadius: 8 }}
-        >
-          Открытая заявка: <strong>{pending.planName}</strong> (
-          {pending.period === 'year' ? 'год' : 'месяц'}
-          {pending.amountRub != null
-            ? `, ${Number(pending.amountRub).toLocaleString('ru-RU')} ₽`
-            : ''}
-          )
-          {pending.paymentProvider === 'yookassa' ? ' · онлайн-оплата' : ' · счёт / перевод'}.
-          {pending.confirmationUrl ? (
-            <>
-              {' '}
-              <a href={pending.confirmationUrl}>Продолжить оплату</a>
-            </>
-          ) : null}{' '}
+        <div className="pricing-pending">
+          <span>
+            Открытая заявка: <strong>{pending.planName}</strong> (
+            {pending.period === 'year' ? 'год' : 'месяц'}
+            {pending.amountRub != null
+              ? `, ${Number(pending.amountRub).toLocaleString('ru-RU')} ₽`
+              : ''}
+            )
+            {pending.paymentProvider === 'yookassa' ? ' · онлайн-оплата' : ' · счёт / перевод'}.
+            {pending.confirmationUrl ? (
+              <>
+                {' '}
+                <a href={pending.confirmationUrl}>Продолжить оплату</a>
+              </>
+            ) : null}
+          </span>
           <Button
             type="button"
             variant="secondary"
+            size="small"
             disabled={busyKey === 'cancel'}
             onClick={cancelPending}
           >
@@ -244,48 +268,30 @@ export function Pricing() {
       {loading ? <p className="text-muted">Загрузка…</p> : null}
       {error ? <p className="text-danger">{error}</p> : null}
       {info ? <p className="text-success">{info}</p> : null}
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))',
-          gap: 16,
-          marginTop: 16,
-        }}
-      >
+      <div className="pricing-grid">
         {(data?.plans || []).map((p) => (
           <div
             key={p.code}
-            className="border rounded p-3"
-            style={{
-              borderColor:
-                highlightPlan === p.code || p.highlighted ? '#3b82f6' : undefined,
-              boxShadow:
-                highlightPlan === p.code || p.highlighted ? '0 0 0 1px #3b82f6' : undefined,
-            }}
+            className={`pricing-plan${isHit(p) ? ' pricing-plan--hit' : ''}`}
           >
-            {p.highlighted ? (
-              <div className="badge bg-primary mb-2">Популярный</div>
-            ) : null}
-            <h2 style={{ fontSize: '1.15rem' }}>{p.name}</h2>
-            <div style={{ fontSize: '1.4rem', fontWeight: 700 }}>
+            {p.highlighted ? <div className="pricing-plan__badge">Хит</div> : null}
+            <h2 className="pricing-plan__name">{p.name}</h2>
+            <div className="pricing-plan__price">
               {Number(p.priceMonthRub).toLocaleString('ru-RU')} ₽
-              <span className="text-muted" style={{ fontSize: 14, fontWeight: 400 }}>
-                {' '}
-                / мес
-              </span>
+              <span> / мес</span>
             </div>
             {p.priceYearRub ? (
-              <div className="text-muted small mb-2">
+              <div className="pricing-plan__year">
                 Год: {Number(p.priceYearRub).toLocaleString('ru-RU')} ₽
               </div>
             ) : null}
-            <p className="small">{p.blurb}</p>
-            <ul className="small mb-3" style={{ paddingLeft: 18 }}>
+            <p className="pricing-plan__blurb">{p.blurb}</p>
+            <ul className="pricing-plan__features">
               {(p.featureLabels || []).map((f) => (
                 <li key={f}>{f}</li>
               ))}
             </ul>
-            <div className="d-flex flex-column gap-2">
+            <div className="pricing-plan__actions">
               {online ? (
                 <>
                   <Button
@@ -294,16 +300,16 @@ export function Pricing() {
                     disabled={!!pending || !!busyKey}
                     onClick={() => payOnline(p.code, 'month')}
                   >
-                {busyKey === `pay:${p.code}:month`
-                  ? 'Переход…'
-                  : isAuthenticated
-                    ? 'Оплатить месяц'
-                    : 'Начать — месяц'}
-              </Button>
+                    {busyKey === `pay:${p.code}:month`
+                      ? 'Переход…'
+                      : isAuthenticated
+                        ? 'Оплатить месяц'
+                        : 'Начать'}
+                  </Button>
                   {p.priceYearRub ? (
                     <Button
                       type="button"
-                      variant="primary"
+                      variant="secondary"
                       disabled={!!pending || !!busyKey}
                       onClick={() => payOnline(p.code, 'year')}
                     >
@@ -314,41 +320,60 @@ export function Pricing() {
                           : 'Начать — год'}
                     </Button>
                   ) : null}
+                  {isAuthenticated ? (
+                    <div className="pricing-plan__secondary-links">
+                      <button
+                        type="button"
+                        className="pricing-plan__link"
+                        disabled={!!pending || !!busyKey}
+                        onClick={() => requestPlan(p.code, 'month')}
+                      >
+                        {busyKey === `req:${p.code}:month` ? 'Отправка…' : 'Счёт на месяц'}
+                      </button>
+                      {p.priceYearRub ? (
+                        <button
+                          type="button"
+                          className="pricing-plan__link"
+                          disabled={!!pending || !!busyKey}
+                          onClick={() => requestPlan(p.code, 'year')}
+                        >
+                          {busyKey === `req:${p.code}:year` ? 'Отправка…' : 'Счёт на год'}
+                        </button>
+                      ) : null}
+                    </div>
+                  ) : null}
                 </>
-              ) : null}
-              <Button
-                type="button"
-                variant={online ? 'secondary' : 'primary'}
-                disabled={!!pending || !!busyKey}
-                onClick={() => requestPlan(p.code, 'month')}
-              >
-                {busyKey === `req:${p.code}:month`
-                  ? 'Отправка…'
-                  : !isAuthenticated
-                    ? 'Регистрация'
-                    : online
-                      ? 'Заявка на месяц (счёт)'
-                      : 'Заявка на месяц'}
-              </Button>
-              {p.priceYearRub && isAuthenticated ? (
-                <Button
-                  type="button"
-                  variant="secondary"
-                  disabled={!!pending || !!busyKey}
-                  onClick={() => requestPlan(p.code, 'year')}
-                >
-                  {busyKey === `req:${p.code}:year`
-                    ? 'Отправка…'
-                    : online
-                      ? 'Заявка на год (счёт)'
-                      : 'Заявка на год'}
-                </Button>
-              ) : null}
+              ) : (
+                <>
+                  <Button
+                    type="button"
+                    variant="primary"
+                    disabled={!!pending || !!busyKey}
+                    onClick={() => requestPlan(p.code, 'month')}
+                  >
+                    {busyKey === `req:${p.code}:month`
+                      ? 'Отправка…'
+                      : isAuthenticated
+                        ? 'Заявка на месяц'
+                        : 'Начать'}
+                  </Button>
+                  {p.priceYearRub && isAuthenticated ? (
+                    <button
+                      type="button"
+                      className="pricing-plan__link"
+                      disabled={!!pending || !!busyKey}
+                      onClick={() => requestPlan(p.code, 'year')}
+                    >
+                      {busyKey === `req:${p.code}:year` ? 'Отправка…' : 'Заявка на год'}
+                    </button>
+                  ) : null}
+                </>
+              )}
             </div>
           </div>
         ))}
       </div>
-      <div className="d-flex flex-wrap gap-2 mt-4">
+      <div className="pricing-footer">
         {isAuthenticated ? (
           <Link to="/support">
             <Button type="button" variant="secondary">
@@ -356,10 +381,8 @@ export function Pricing() {
             </Button>
           </Link>
         ) : (
-          <Link to="/register">
-            <Button type="button" variant="primary">
-              Регистрация — 14 дней бесплатно
-            </Button>
+          <Link to="/register" className="btn btn-link">
+            Регистрация
           </Link>
         )}
         <Link to="/offer" className="btn btn-link">

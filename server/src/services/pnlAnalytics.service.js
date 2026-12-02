@@ -27,9 +27,8 @@ import {
 import { requireAnalyticsProfile, normalizeMp, normalizeScheme, round2 } from '../utils/analyticsCommon.js';
 import { loadMarketplaceTaxContext } from '../utils/marketplaceOrderTax.js';
 import { computeTaxesAndNetProfit, resolveOrganizationTaxProfile } from '../utils/organizationTaxRates.js';
-import { ensureOzonFinanceSkuLinks } from './ozonFinanceSkuLink.service.js';
+import { scheduleEnsureOzonFinanceSkuLinks } from './ozonFinanceSkuLink.service.js';
 import companyExpensesService from './companyExpenses.service.js';
-import logger from '../utils/logger.js';
 
 const MPS = ['ozon', 'wb', 'ym'];
 const NONE = '_none';
@@ -120,11 +119,8 @@ class PnlAnalyticsService {
         ? String(Number(organizationId))
         : null;
 
-    try {
-      await ensureOzonFinanceSkuLinks(pid, { limit: 50 });
-    } catch (e) {
-      logger.warn('[PnL] ensureOzonFinanceSkuLinks failed', e?.message || e);
-    }
+    // Линковка Ozon finance SKU — в фоне: на запросе она давала 15–45с и обрывы (Network Error).
+    scheduleEnsureOzonFinanceSkuLinks(pid, { limit: 50 });
 
     const factsSql = `
       WITH ${sqlOzonSkuMapCte()},

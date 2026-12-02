@@ -54,6 +54,28 @@ export function isOzonStockRateLimitPayload(errors) {
   });
 }
 
+/**
+ * Постоянные ошибки пуша остатков — ретраи бесполезны (нет карточки / архив).
+ * @param {unknown} errOrMessage
+ */
+export function isOzonPermanentStockError(errOrMessage) {
+  const msg = String(
+    errOrMessage?.message ?? errOrMessage?.error ?? errOrMessage ?? ''
+  );
+  const code = String(errOrMessage?.code ?? '');
+  return (
+    /NOT_FOUND_ERROR/i.test(msg) ||
+    /NOT_FOUND_ERROR/i.test(code) ||
+    /PRODUCT_IS_NOT_CREATED/i.test(msg) ||
+    /PRODUCT_IS_NOT_CREATED/i.test(code) ||
+    /PRODUCT_IS_ARCHIVED/i.test(msg) ||
+    /PRODUCT_IS_ARCHIVED/i.test(code) ||
+    /Product not found/i.test(msg) ||
+    /Product is not created/i.test(msg) ||
+    /archived product/i.test(msg)
+  );
+}
+
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }

@@ -7,6 +7,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { BrandLogo } from '../../components/brand/BrandLogo.jsx';
 import { LANDING as C } from './landingContent.js';
+import { trackSiteEvent } from '../../utils/siteAnalytics.js';
 import './Landing.css';
 
 function useScrollNav() {
@@ -83,6 +84,10 @@ export function Landing() {
     }
     return list.length ? list : C.contacts;
   })();
+
+  useEffect(() => {
+    trackSiteEvent('landing_view');
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -178,8 +183,8 @@ export function Landing() {
                 <p className="landing-promo__lead">
                   {promo.active
                     ? C.promo.lead
-                    : 'Места по акции закончились. Доступен обычный пробный период.'}{' '}
-                  Пробный период — {trialDays} дней.
+                    : 'Места по акции закончились. Доступны мгновенное демо и 14 дней бесплатно.'}{' '}
+                  Базовый бесплатный период — {trialDays} дней.
                 </p>
                 <div className="landing-promo__seats">
                   <span className="landing-promo__seats-label">{C.promo.seatsLabel}</span>

@@ -361,7 +361,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.border,
   },
-  optionActive: { borderColor: colors.primary, backgroundColor: '#EEF5FF' },
+  optionActive: { borderColor: colors.primary, backgroundColor: colors.primarySoft },
   optionText: { fontSize: 16, color: colors.text },
   optionTextActive: { fontWeight: '700', color: colors.primary },
   itemRow: { paddingVertical: 10, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },

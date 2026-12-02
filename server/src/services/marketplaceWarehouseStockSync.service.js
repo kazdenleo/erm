@@ -7,6 +7,10 @@ import { query } from '../config/database.js';
 import repositoryFactory from '../config/repository-factory.js';
 import logger from '../utils/logger.js';
 import { assertMarketplaceStockPushAllowed } from '../utils/organizationMarketplaceStockSyncPolicy.js';
+import {
+  getOzonClientCooldownRemainingMs,
+  isOzonPermanentStockError,
+} from '../utils/ozonSellerApi.js';
 import { isProfileSupplierSyncEnabled } from '../utils/profileSupplierSync.js';
 import { computeAvailableQuantity } from './sellableQuantity.service.js';
 import { pushStockToMarketplace } from './marketplaceStockPush.service.js';
@@ -340,9 +344,16 @@ function isStockPushRateLimitError(err) {
 
 function scheduleRateLimitRetry(productId, opts, failedResults) {
   const retryCount = Math.max(0, Math.floor(Number(opts._retryCount) || 0));
-  if (retryCount >= 5) return;
-  const failed = (failedResults || []).filter((r) => r && r.ok === false && !r.skipped);
+  // Постоянные ошибки (нет карточки / архив) — не крутим ретраи.
+  const failed = (failedResults || []).filter(
+    (r) =>
+      r &&
+      r.ok === false &&
+      !r.skipped &&
+      !isOzonPermanentStockError({ message: r.error, code: r.code })
+  );
   if (failed.length === 0) return;
+
   const hasRateLimit = failed.some((r) =>
     isStockPushRateLimitError({ message: r.error, code: r.code })
   );
@@ -350,7 +361,21 @@ function scheduleRateLimitRetry(productId, opts, failedResults) {
   // иначе Ozon остаётся на старом 0 до ручного пуша / сверки.
   const wantsPositive = failed.some((r) => Math.max(0, Number(r.pushQuantity) || 0) > 0);
   if (!hasRateLimit && !wantsPositive) return;
-  const delayMs = Math.min(60_000, 4000 * 2 ** retryCount);
+
+  const maxRetries = hasRateLimit ? 8 : 5;
+  if (retryCount >= maxRetries) return;
+
+  let delayMs = Math.min(120_000, 4000 * 2 ** retryCount);
+  try {
+    const cool = getOzonClientCooldownRemainingMs({
+      profileId: opts.profileId ?? null,
+      organizationId: opts.organizationId ?? null,
+    });
+    if (cool > delayMs) delayMs = Math.min(120_000, cool + 500);
+  } catch {
+    /* ignore */
+  }
+
   logger.warn('[MP Stock Push] schedule retry after failed push', {
     productId,
     retryCount: retryCount + 1,
@@ -363,6 +388,7 @@ function scheduleRateLimitRetry(productId, opts, failedResults) {
       ...opts,
       source: `${opts.source || 'unknown'}:${hasRateLimit ? 'rate_limit_retry' : 'failed_push_retry'}`,
       _retryCount: retryCount + 1,
+      debounceMs: 0,
     });
   }, delayMs);
 }
@@ -847,10 +873,14 @@ const mpSyncPending = new Map();
 
 export function scheduleWarehouseStockMarketplaceSync(productId, opts = {}) {
   const key = String(productId);
-  const delayMs = Math.max(
-    0,
-    Math.min(30_000, parseInt(process.env.MP_STOCK_PUSH_DEBOUNCE_MS || '1500', 10) || 1500)
-  );
+  const envDebounce =
+    parseInt(process.env.MP_STOCK_PUSH_DEBOUNCE_MS || '1500', 10) || 1500;
+  const requestedDebounce =
+    opts.debounceMs != null && Number.isFinite(Number(opts.debounceMs))
+      ? Number(opts.debounceMs)
+      : envDebounce;
+  // До 2 мин — для разнесения fan-out родительских комплектов.
+  const delayMs = Math.max(0, Math.min(120_000, requestedDebounce));
   let pending = mpSyncPending.get(key);
   if (!pending) {
     pending = {

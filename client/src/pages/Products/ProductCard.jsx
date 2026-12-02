@@ -14,6 +14,8 @@ import { useProducts } from '../../hooks/useProducts';
 import { productsApi } from '../../services/products.api.js';
 import './ProductCard.css';
 
+import { appConfirm, appNotify, toastSuccess } from '../../utils/uiFeedback.js';
+
 const CARD_TABS = ['main', 'price', 'ozon', 'wb', 'ym', 'competitors'];
 
 export function ProductCard() {
@@ -38,13 +40,6 @@ export function ProductCard() {
   const [product, setProduct] = useState(null);
   const [loading, setLoading] = useState(!isNew);
   const [error, setError] = useState(null);
-  const [saveNotice, setSaveNotice] = useState('');
-
-  useEffect(() => {
-    if (!saveNotice) return undefined;
-    const t = window.setTimeout(() => setSaveNotice(''), 2800);
-    return () => window.clearTimeout(t);
-  }, [saveNotice]);
 
   const initialTab = useMemo(() => {
     const tab = String(searchParams.get('tab') || 'main').trim();
@@ -120,13 +115,13 @@ export function ProductCard() {
       if (product?.id) {
         const updated = await updateProduct(product.id, productData);
         if (updated) setProduct(updated);
-        setSaveNotice('Товар сохранён');
+        toastSuccess('Товар сохранён');
         return updated;
       }
       const created = await createProduct(productData);
       if (created?.id) {
         setProduct(created);
-        setSaveNotice('Товар сохранён');
+        toastSuccess('Товар сохранён');
         navigate(`/products/${created.id}`, { replace: true });
       }
       return created;
@@ -134,7 +129,7 @@ export function ProductCard() {
       const data = err.response?.data;
       if (data?.code === 'SKU_EXISTS' && data?.existingProduct?.id) {
         const ep = data.existingProduct;
-        const openExisting = window.confirm(
+        const openExisting = await appConfirm(
           (data.message || 'Товар с таким артикулом уже есть в каталоге.') +
             `\n\nОткрыть существующий товар #${ep.id}?`
         );
@@ -155,43 +150,42 @@ export function ProductCard() {
         data?.message ||
         err.message ||
         'Неизвестная ошибка';
-      alert('Ошибка сохранения товара: ' + message);
+      appNotify('Ошибка сохранения товара: ' + message);
       throw err;
     }
   };
 
   const handleDelete = async (id) => {
-    if (!window.confirm('Вы уверены, что хотите удалить этот товар?')) return;
+    if (!await appConfirm('Вы уверены, что хотите удалить этот товар?')) return;
     try {
       await deleteProduct(id);
       navigate('/products');
     } catch (err) {
-      alert('Ошибка удаления товара: ' + (err.response?.data?.message || err.message || 'Неизвестная ошибка'));
+      appNotify('Ошибка удаления товара: ' + (err.response?.data?.message || err.message || 'Неизвестная ошибка'));
     }
   };
 
   const handleArchive = async (id) => {
-    if (!window.confirm('Отправить товар в архив? Он скроется из списка по умолчанию, история сохранится.')) return;
+    if (!await appConfirm('Отправить товар в архив? Он скроется из списка по умолчанию, история сохранится.')) return;
     try {
       await archiveProduct(id);
       navigate('/products');
     } catch (err) {
-      alert('Ошибка архивации товара: ' + (err.response?.data?.message || err.message || 'Неизвестная ошибка'));
+      appNotify('Ошибка архивации товара: ' + (err.response?.data?.message || err.message || 'Неизвестная ошибка'));
     }
   };
 
   const title = isNew
     ? 'Новый товар'
     : product?.name || product?.sku || (loading ? 'Карточка товара' : 'Товар');
-  const subtitle = !isNew && product?.sku && product?.name ? `Артикул: ${product.sku}` : null;
+  const subtitle = isNew
+    ? 'Укажите название и артикул — остальное можно дополнить позже'
+    : product?.sku && product?.name
+      ? `Артикул: ${product.sku}`
+      : null;
 
   return (
     <div className="product-card-page">
-      {saveNotice ? (
-        <div className="product-card-save-toast" role="status">
-          {saveNotice}
-        </div>
-      ) : null}
       <PageTitle
         iconClass="pe-7s-box2"
         iconBgClass="bg-mean-fruit"

@@ -203,6 +203,28 @@
   font-size: 14px;
 }
 
+.training-inline-link {
+  color: var(--brand, #1faa6e);
+  font-weight: 650;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
+}
+
+.training-inline-link:hover {
+  color: #117a48;
+}
+
+.training-bullet-link {
+  color: inherit;
+  text-decoration: none;
+}
+
+.training-bullet-link:hover .training-inline-link,
+.training-bullet-link:hover {
+  color: #117a48;
+}
+
 .training-steps {
   list-style: none;
   margin: 0;

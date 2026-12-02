@@ -13,6 +13,8 @@ import { userCategoriesApi } from '../../services/userCategories.api.js';
 import { productsApi } from '../../services/products.api.js';
 import './PricingStrategies.css';
 
+import { appConfirm } from '../../utils/uiFeedback.js';
+
 const MODE_LABELS = {
   floor: 'Минимум (пол)',
   target_margin: 'Целевая маржа',
@@ -433,7 +435,7 @@ export function PricingStrategies() {
   };
 
   const handleDelete = async (row) => {
-    if (!window.confirm(`Удалить стратегию «${row.name}»?`)) return;
+    if (!await appConfirm(`Удалить стратегию «${row.name}»?`)) return;
     try {
       await pricingStrategiesApi.remove(row.id);
       await load();

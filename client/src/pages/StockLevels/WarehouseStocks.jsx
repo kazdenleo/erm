@@ -35,12 +35,13 @@ import { useAuth } from '../../context/AuthContext.jsx';
 import { profilesApi } from '../../services/profiles.api.js';
 import { authApi } from '../../services/auth.api.js';
 import { WarehouseOperations } from './WarehouseOperations';
-import { LowStockPanel } from './LowStockPanel';
 import { warehouseOpFromSearch, WAREHOUSE_VALID_OPS } from './warehouseTabs';
 import { getOrderStatusLabel } from '../../constants/orderStatuses';
 import { supplierWarehouseMainIds } from '../../utils/supplierWarehouseLinks.js';
 import { warehouseDisplayLabel } from '../../utils/stockDestinationDefaults.js';
 import './StockLevels.css';
+
+import { appConfirm, appNotify } from '../../utils/uiFeedback.js';
 
 const STOCK_LIST_PAGE_SIZES = [50, 100, 200];
 const STOCK_LIST_PAGE_SIZE_LS = 'stockListPageSize';
@@ -2288,10 +2289,20 @@ export function WarehouseStocks() {
 
   const handleStockViewChange = useCallback(
     (view) => {
-      navigate(view === 'low' ? '/stock-levels/warehouse?view=low' : '/stock-levels/warehouse', { replace: true });
+      if (view === 'low') {
+        navigate('/stock-levels/purchases/forecast?tab=low');
+        return;
+      }
+      navigate('/stock-levels/warehouse', { replace: true });
     },
     [navigate]
   );
+
+  useEffect(() => {
+    if (stockView === 'low') {
+      navigate('/stock-levels/purchases/forecast?tab=low', { replace: true });
+    }
+  }, [stockView, navigate]);
 
   const handleWarehouseTabChange = useCallback(
     (tab) => {
@@ -2862,7 +2873,7 @@ export function WarehouseStocks() {
   };
 
   const handleRefreshWarehouseAndSupplierStocks = async () => {
-    const ok = window.confirm(
+    const ok = await appConfirm(
       'Запустить обновление остатков у поставщиков (Микадо, Москворечье) для всех товаров? Синхронизация идёт в фоне 10–30 минут.'
     );
     if (!ok) return;
@@ -2872,13 +2883,13 @@ export function WarehouseStocks() {
       const msg =
         res?.data?.message ||
         'Синхронизация запущена. Через несколько минут нажмите «Обновить склад» или обновите страницу.';
-      window.alert(msg);
+      appNotify(msg);
       if (!res?.data?.inProgress) {
         await loadStockList({ page: currentPage, silent: true });
       }
     } catch (e) {
       const msg = e.response?.data?.message || e.message || 'Не удалось запустить обновление';
-      window.alert(`Ошибка: ${msg}`);
+      appNotify(`Ошибка: ${msg}`);
     } finally {
       setSupplierStocksRefreshing(false);
     }
@@ -3380,7 +3391,7 @@ export function WarehouseStocks() {
     const qty = reserveOrphanQty > 0 ? reserveOrphanQty : reserveJournalQty;
     if (qty <= 0) return;
     if (
-      !window.confirm(
+      !await appConfirm(
         `Снять лишний резерв в журнале (${qty} шт.)? Заказы и FBO не будут затронуты, если они есть в списке.`
       )
     ) {
@@ -3424,7 +3435,7 @@ export function WarehouseStocks() {
       parts.length > 0
         ? `Снять весь резерв: ${parts.join(' и ')}?`
         : `Снять весь резерв по товару?`;
-    if (!window.confirm(confirmMsg)) {
+    if (!await appConfirm(confirmMsg)) {
       return;
     }
     setReserveBulkReleasing(true);
@@ -3633,6 +3644,7 @@ export function WarehouseStocks() {
 
   return (
     <div data-tour="page-warehouse">
+      {activeTab === 'table' ? <h1 className="title">Остатки склада</h1> : null}
       {activeTab === 'table' && (
         <div className="erp-filter-row stock-levels-view-tabs" role="tablist">
           {[
@@ -3652,7 +3664,6 @@ export function WarehouseStocks() {
           ))}
         </div>
       )}
-      {activeTab === 'table' && stockView === 'low' && <LowStockPanel ownWarehouses={ownWarehouses} />}
       {activeTab === 'table' && stockView !== 'low' && (
         <>
           {productsError && products.length > 0 ? (
@@ -3887,10 +3898,24 @@ export function WarehouseStocks() {
               <tbody>
                 {rows.length === 0 ? (
                   <tr>
-                    <td colSpan={8} className="text-muted text-center py-4">
-                      {totalProducts > 0
-                        ? 'Товары найдены, но строки не отобразились. Обновите страницу.'
-                        : 'Нет товаров по текущим фильтрам'}
+                    <td colSpan={8} className="text-center py-4">
+                      {totalProducts > 0 ? (
+                        <span className="text-muted">
+                          Товары найдены, но строки не отобразились. Обновите страницу.
+                        </span>
+                      ) : (
+                        <div className="empty-state" style={{ padding: '28px 16px', border: 'none', background: 'transparent' }}>
+                          <p>Нет товаров для склада</p>
+                          <p className="empty-state__hint">
+                            Добавьте товары в каталог или ослабьте фильтры — остатки появятся здесь.
+                          </p>
+                          <div className="empty-state__actions">
+                            <Link className="btn btn-sm btn-primary" to="/products">
+                              К товарам
+                            </Link>
+                          </div>
+                        </div>
+                      )}
                     </td>
                   </tr>
                 ) : null}

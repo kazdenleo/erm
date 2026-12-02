@@ -14,7 +14,7 @@ import {
   lineProductJoins,
   skuJoinForSnapshot,
 } from '../utils/marketplaceReportLineSql.js';
-import { ensureOzonFinanceSkuLinks } from './ozonFinanceSkuLink.service.js';
+import { scheduleEnsureOzonFinanceSkuLinks } from './ozonFinanceSkuLink.service.js';
 import logger from '../utils/logger.js';
 
 function parseDateYmd(raw, fallback) {
@@ -109,11 +109,7 @@ class MarketplaceTurnoverAnalyticsService {
       mpClause = `AND LOWER(TRIM(l.marketplace)) = ANY($${params.length}::text[])`;
     }
 
-    try {
-      await ensureOzonFinanceSkuLinks(pid, { limit: 50 });
-    } catch (e) {
-      logger.warn('[Turnover] ensureOzonFinanceSkuLinks failed', e?.message || e);
-    }
+    scheduleEnsureOzonFinanceSkuLinks(pid, { limit: 50 });
 
     const salesSelect = `
       ${SQL_MP_NORM} AS marketplace,

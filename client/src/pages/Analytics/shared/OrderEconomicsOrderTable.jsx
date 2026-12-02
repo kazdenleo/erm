@@ -159,7 +159,7 @@ export function OrderEconomicsOrderTable({ loading, emptyMessage, orders }) {
               sort={sort}
               onSort={toggleSort}
               className="sales-analytics__num"
-              title="qty × себестоимость товара в ERP"
+              title="qty × себестоимость товара в MySell"
             >
               Себестоимость
             </SortableTh>

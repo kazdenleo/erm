@@ -28,7 +28,7 @@ function guessConfirmTitle(message, options) {
   return 'Подтверждение';
 }
 
-export function UiFeedbackProvider({ children, patchBrowserDialogs = true }) {
+export function UiFeedbackProvider({ children }) {
   const [toasts, setToasts] = useState([]);
   const [confirmState, setConfirmState] = useState(null);
   const [alertState, setAlertState] = useState(null);
@@ -137,64 +137,7 @@ export function UiFeedbackProvider({ children, patchBrowserDialogs = true }) {
 
   useEffect(() => {
     registerUiFeedback({ toast, confirm, alert, prompt });
-    return () => {
-      // Сбрасываем на безопасный fallback (window.confirm/alert), а не на «всегда false».
-      registerUiFeedback({
-        toast: (message) => {
-          if (typeof console !== 'undefined') console.warn('[uiFeedback]', message);
-        },
-        confirm: async (message) => {
-          if (typeof window !== 'undefined' && typeof window.confirm === 'function') {
-            return window.confirm(message == null ? '' : String(message));
-          }
-          return false;
-        },
-        alert: async (message) => {
-          if (typeof window !== 'undefined' && typeof window.alert === 'function') {
-            window.alert(message == null ? '' : String(message));
-          }
-        },
-        prompt: async (message, defaultValue = '') => {
-          if (typeof window !== 'undefined' && typeof window.prompt === 'function') {
-            return window.prompt(
-              message == null ? '' : String(message),
-              defaultValue == null ? '' : String(defaultValue)
-            );
-          }
-          return null;
-        },
-      });
-    };
   }, [toast, confirm, alert, prompt]);
-
-  useEffect(() => {
-    if (!patchBrowserDialogs || typeof window === 'undefined') return undefined;
-    const prevAlert = window.alert;
-    const prevConfirm = window.confirm;
-    const prevPrompt = window.prompt;
-
-    window.alert = (msg) => {
-      void alert(msg);
-    };
-    window.confirm = (msg) => {
-      console.warn(
-        '[uiFeedback] Синхронный window.confirm перехвачен. Нужен await appConfirm(...).',
-        msg
-      );
-      void alert(
-        String(msg || '') +
-          '\n\nПодтверждение через окно браузера отключено. Обновите страницу (Ctrl+F5).'
-      );
-      return false;
-    };
-    window.prompt = () => null;
-
-    return () => {
-      window.alert = prevAlert;
-      window.confirm = prevConfirm;
-      window.prompt = prevPrompt;
-    };
-  }, [alert, patchBrowserDialogs]);
 
   const api = useMemo(() => ({ toast, confirm, alert, prompt }), [toast, confirm, alert, prompt]);
 

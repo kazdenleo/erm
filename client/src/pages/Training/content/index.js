@@ -50,8 +50,10 @@ export function searchTrainingLessons(query) {
       ...((l.sections || []).flatMap((s) => [
         s.title,
         ...(s.paragraphs || []),
-        ...(s.bullets || []),
-        ...((s.steps || []).flatMap((st) => [st.title, st.text])),
+        ...((s.bullets || []).map((b) =>
+          typeof b === 'string' ? b : [b.text, b.label, b.to].filter(Boolean).join(' ')
+        )),
+        ...((s.steps || []).flatMap((st) => [st.title, st.text, st.path])),
       ])),
     ]
       .filter(Boolean)

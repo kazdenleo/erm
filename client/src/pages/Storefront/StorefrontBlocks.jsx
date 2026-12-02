@@ -113,63 +113,75 @@ function CategoryTiles({ categories, categoryId, onCategory }) {
   );
 }
 
-function CatalogFilters({
-  categories,
-  brands,
-  categoryId,
-  brandId,
-  q,
-  onCategory,
-  onBrand,
-  onSearch,
-}) {
-  const hasCats = (categories || []).length > 0;
-  const hasBrands = (brands || []).length > 0;
+function FilterList({ title, items, value, onChange, allLabel }) {
+  if (!items?.length) return null;
+  const total = items.reduce((s, x) => s + (x.count || 0), 0);
   return (
-    <div className="sf-filters">
-      {hasCats ? (
-        <label className="sf-filter">
-          <span className="sf-filter-label">Категория</span>
-          <select
-            value={categoryId || ''}
-            onChange={(e) => onCategory?.(e.target.value)}
-            aria-label="Фильтр по категории"
+    <div className="sf-sidebar-block">
+      <h3 className="sf-sidebar-title">{title}</h3>
+      <ul className="sf-sidebar-list">
+        <li>
+          <button
+            type="button"
+            className={`sf-sidebar-item${!value ? ' is-active' : ''}`}
+            onClick={() => onChange?.('')}
           >
-            <option value="">Все категории</option>
-            {categories.map((c) => (
-              <option key={String(c.id)} value={String(c.id)}>
-                {c.name} ({c.count})
-              </option>
-            ))}
-          </select>
-        </label>
-      ) : null}
-      {hasBrands ? (
-        <label className="sf-filter">
-          <span className="sf-filter-label">Бренд</span>
-          <select
-            value={brandId || ''}
-            onChange={(e) => onBrand?.(e.target.value)}
-            aria-label="Фильтр по бренду"
-          >
-            <option value="">Все бренды</option>
-            {brands.map((b) => (
-              <option key={String(b.id)} value={String(b.id)}>
-                {b.name} ({b.count})
-              </option>
-            ))}
-          </select>
-        </label>
-      ) : null}
-      <label className="sf-filter sf-filter-search">
-        <span className="sf-filter-label">Поиск</span>
-        <input
-          value={q || ''}
-          placeholder="Название, артикул или бренд"
-          onChange={(e) => onSearch?.(e.target.value)}
-        />
-      </label>
+            <span>{allLabel}</span>
+            <span className="sf-sidebar-count">{total}</span>
+          </button>
+        </li>
+        {items.map((item) => {
+          const id = String(item.id);
+          return (
+            <li key={id}>
+              <button
+                type="button"
+                className={`sf-sidebar-item${value === id ? ' is-active' : ''}`}
+                onClick={() => onChange?.(value === id ? '' : id)}
+              >
+                <span>{item.name}</span>
+                <span className="sf-sidebar-count">{item.count}</span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
     </div>
+  );
+}
+
+function CatalogSidebar({ categories, brands, categoryId, brandId, onCategory, onBrand }) {
+  const hasFilters = categoryId || brandId;
+  if (!(categories || []).length && !(brands || []).length) return null;
+  return (
+    <aside className="sf-sidebar" aria-label="Фильтры каталога">
+      <FilterList
+        title="Категории"
+        items={categories}
+        value={categoryId || ''}
+        onChange={onCategory}
+        allLabel="Все категории"
+      />
+      <FilterList
+        title="Бренды"
+        items={brands}
+        value={brandId || ''}
+        onChange={onBrand}
+        allLabel="Все бренды"
+      />
+      {hasFilters ? (
+        <button
+          type="button"
+          className="sf-sidebar-reset"
+          onClick={() => {
+            onCategory?.('');
+            onBrand?.('');
+          }}
+        >
+          Сбросить фильтры
+        </button>
+      ) : null}
+    </aside>
   );
 }
 
@@ -258,30 +270,42 @@ function CatalogBlock({
         <div className="sf-section-meta">{countLabel}</div>
       </div>
       <CategoryTiles categories={categories} categoryId={categoryId} onCategory={onCategory} />
-      <CatalogFilters
-        categories={categories}
-        brands={brands}
-        categoryId={categoryId}
-        brandId={brandId}
-        q={q}
-        onCategory={onCategory}
-        onBrand={onBrand}
-        onSearch={onSearch}
-      />
-      {loading ? <div className="sf-muted">Загрузка каталога…</div> : null}
-      {!loading && products?.length ? (
-        <CatalogProducts
-          products={products}
+      <div className="sf-catalog-layout">
+        <CatalogSidebar
           categories={categories}
+          brands={brands}
           categoryId={categoryId}
           brandId={brandId}
-          slug={slug}
-          base={base}
-          onCartChange={onCartChange}
-          compact={compact}
+          onCategory={onCategory}
+          onBrand={onBrand}
         />
-      ) : null}
-      {!loading && !products?.length ? <div className="sf-empty">Пока нет товаров</div> : null}
+        <div className="sf-catalog-main">
+          <div className="sf-toolbar">
+            <input
+              value={q || ''}
+              placeholder="Поиск по названию, артикулу или бренду"
+              onChange={(e) => onSearch?.(e.target.value)}
+              aria-label="Поиск товаров"
+            />
+          </div>
+          {loading ? <div className="sf-muted">Загрузка каталога…</div> : null}
+          {!loading && products?.length ? (
+            <CatalogProducts
+              products={products}
+              categories={categories}
+              categoryId={categoryId}
+              brandId={brandId}
+              slug={slug}
+              base={base}
+              onCartChange={onCartChange}
+              compact={compact}
+            />
+          ) : null}
+          {!loading && !products?.length ? (
+            <div className="sf-empty">Пока нет товаров</div>
+          ) : null}
+        </div>
+      </div>
     </section>
   );
 }

@@ -6,6 +6,7 @@ import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { authApi } from '../../services/auth.api.js';
 import { Button } from '../../components/common/Button/Button';
+import { BrandLogo } from '../../components/brand/BrandLogo.jsx';
 import './Login.css';
 
 export function ForgotPassword() {
@@ -38,17 +39,18 @@ export function ForgotPassword() {
   return (
     <div className="login-page">
       <div className="login-card card">
+        <div className="login-brand">
+          <Link to="/" aria-label="MySell">
+            <BrandLogo height={36} />
+          </Link>
+        </div>
         <h1 className="login-title">Восстановление пароля</h1>
         <p className="login-subtitle">
-          Укажите email или телефон аккаунта. Ссылку отправим на email, если он указан в профиле.
+          Укажите email или телефон аккаунта. Ссылку для сброса отправим на email аккаунта.
         </p>
         <form onSubmit={handleSubmit} className="login-form">
           {error && <div className="login-error">{error}</div>}
-          {success && (
-            <div className="login-error" style={{ background: 'rgba(34,139,34,0.12)', color: 'inherit' }}>
-              {success}
-            </div>
-          )}
+          {success && <div className="login-success">{success}</div>}
           <label className="login-label">
             Email или телефон
             <input

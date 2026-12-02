@@ -1,16 +1,15 @@
 import React, { useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext.jsx';
+import './SubscriptionBanner.css';
 
 function formatRuDate(iso) {
   if (!iso) return '';
   try {
-    return new Date(iso).toLocaleString('ru-RU', {
+    return new Date(iso).toLocaleDateString('ru-RU', {
       day: '2-digit',
       month: '2-digit',
       year: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
     });
   } catch {
     return String(iso);
@@ -28,13 +27,13 @@ export function SubscriptionBanner() {
       const daysLeft = Math.max(0, Math.ceil((end - Date.now()) / 86400000));
       return {
         tone: 'info',
-        text: `Пробный период: осталось ≈ ${daysLeft} дн. (до ${formatRuDate(sub.trialEndsAt)}). Тариф после trial — на странице тарифов.`,
+        text: `Пробный период: ещё ${daysLeft} дн. (до ${formatRuDate(sub.trialEndsAt)})`,
       };
     }
     if (sub.status === 'past_due' || sub.writeAllowed === false) {
       return {
         tone: 'warn',
-        text: 'Пробный период или подписка закончились. Можно смотреть данные; изменения — после выбора тарифа на странице тарифов (онлайн или заявка).',
+        text: 'Подписка закончилась — данные доступны для просмотра. Чтобы снова вносить изменения, выберите тариф.',
       };
     }
     if (sub.status === 'suspended') {
@@ -48,43 +47,12 @@ export function SubscriptionBanner() {
 
   if (!view) return null;
 
-  const bg =
-    view.tone === 'danger' ? '#fef2f2' : view.tone === 'warn' ? '#fffbeb' : '#eff6ff';
-  const border =
-    view.tone === 'danger' ? '#fecaca' : view.tone === 'warn' ? '#fde68a' : '#bfdbfe';
-  const color =
-    view.tone === 'danger' ? '#991b1b' : view.tone === 'warn' ? '#92400e' : '#1e3a8a';
-
   return (
-    <div
-      role="status"
-      style={{
-        margin: '0 0 12px',
-        padding: '10px 14px',
-        borderRadius: 8,
-        background: bg,
-        border: `1px solid ${border}`,
-        color,
-        fontSize: 13,
-        lineHeight: 1.45,
-        display: 'flex',
-        flexWrap: 'wrap',
-        gap: 8,
-        alignItems: 'center',
-        justifyContent: 'space-between',
-      }}
-    >
+    <div className={`sub-banner sub-banner--${view.tone}`} role="status">
       <span>{view.text}</span>
-      <span style={{ display: 'flex', gap: 10, flexShrink: 0 }}>
-        <Link to="/pricing" style={{ color: 'inherit', fontWeight: 600 }}>
-          Тарифы
-        </Link>
-        <Link to="/support" style={{ color: 'inherit', fontWeight: 600 }}>
-          Поддержка
-        </Link>
-        <Link to="/offer" style={{ color: 'inherit' }}>
-          Оферта
-        </Link>
+      <span className="sub-banner__links">
+        <Link to="/pricing">Тарифы</Link>
+        {view.tone !== 'info' ? <Link to="/support">Поддержка</Link> : null}
       </span>
     </div>
   );

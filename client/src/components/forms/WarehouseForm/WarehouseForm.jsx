@@ -30,6 +30,8 @@ import {
 } from '../../../utils/warehouseWeekendDays.js';
 import { warehouseDisplayLabel } from '../../../utils/stockDestinationDefaults';
 
+import { appConfirm, appNotify } from '../../../utils/uiFeedback.js';
+
 const MP_STOCK_CHANNELS = [
   { key: 'pushStockOzon', marketplace: 'ozon', label: 'OZ', badgeClass: 'ozon', title: 'Ozon' },
   { key: 'pushStockWb', marketplace: 'wb', label: 'WB', badgeClass: 'wb', title: 'Wildberries' },
@@ -368,7 +370,9 @@ export function WarehouseForm({
     }
   }, [warehouse]);
 
+  const isCreate = !warehouse?.id;
   const canManageMappings = Boolean(warehouse?.id);
+  const showAdvancedInline = !isCreate;
 
   const normalizeMp = (mp) => {
     const m = String(mp || '').toLowerCase();
@@ -428,7 +432,7 @@ export function WarehouseForm({
     if (!canManageMappings || !mappingEditor) return;
     const mw = mappingEditorValue(mappingEditor);
     if (!mw) {
-      alert(
+      appNotify(
         mappingEditor.marketplace === 'ym'
           ? 'Укажите campaignId и/или ID склада Яндекс.Маркет'
           : 'Выберите склад маркетплейса по ID из списка'
@@ -441,7 +445,7 @@ export function WarehouseForm({
       setMappingEditor(null);
       await loadMappings(warehouse.id);
     } catch (e) {
-      alert('Ошибка сохранения привязки: ' + (e.response?.data?.message || e.message));
+      appNotify('Ошибка сохранения привязки: ' + (e.response?.data?.message || e.message));
     } finally {
       setMappingBusy(false);
     }
@@ -449,14 +453,14 @@ export function WarehouseForm({
 
   const deleteMapping = async (id) => {
     if (!canManageMappings) return;
-    if (!window.confirm('Удалить привязку?')) return;
+    if (!await appConfirm('Удалить привязку?')) return;
     setMappingBusy(true);
     try {
       await warehouseMappingsApi.delete(id);
       setMappingEditor(null);
       await loadMappings(warehouse.id);
     } catch (e) {
-      alert('Ошибка удаления привязки: ' + (e.response?.data?.message || e.message));
+      appNotify('Ошибка удаления привязки: ' + (e.response?.data?.message || e.message));
     } finally {
       setMappingBusy(false);
     }
@@ -664,7 +668,7 @@ export function WarehouseForm({
       }
     } catch (error) {
       const msg = error.response?.data?.message || error.message || 'Не удалось сохранить склад';
-      alert('Ошибка сохранения: ' + msg);
+      appNotify('Ошибка сохранения: ' + msg);
     } finally {
       setMappingBusy(false);
     }
@@ -675,7 +679,7 @@ export function WarehouseForm({
       <div className="row g-3">
       <div className="col-md-4">
         <label className="form-label" htmlFor="stockType">
-          Тип склада <span style={{color: '#ef4444'}}>*</span>
+          Тип склада <span style={{ color: 'var(--error, #e11d48)' }}>*</span>
         </label>
         <select
           id="stockType"
@@ -688,12 +692,15 @@ export function WarehouseForm({
           <option value="supplier">Склад поставщика</option>
           <option value="warehouse">Склад</option>
         </select>
+        <div className="form-text">
+          «Склад» — ваш остаток; «Склад поставщика» — для закупок.
+        </div>
         {errors.type && <div className="error">{errors.type}</div>}
       </div>
 
       <div className="col-md-8">
         <label className="form-label" htmlFor="stockName">
-          Название склада <span style={{color: '#ef4444'}}>*</span>
+          Название склада <span style={{ color: 'var(--error, #e11d48)' }}>*</span>
         </label>
         <input
           id="stockName"
@@ -733,327 +740,494 @@ export function WarehouseForm({
             <option key={org.id} value={org.id}>{org.name}</option>
           ))}
         </select>
-        {!integrationOrganizationId ? (
+        {!integrationOrganizationId && showAdvancedInline ? (
           <div className="text-muted small mt-1">
-            Выберите организацию — списки складов Ozon / WB / Яндекс подгрузятся из API-ключей кабинетов этой организации.
+            Выберите организацию — списки складов МП подгрузятся из ключей кабинетов.
           </div>
         ) : null}
       </div>
       </div>
 
-      {formData.type === 'warehouse' && (
-        <div className="col-12 mt-2">
-          <label className="form-label d-block">Рабочие дни склада</label>
-          <div className="text-muted small mb-2">
-            Отметьте рабочие дни. Снятая галочка = выходной. Заказы с одной датой
-            приезда на склад (с учётом окон поставщика и наших выходных) идут в одну
-            закупку: например Mikado после отсечки в четверг при выходных сб/вс —
-            до воскресенья (приезд в понедельник). После этой отсечки — новая закупка.
-          </div>
-          <div className="d-flex flex-wrap gap-3">
-            {WEEKDAY_OPTIONS.map((opt) => (
-              <label key={opt.value} className="form-check mb-0">
-                <input
-                  className="form-check-input"
-                  type="checkbox"
-                  checked={formData.workDays.includes(opt.value)}
-                  onChange={() => toggleWorkDay(opt.value)}
-                />
-                <span className="form-check-label">{opt.label}</span>
-              </label>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {formData.type === 'warehouse' && (
-        <div className="col-12 mt-2">
-          <label className="form-check">
-            <input
-              className="form-check-input"
-              type="checkbox"
-              checked={!!formData.isFboStock}
-              onChange={(e) => handleChange('isFboStock', e.target.checked)}
-            />
-            <span className="form-check-label">
-              Склад FBO — для расчёта закупки по поставкам (остатки «наличие» в расчёте)
-            </span>
-          </label>
-        </div>
-      )}
-
-      {formData.type === 'warehouse' && (
-        <div className="col-12 mt-3 p-3 border rounded bg-light">
-          <div className="d-flex flex-wrap align-items-center gap-3">
-            <div className="form-check form-switch mb-0">
-              <input
-                className="form-check-input"
-                type="checkbox"
-                role="switch"
-                id="whPushMpStock"
-                checked={!!formData.pushMarketplaceStock}
-                onChange={(e) => handleChange('pushMarketplaceStock', e.target.checked)}
-              />
-              <label className="form-check-label" htmlFor="whPushMpStock">
-                Передавать остатки на маркетплейс
-              </label>
-            </div>
-            <div className="d-flex align-items-center gap-2">
-              {MP_STOCK_CHANNELS.map((ch) => {
-                const on = !!formData.pushMarketplaceStock && !!formData[ch.key];
-                return (
-                  <button
-                    key={ch.key}
-                    type="button"
-                    className={`mp-badge ${ch.badgeClass}`}
-                    title={
-                      on
-                        ? `${ch.title}: остатки передаются`
-                        : `${ch.title}: остатки обнуляются и не передаются`
-                    }
-                    disabled={!formData.pushMarketplaceStock}
-                    onClick={() => handleChange(ch.key, !formData[ch.key])}
-                    style={{
-                      opacity: on ? 1 : 0.35,
-                      border: 'none',
-                      cursor: formData.pushMarketplaceStock ? 'pointer' : 'not-allowed',
-                      filter: on ? 'none' : 'grayscale(1)',
-                    }}
-                  >
-                    {ch.label}
-                  </button>
-                );
-              })}
-            </div>
-            <Button
-              type="button"
-              variant="secondary"
-              size="small"
-              disabled={!warehouse?.id}
-              onClick={openExclusionsModal}
-            >
-              Исключения
-              {exclusionCount > 0 ? (
-                <span className="badge bg-primary ms-2">{exclusionCount}</span>
-              ) : null}
-            </Button>
-          </div>
-          <p className="text-muted small mt-2 mb-0">
-            Горящая иконка — остатки уходят на маркетплейс. Потухшая — на МП уходит 0, факт не
-            передаётся. Исключения обнуляют остатки выбранных товаров на выбранном МП.
-            {!warehouse?.id ? ' Сохраните склад, чтобы настроить исключения.' : ''}
-          </p>
-        </div>
-      )}
-
-      {formData.type === 'warehouse' && !integrationOrganizationId && (
-        <div className="alert alert-info py-2 mt-3">
-          Укажите организацию склада, чтобы загрузить склады маркетплейсов из личного кабинета для выбора в списке.
-        </div>
-      )}
-
-      {formData.type === 'warehouse' && (
+      {formData.type === 'supplier' && (
         <div className="mt-3">
-          <label className="form-label" htmlFor="wbWarehouseSelect">Wildberries: склад для расчёта логистики</label>
-          <div className="text-muted small mb-2">
-            Склад из тарифов WB — только для расчёта логистики в ERP. Привязка заказов FBS к фактическому
-            складу настраивается в таблице привязок ниже.
-          </div>
-          {loadingWbWarehouses ? (
-            <div className="alert alert-secondary py-2">Загрузка складов Wildberries...</div>
-          ) : wbWarehouses.length === 0 ? (
+          <label className="form-label" htmlFor="stockSupplier">
+            Поставщик <span style={{color: '#ef4444'}}>*</span>
+          </label>
+          {suppliers.length === 0 ? (
             <div className="alert alert-warning py-2">
-              Склады Wildberries не загружены. Убедитесь, что в настройках интеграции Wildberries указан API ключ и загружены тарифы.
+              Нет доступных поставщиков. Сначала создайте поставщика в разделе "Поставщики".
             </div>
           ) : (
             <select
-              id="wbWarehouseSelect"
+              id="stockSupplier"
               className="form-select form-select-sm"
-              value={formData.wbWarehouseName}
-              onChange={(e) => handleChange('wbWarehouseName', e.target.value)}
+              value={formData.supplierId}
+              onChange={(e) => handleChange('supplierId', e.target.value)}
+              required={formData.type === 'supplier'}
             >
-              <option value="">-- Выберите склад Wildberries --</option>
-              {wbWarehouses.map((wbWarehouse, index) => {
-                const warehouseName = wbWarehouse.warehouseName || '';
-                return (
-                  <option key={index} value={warehouseName}>
-                    {warehouseName} {wbWarehouse.geoName ? `(${wbWarehouse.geoName})` : ''}
-                  </option>
-                );
-              })}
+              <option value="">-- Выберите поставщика --</option>
+              {suppliers.map(supplier => (
+                <option key={supplier.id} value={String(supplier.id)}>
+                  {supplier.name || `Поставщик #${supplier.id}`}
+                </option>
+              ))}
             </select>
           )}
+          {errors.supplierId && <div className="error">{errors.supplierId}</div>}
         </div>
       )}
 
-      {formData.type === 'warehouse' && (
-        <div className="mt-3">
-          <label className="form-label">Привязки маркетплейсов</label>
-          <div className="text-muted small mb-2">
-            К складу можно привязать несколько складов каждого маркетплейса: заказы с любого из них
-            попадут на этот склад, а остатки будут передаваться в каждый. Нажмите «Изменить», чтобы
-            выбрать другой склад МП или удалить связь.
-          </div>
-          {!canManageMappings ? (
-            <div className="alert alert-secondary py-2">
-              Сначала сохраните склад, затем можно добавить привязки маркетплейсов.
-            </div>
-          ) : (
-            <>
-              {mappingsError && <div className="alert alert-warning py-2">{mappingsError}</div>}
-              {mappingsLoading ? (
-                <div className="alert alert-secondary py-2">Загрузка привязок…</div>
-              ) : existingMappings.length === 0 ? (
-                <div className="alert alert-secondary py-2">Привязок пока нет.</div>
-              ) : (
-                <div className="table-responsive">
-                  <table className="table table-sm" style={{ fontSize: 13 }}>
-                    <thead>
-                      <tr>
-                        <th>ID</th>
-                        <th>MP</th>
-                        <th>MP склад</th>
-                        <th />
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {sortedMappings.map((m) => (
-                        <tr key={m.id}>
-                          <td>{m.id}</td>
-                          <td>{String(m.marketplace || '').toUpperCase()}</td>
-                          <td>
-                            {normalizeMp(m.marketplace) === 'ym'
-                              ? formatYandexWarehouseMappingLabel(
-                                  m.marketplace_warehouse_id ?? m.marketplaceWarehouseId
-                                )
-                              : formatMarketplaceWarehouseStoredLabel(
-                                  m.marketplace_warehouse_id ?? m.marketplaceWarehouseId
-                                )}
-                          </td>
-                          <td style={{ textAlign: 'right' }}>
-                            <Button
-                              type="button"
-                              variant="secondary"
-                              size="small"
-                              disabled={mappingBusy}
-                              onClick={() => openEditMapping(m)}
-                            >
-                              Изменить
-                            </Button>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-              <div className="d-flex flex-wrap gap-2 align-items-center mt-2">
-                <span className="text-muted small">Добавить:</span>
-                {MAPPING_MARKETPLACES.map((mp) => (
-                  <Button
-                    key={mp.key}
-                    type="button"
-                    variant="secondary"
-                    size="small"
-                    disabled={mappingBusy}
-                    onClick={() => openCreateMapping(mp.key)}
-                  >
-                    {mp.label}
-                  </Button>
-                ))}
-              </div>
-              <div className="mt-2">
-                <Button
-                  type="button"
-                  variant="secondary"
-                  size="small"
-                  disabled={mappingsLoading || mappingBusy}
-                  onClick={() => loadMappings(warehouse.id)}
-                >
-                  Обновить привязки
-                </Button>
-              </div>
-            </>
-          )}
-        </div>
-      )}
-
-      {formData.type === 'supplier' && (
-        <>
-          <div className="mt-3">
-            <label className="form-label" htmlFor="stockSupplier">
-              Поставщик <span style={{color: '#ef4444'}}>*</span>
-            </label>
-            {suppliers.length === 0 ? (
-              <div className="alert alert-warning py-2">
-                Нет доступных поставщиков. Сначала создайте поставщика в разделе "Поставщики".
-              </div>
-            ) : (
-              <select
-                id="stockSupplier"
-                className="form-select form-select-sm"
-                value={formData.supplierId}
-                onChange={(e) => handleChange('supplierId', e.target.value)}
-                required={formData.type === 'supplier'}
-              >
-                <option value="">-- Выберите поставщика --</option>
-                {suppliers.map(supplier => (
-                  <option key={supplier.id} value={String(supplier.id)}>
-                    {supplier.name || `Поставщик #${supplier.id}`}
-                  </option>
-                ))}
-              </select>
-            )}
-            {errors.supplierId && <div className="error">{errors.supplierId}</div>}
-            {process.env.NODE_ENV === 'development' && (
-              <div style={{fontSize: '11px', color: '#6b7280', marginTop: '4px'}}>
-                Доступно поставщиков: {suppliers.length}
-              </div>
-            )}
-          </div>
-
-          <div className="mt-3">
-            <div className="form-label">Наши склады</div>
-            <div className="text-muted small mb-2">
-              Отметьте наши склады, к которым относится этот склад поставщика. Остатки поставщика будут учитываться в «Доступно» и закупках по каждому отмеченному складу.
-            </div>
-            {warehouses.filter((w) => w.type === 'warehouse').length === 0 ? (
-              <div className="text-muted small">Нет наших складов — сначала создайте склад.</div>
-            ) : (
-              <div className="d-flex flex-column gap-1">
-                {warehouses
-                  .filter((w) => w.type === 'warehouse')
-                  .map((w) => {
-                    const wid = String(w.id);
-                    const checked = formData.mainWarehouseIds.includes(wid);
-                    return (
-                      <label key={wid} className="form-check mb-0" htmlFor={`mainWarehouse-${wid}`}>
+      {(formData.type === 'warehouse' || formData.type === 'supplier') && (
+        showAdvancedInline ? (
+          <>
+            {formData.type === 'warehouse' && (
+              <>
+                <div className="col-12 mt-2">
+                  <label className="form-label d-block">Рабочие дни склада</label>
+                  <div className="text-muted small mb-2">
+                    Отметьте рабочие дни. Снятая галочка = выходной.
+                  </div>
+                  <div className="d-flex flex-wrap gap-3">
+                    {WEEKDAY_OPTIONS.map((opt) => (
+                      <label key={opt.value} className="form-check mb-0">
                         <input
-                          id={`mainWarehouse-${wid}`}
-                          type="checkbox"
                           className="form-check-input"
-                          checked={checked}
-                          onChange={() =>
-                            handleChange(
-                              'mainWarehouseIds',
-                              checked
-                                ? formData.mainWarehouseIds.filter((x) => x !== wid)
-                                : [...formData.mainWarehouseIds, wid]
-                            )
-                          }
+                          type="checkbox"
+                          checked={formData.workDays.includes(opt.value)}
+                          onChange={() => toggleWorkDay(opt.value)}
                         />
-                        <span className="form-check-label">{warehouseDisplayLabel(w)}</span>
+                        <span className="form-check-label">{opt.label}</span>
                       </label>
-                    );
-                  })}
-              </div>
-            )}
-          </div>
+                    ))}
+                  </div>
+                </div>
 
-          <p className="text-muted small mt-2 mb-0">
-            Время приёма заказов и склады для остатков настраиваются в разделе «Поставщики».
-          </p>
-        </>
+                <div className="col-12 mt-2">
+                  <label className="form-check">
+                    <input
+                      className="form-check-input"
+                      type="checkbox"
+                      checked={!!formData.isFboStock}
+                      onChange={(e) => handleChange('isFboStock', e.target.checked)}
+                    />
+                    <span className="form-check-label">
+                      Склад FBO — для расчёта закупки по поставкам
+                    </span>
+                  </label>
+                </div>
+
+                <div className="col-12 mt-3 p-3 border rounded bg-light">
+                  <div className="d-flex flex-wrap align-items-center gap-3">
+                    <div className="form-check form-switch mb-0">
+                      <input
+                        className="form-check-input"
+                        type="checkbox"
+                        role="switch"
+                        id="whPushMpStock"
+                        checked={!!formData.pushMarketplaceStock}
+                        onChange={(e) => handleChange('pushMarketplaceStock', e.target.checked)}
+                      />
+                      <label className="form-check-label" htmlFor="whPushMpStock">
+                        Передавать остатки на маркетплейс
+                      </label>
+                    </div>
+                    <div className="d-flex align-items-center gap-2">
+                      {MP_STOCK_CHANNELS.map((ch) => {
+                        const on = !!formData.pushMarketplaceStock && !!formData[ch.key];
+                        return (
+                          <button
+                            key={ch.key}
+                            type="button"
+                            className={`mp-badge ${ch.badgeClass}`}
+                            title={
+                              on
+                                ? `${ch.title}: остатки передаются`
+                                : `${ch.title}: остатки обнуляются и не передаются`
+                            }
+                            disabled={!formData.pushMarketplaceStock}
+                            onClick={() => handleChange(ch.key, !formData[ch.key])}
+                            style={{
+                              opacity: on ? 1 : 0.35,
+                              border: 'none',
+                              cursor: formData.pushMarketplaceStock ? 'pointer' : 'not-allowed',
+                              filter: on ? 'none' : 'grayscale(1)',
+                            }}
+                          >
+                            {ch.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="small"
+                      disabled={!warehouse?.id}
+                      onClick={openExclusionsModal}
+                    >
+                      Исключения
+                      {exclusionCount > 0 ? (
+                        <span className="badge bg-primary ms-2">{exclusionCount}</span>
+                      ) : null}
+                    </Button>
+                  </div>
+                  <p className="text-muted small mt-2 mb-0">
+                    Активный бейдж — остатки уходят на МП; потухший — уходит 0.
+                    {!warehouse?.id ? ' Сохраните склад, чтобы настроить исключения.' : ''}
+                  </p>
+                </div>
+
+                {!integrationOrganizationId && (
+                  <div className="alert alert-info py-2 mt-3">
+                    Укажите организацию, чтобы загрузить склады маркетплейсов.
+                  </div>
+                )}
+
+                <div className="mt-3">
+                  <label className="form-label" htmlFor="wbWarehouseSelect">Wildberries: склад для расчёта логистики</label>
+                  <div className="text-muted small mb-2">
+                    Склад из тарифов WB — для логистики. Привязки FBS — в таблице ниже.
+                  </div>
+                  {loadingWbWarehouses ? (
+                    <div className="alert alert-secondary py-2">Загрузка складов Wildberries...</div>
+                  ) : wbWarehouses.length === 0 ? (
+                    <div className="alert alert-warning py-2">
+                      Склады WB не загружены. Проверьте API-ключ и тарифы в интеграциях.
+                    </div>
+                  ) : (
+                    <select
+                      id="wbWarehouseSelect"
+                      className="form-select form-select-sm"
+                      value={formData.wbWarehouseName}
+                      onChange={(e) => handleChange('wbWarehouseName', e.target.value)}
+                    >
+                      <option value="">-- Выберите склад Wildberries --</option>
+                      {wbWarehouses.map((wbWarehouse, index) => {
+                        const warehouseName = wbWarehouse.warehouseName || '';
+                        return (
+                          <option key={index} value={warehouseName}>
+                            {warehouseName} {wbWarehouse.geoName ? `(${wbWarehouse.geoName})` : ''}
+                          </option>
+                        );
+                      })}
+                    </select>
+                  )}
+                </div>
+
+                <div className="mt-3">
+                  <label className="form-label">Привязки маркетплейсов</label>
+                  <div className="text-muted small mb-2">
+                    Можно привязать несколько складов каждого МП: заказы попадут сюда, остатки уйдут в каждый.
+                  </div>
+                  {!canManageMappings ? (
+                    <div className="alert alert-secondary py-2">
+                      Сначала сохраните склад, затем можно добавить привязки.
+                    </div>
+                  ) : (
+                    <>
+                      {mappingsError && <div className="alert alert-warning py-2">{mappingsError}</div>}
+                      {mappingsLoading ? (
+                        <div className="alert alert-secondary py-2">Загрузка привязок…</div>
+                      ) : existingMappings.length === 0 ? (
+                        <div className="alert alert-secondary py-2">Привязок пока нет.</div>
+                      ) : (
+                        <div className="table-responsive">
+                          <table className="table table-sm" style={{ fontSize: 13 }}>
+                            <thead>
+                              <tr>
+                                <th>ID</th>
+                                <th>MP</th>
+                                <th>MP склад</th>
+                                <th />
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {sortedMappings.map((m) => (
+                                <tr key={m.id}>
+                                  <td>{m.id}</td>
+                                  <td>{String(m.marketplace || '').toUpperCase()}</td>
+                                  <td>
+                                    {normalizeMp(m.marketplace) === 'ym'
+                                      ? formatYandexWarehouseMappingLabel(
+                                          m.marketplace_warehouse_id ?? m.marketplaceWarehouseId
+                                        )
+                                      : formatMarketplaceWarehouseStoredLabel(
+                                          m.marketplace_warehouse_id ?? m.marketplaceWarehouseId
+                                        )}
+                                  </td>
+                                  <td style={{ textAlign: 'right' }}>
+                                    <Button
+                                      type="button"
+                                      variant="secondary"
+                                      size="small"
+                                      disabled={mappingBusy}
+                                      onClick={() => openEditMapping(m)}
+                                    >
+                                      Изменить
+                                    </Button>
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      )}
+                      <div className="d-flex flex-wrap gap-2 align-items-center mt-2">
+                        <span className="text-muted small">Добавить:</span>
+                        {MAPPING_MARKETPLACES.map((mp) => (
+                          <Button
+                            key={mp.key}
+                            type="button"
+                            variant="secondary"
+                            size="small"
+                            disabled={mappingBusy}
+                            onClick={() => openCreateMapping(mp.key)}
+                          >
+                            {mp.label}
+                          </Button>
+                        ))}
+                      </div>
+                      <div className="mt-2">
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          size="small"
+                          disabled={mappingsLoading || mappingBusy}
+                          onClick={() => loadMappings(warehouse.id)}
+                        >
+                          Обновить привязки
+                        </Button>
+                      </div>
+                    </>
+                  )}
+                </div>
+              </>
+            )}
+
+            {formData.type === 'supplier' && (
+              <>
+                <div className="mt-3">
+                  <div className="form-label">Наши склады</div>
+                  <div className="text-muted small mb-2">
+                    Склады, к которым относится этот склад поставщика — для «Доступно» и закупок.
+                  </div>
+                  {warehouses.filter((w) => w.type === 'warehouse').length === 0 ? (
+                    <div className="text-muted small">Нет наших складов — сначала создайте склад.</div>
+                  ) : (
+                    <div className="d-flex flex-column gap-1">
+                      {warehouses
+                        .filter((w) => w.type === 'warehouse')
+                        .map((w) => {
+                          const wid = String(w.id);
+                          const checked = formData.mainWarehouseIds.includes(wid);
+                          return (
+                            <label key={wid} className="form-check mb-0" htmlFor={`mainWarehouse-${wid}`}>
+                              <input
+                                id={`mainWarehouse-${wid}`}
+                                type="checkbox"
+                                className="form-check-input"
+                                checked={checked}
+                                onChange={() =>
+                                  handleChange(
+                                    'mainWarehouseIds',
+                                    checked
+                                      ? formData.mainWarehouseIds.filter((x) => x !== wid)
+                                      : [...formData.mainWarehouseIds, wid]
+                                  )
+                                }
+                              />
+                              <span className="form-check-label">{warehouseDisplayLabel(w)}</span>
+                            </label>
+                          );
+                        })}
+                    </div>
+                  )}
+                </div>
+                <p className="text-muted small mt-2 mb-0">
+                  Время приёма заказов настраивается в разделе «Поставщики».
+                </p>
+              </>
+            )}
+          </>
+        ) : (
+          <details className="mt-3">
+            <summary style={{ cursor: 'pointer', fontWeight: 600 }}>Дополнительно</summary>
+            <div className="mt-2">
+              {formData.type === 'warehouse' && (
+                <>
+                  <div className="col-12 mt-2">
+                    <label className="form-label d-block">Рабочие дни склада</label>
+                    <div className="text-muted small mb-2">
+                      Отметьте рабочие дни. Снятая галочка = выходной.
+                    </div>
+                    <div className="d-flex flex-wrap gap-3">
+                      {WEEKDAY_OPTIONS.map((opt) => (
+                        <label key={opt.value} className="form-check mb-0">
+                          <input
+                            className="form-check-input"
+                            type="checkbox"
+                            checked={formData.workDays.includes(opt.value)}
+                            onChange={() => toggleWorkDay(opt.value)}
+                          />
+                          <span className="form-check-label">{opt.label}</span>
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="col-12 mt-2">
+                    <label className="form-check">
+                      <input
+                        className="form-check-input"
+                        type="checkbox"
+                        checked={!!formData.isFboStock}
+                        onChange={(e) => handleChange('isFboStock', e.target.checked)}
+                      />
+                      <span className="form-check-label">
+                        Склад FBO — для расчёта закупки по поставкам
+                      </span>
+                    </label>
+                  </div>
+
+                  <div className="col-12 mt-3 p-3 border rounded bg-light">
+                    <div className="d-flex flex-wrap align-items-center gap-3">
+                      <div className="form-check form-switch mb-0">
+                        <input
+                          className="form-check-input"
+                          type="checkbox"
+                          role="switch"
+                          id="whPushMpStockCreate"
+                          checked={!!formData.pushMarketplaceStock}
+                          onChange={(e) => handleChange('pushMarketplaceStock', e.target.checked)}
+                        />
+                        <label className="form-check-label" htmlFor="whPushMpStockCreate">
+                          Передавать остатки на маркетплейс
+                        </label>
+                      </div>
+                      <div className="d-flex align-items-center gap-2">
+                        {MP_STOCK_CHANNELS.map((ch) => {
+                          const on = !!formData.pushMarketplaceStock && !!formData[ch.key];
+                          return (
+                            <button
+                              key={ch.key}
+                              type="button"
+                              className={`mp-badge ${ch.badgeClass}`}
+                              title={
+                                on
+                                  ? `${ch.title}: остатки передаются`
+                                  : `${ch.title}: остатки обнуляются и не передаются`
+                              }
+                              disabled={!formData.pushMarketplaceStock}
+                              onClick={() => handleChange(ch.key, !formData[ch.key])}
+                              style={{
+                                opacity: on ? 1 : 0.35,
+                                border: 'none',
+                                cursor: formData.pushMarketplaceStock ? 'pointer' : 'not-allowed',
+                                filter: on ? 'none' : 'grayscale(1)',
+                              }}
+                            >
+                              {ch.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                    <p className="text-muted small mt-2 mb-0">
+                      Активный бейдж — остатки уходят на МП; потухший — уходит 0.
+                      Привязки и исключения — после сохранения склада.
+                    </p>
+                  </div>
+
+                  <div className="mt-3">
+                    <label className="form-label" htmlFor="wbWarehouseSelectCreate">
+                      Wildberries: склад для расчёта логистики
+                    </label>
+                    <div className="text-muted small mb-2">
+                      Склад из тарифов WB — для логистики. Привязки FBS — после сохранения.
+                    </div>
+                    {loadingWbWarehouses ? (
+                      <div className="alert alert-secondary py-2">Загрузка складов Wildberries...</div>
+                    ) : wbWarehouses.length === 0 ? (
+                      <div className="alert alert-warning py-2">
+                        Склады WB не загружены. Проверьте API-ключ и тарифы в интеграциях.
+                      </div>
+                    ) : (
+                      <select
+                        id="wbWarehouseSelectCreate"
+                        className="form-select form-select-sm"
+                        value={formData.wbWarehouseName}
+                        onChange={(e) => handleChange('wbWarehouseName', e.target.value)}
+                      >
+                        <option value="">-- Выберите склад Wildberries --</option>
+                        {wbWarehouses.map((wbWarehouse, index) => {
+                          const warehouseName = wbWarehouse.warehouseName || '';
+                          return (
+                            <option key={index} value={warehouseName}>
+                              {warehouseName} {wbWarehouse.geoName ? `(${wbWarehouse.geoName})` : ''}
+                            </option>
+                          );
+                        })}
+                      </select>
+                    )}
+                  </div>
+
+                  <div className="alert alert-secondary py-2 mt-3 mb-0">
+                    Привязки маркетплейсов появятся после сохранения склада.
+                  </div>
+                </>
+              )}
+
+              {formData.type === 'supplier' && (
+                <>
+                  <div className="mt-2">
+                    <div className="form-label">Наши склады</div>
+                    <div className="text-muted small mb-2">
+                      Склады, к которым относится этот склад поставщика — для «Доступно» и закупок.
+                    </div>
+                    {warehouses.filter((w) => w.type === 'warehouse').length === 0 ? (
+                      <div className="text-muted small">Нет наших складов — сначала создайте склад.</div>
+                    ) : (
+                      <div className="d-flex flex-column gap-1">
+                        {warehouses
+                          .filter((w) => w.type === 'warehouse')
+                          .map((w) => {
+                            const wid = String(w.id);
+                            const checked = formData.mainWarehouseIds.includes(wid);
+                            return (
+                              <label
+                                key={wid}
+                                className="form-check mb-0"
+                                htmlFor={`mainWarehouse-create-${wid}`}
+                              >
+                                <input
+                                  id={`mainWarehouse-create-${wid}`}
+                                  type="checkbox"
+                                  className="form-check-input"
+                                  checked={checked}
+                                  onChange={() =>
+                                    handleChange(
+                                      'mainWarehouseIds',
+                                      checked
+                                        ? formData.mainWarehouseIds.filter((x) => x !== wid)
+                                        : [...formData.mainWarehouseIds, wid]
+                                    )
+                                  }
+                                />
+                                <span className="form-check-label">{warehouseDisplayLabel(w)}</span>
+                              </label>
+                            );
+                          })}
+                      </div>
+                    )}
+                  </div>
+                  <p className="text-muted small mt-2 mb-0">
+                    Время приёма заказов настраивается в разделе «Поставщики».
+                  </p>
+                </>
+              )}
+            </div>
+          </details>
+        )
       )}
 
       {Object.keys(errors).length > 0 && (
@@ -1065,7 +1239,7 @@ export function WarehouseForm({
       <div className="d-flex justify-content-end gap-2 mt-4">
         <Button type="button" variant="secondary" onClick={onCancel}>Отмена</Button>
         <Button type="submit" variant="primary" disabled={mappingBusy}>
-          {mappingBusy ? 'Сохранение…' : 'Сохранить'}
+          {mappingBusy ? 'Сохранение…' : warehouse?.id ? 'Сохранить' : 'Создать'}
         </Button>
       </div>
 

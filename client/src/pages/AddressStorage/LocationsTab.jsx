@@ -24,6 +24,8 @@ import {
 import { AssignProductModal } from './AssignProductModal';
 import { LOCATION_TYPE_LABELS, downloadBlob, splitAddress, compareText } from './addressStorageUtils';
 
+import { appConfirm, appPrompt } from '../../utils/uiFeedback.js';
+
 const PAGE = 300;
 const LEVEL_HINTS = ['A-C', '01-10', '1-5', '1-4', '1-3', '1-2'];
 const CELL_LABELS_PAGE_MODE_LS = 'erm_cell_labels_page_mode';
@@ -462,14 +464,14 @@ export function LocationsTab({ warehouseId, settings, locations, locationsLoadin
   const bulk = (patch, text) => run(() => addressStorageApi.bulkUpdateLocations(warehouseId, selectedIds, patch), text);
 
   const removeSelected = async () => {
-    if (!window.confirm(`Удалить ячеек: ${selectedIds.length}? Закрепления за ними тоже удалятся.`)) return;
+    if (!await appConfirm(`Удалить ячеек: ${selectedIds.length}? Закрепления за ними тоже удалятся.`)) return;
     setBusy(true);
     setNotice(null);
     try {
       await addressStorageApi.deleteLocations(warehouseId, selectedIds);
     } catch (e) {
       const err = addressStorageError(e);
-      if (err.code !== 'LOCATION_HAS_STOCK' || !window.confirm(`${err.message}\n\nВсё равно удалить?`)) {
+      if (err.code !== 'LOCATION_HAS_STOCK' || !await appConfirm(`${err.message}\n\nВсё равно удалить?`)) {
         setNotice({ ok: false, text: err.message });
         setBusy(false);
         return;
@@ -717,8 +719,8 @@ export function LocationsTab({ warehouseId, settings, locations, locationsLoadin
               type="button"
               className="btn btn-link btn-sm p-0"
               disabled={busy}
-              onClick={() => {
-                const v = window.prompt('Вместимость, шт (пусто — без ограничения)', '');
+              onClick={async () => {
+                const v = await appPrompt('Вместимость, шт (пусто — без ограничения)', '');
                 if (v === null) return;
                 void bulk({ capacity: v.trim() === '' ? null : Number(v) }, 'Вместимость изменена');
               }}

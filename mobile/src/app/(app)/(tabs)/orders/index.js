@@ -3,15 +3,16 @@
  * Новые и в закупке — отправка на сборку; сборка — отдельный экран со сканом.
  */
 
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { router, useFocusEffect } from 'expo-router';
-import { ordersApi } from '../../../api/erp';
-import { errorMessage } from '../../../api/client';
-import { assemblySessionKey } from '../../../features/assembly/useAssemblySession';
-import { normalizeMarketplaceForUI } from '../../../shared/erpUtils';
-import { Banner, Button, Chip, Loading } from '../../../ui/components';
-import { colors, marketplaceColors, marketplaceLabels } from '../../../ui/theme';
+import { router, useFocusEffect, useNavigation } from 'expo-router';
+import { useAuth } from '../../../../context/AuthContext';
+import { ordersApi } from '../../../../api/erp';
+import { errorMessage } from '../../../../api/client';
+import { assemblySessionKey } from '../../../../features/assembly/useAssemblySession';
+import { normalizeMarketplaceForUI } from '../../../../shared/erpUtils';
+import { Banner, Button, Chip, Loading } from '../../../../ui/components';
+import { colors, marketplaceColors, marketplaceLabels } from '../../../../ui/theme';
 
 const MP_FILTERS = ['all', 'ozon', 'wildberries', 'yandex', 'manual'];
 const LOAD_STATUSES = ['new', 'in_procurement', 'in_assembly', 'wb_assembly'];
@@ -109,6 +110,14 @@ function GroupRow({ group, selected, selectable, onToggle }) {
 }
 
 export default function OrdersScreen() {
+  const navigation = useNavigation();
+  const { organization } = useAuth();
+  const orgTitle = organization?.name || 'Заказы FBS';
+
+  useLayoutEffect(() => {
+    navigation.setOptions({ title: orgTitle });
+  }, [navigation, orgTitle]);
+
   const [orders, setOrders] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
@@ -305,7 +314,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.border,
   },
-  rowSelected: { borderColor: colors.primary, backgroundColor: '#EFF4FF' },
+  rowSelected: { borderColor: colors.primary, backgroundColor: colors.primarySoft },
   rowReadonly: { opacity: 0.95 },
   rowHead: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
   check: {

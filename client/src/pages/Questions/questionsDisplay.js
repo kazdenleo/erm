@@ -304,7 +304,7 @@ function parseSubjectNameAndArticle(q) {
   if (article && subj && subj !== article) {
     return { name: stripArticlePrefix(article, subj) || subj, article };
   }
-  // WB: название из API + артикул из ERP может прийти отдельно
+  // WB: название из API + артикул из MySell может прийти отдельно
   const rawName = productNameFromRaw(q);
   if (rawName && article) {
     return { name: stripArticlePrefix(article, rawName) || rawName, article };
@@ -435,7 +435,7 @@ function pickNumericId(...values) {
 }
 
 /**
- * Числовой / строковый ID карточки на маркетплейсе из карточки ERP.
+ * Числовой / строковый ID карточки на маркетплейсе из карточки MySell.
  * @param {object|null|undefined} product
  * @param {string|null|undefined} marketplace
  */
@@ -486,7 +486,7 @@ export function extractQuestionMarketplaceProductId(q) {
 }
 
 /**
- * Товар из каталога для вставки в ответ: только номер карточки на МП (или ERP-артикул).
+ * Товар из каталога для вставки в ответ: только номер карточки на МП (или MySell-артикул).
  * @param {object|null|undefined} product
  * @param {string|null|undefined} marketplace
  */

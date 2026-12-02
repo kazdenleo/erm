@@ -43,8 +43,8 @@ export function parseOzonStockAliases(mpExtra) {
 }
 
 /**
- * @param {{ productSkus?: object[], product?: object }} ctx
- * @returns {{ offerId: string|null, productId: number|null, source: 'primary'|'alias' }[]}
+ * @param {{ productSkus?: object[], product?: object, barcodes?: Array<string|{barcode?:string}>, includeBarcodeFallback?: boolean }} ctx
+ * @returns {{ offerId: string|null, productId: number|null, source: 'primary'|'alias'|'barcode' }[]}
  */
 export function resolveOzonStockPushTargets(ctx = {}) {
   const ozonSku = (ctx.productSkus || []).find((s) => s && s.marketplace === 'ozon');
@@ -76,6 +76,16 @@ export function resolveOzonStockPushTargets(ctx = {}) {
     {};
   for (const a of parseOzonStockAliases(extra)) {
     add(a.offerId, a.productId, 'alias');
+  }
+
+  // Штрихкод — только явный fallback (когда primary/alias не найдены на Ozon).
+  if (ctx.includeBarcodeFallback === true) {
+    const rawBarcodes = Array.isArray(ctx.barcodes) ? ctx.barcodes : [];
+    for (const row of rawBarcodes) {
+      const bc = trimStr(typeof row === 'string' ? row : row?.barcode);
+      if (!bc || bc === primaryOffer) continue;
+      add(bc, null, 'barcode');
+    }
   }
 
   return targets;

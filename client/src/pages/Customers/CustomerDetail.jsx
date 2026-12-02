@@ -13,6 +13,8 @@ import { CustomerEditModal } from './CustomerEditModal';
 import { formatBirthday, formatDate, formatDateTime, formatMoney, phoneHref } from './customerFormat';
 import './Customers.css';
 
+import { appConfirm, appNotify } from '../../utils/uiFeedback.js';
+
 export function CustomerDetail() {
   const { customerId } = useParams();
   const navigate = useNavigate();
@@ -48,12 +50,12 @@ export function CustomerDetail() {
     const hint = customer.ordersCount > 0
       ? `\n\nЗаказы клиента (${customer.ordersCount}) останутся, но будут отвязаны от карточки.`
       : '';
-    if (!window.confirm(`Удалить клиента «${customer.name}»?${hint}`)) return;
+    if (!await appConfirm(`Удалить клиента «${customer.name}»?${hint}`)) return;
     try {
       await customersApi.delete(customer.id);
       navigate('/customers', { replace: true });
     } catch (err) {
-      alert(getApiErrorMessage(err, 'Не удалось удалить клиента'));
+      appNotify(getApiErrorMessage(err, 'Не удалось удалить клиента'));
     }
   };
 

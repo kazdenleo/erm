@@ -9,6 +9,8 @@ import { addressStorageApi, addressStorageError } from '../../services/addressSt
 import { playEventSound, SOUND_EVENTS } from '../../utils/soundSettings';
 import { ProductPicker } from './ProductPicker';
 
+import { appConfirm } from '../../utils/uiFeedback.js';
+
 const UNPLACED = 'unplaced';
 
 function fmtDate(iso) {
@@ -161,7 +163,7 @@ export function MovesTab({ warehouseId, settings, locations, reloadLocations, on
       await Promise.all([reloadLocations(), loadPending(), loadMovements()]);
     } catch (e) {
       const err = addressStorageError(e);
-      if (err.code === 'LOCATION_OVER_CAPACITY' && window.confirm(`${err.message}\n\nВсё равно положить?`)) {
+      if (err.code === 'LOCATION_OVER_CAPACITY' && await appConfirm(`${err.message}\n\nВсё равно положить?`)) {
         setBusy(false);
         await doMove({ force: true });
         return;
@@ -192,7 +194,7 @@ export function MovesTab({ warehouseId, settings, locations, reloadLocations, on
   };
 
   const placeAll = async () => {
-    if (!window.confirm('Положить весь остаток «без адреса» в закреплённые ячейки товаров?')) return;
+    if (!await appConfirm('Положить весь остаток «без адреса» в закреплённые ячейки товаров?')) return;
     setBusy(true);
     setMessage(null);
     try {

@@ -30,6 +30,8 @@ import {
 import { warehouseDisplayLabel } from '../../utils/stockDestinationDefaults';
 import { supplierWarehouseMainIds } from '../../utils/supplierWarehouseLinks.js';
 
+import { appConfirm, appNotify } from '../../utils/uiFeedback.js';
+
 export function Warehouses() {
   const { warehouses, loading, error, createWarehouse, updateWarehouse, deleteWarehouse, loadWarehouses } = useWarehouses();
   const { suppliers } = useSuppliers();
@@ -221,13 +223,13 @@ export function Warehouses() {
   };
 
   const handleDelete = async (id) => {
-    if (window.confirm('Вы уверены, что хотите удалить этот склад?')) {
+    if (await appConfirm('Вы уверены, что хотите удалить этот склад?')) {
       try {
         await deleteWarehouse(id);
         await loadWarehouses(filterOrganizationId || undefined, { force: true, silent: true });
       } catch (error) {
         console.error('Error deleting warehouse:', error);
-        alert('Ошибка удаления склада: ' + error.message);
+        appNotify('Ошибка удаления склада: ' + error.message);
       }
     }
   };
@@ -272,7 +274,7 @@ export function Warehouses() {
             })
           : extractMarketplaceWarehouseBindId(mappingForm.marketplaceWarehouseId);
       if (!marketplaceWarehouseId) {
-        alert(
+        appNotify(
           mp === 'ym'
             ? 'Укажите campaignId и/или ID склада Яндекс.Маркет'
             : 'Выберите склад маркетплейса по ID из списка'
@@ -293,17 +295,17 @@ export function Warehouses() {
       setEditingMapping(null);
       await loadMappings();
     } catch (err) {
-      alert('Ошибка сохранения привязки: ' + (err.response?.data?.message || err.message));
+      appNotify('Ошибка сохранения привязки: ' + (err.response?.data?.message || err.message));
     }
   };
 
   const deleteMapping = async (id) => {
-    if (!window.confirm('Удалить привязку склада?')) return;
+    if (!await appConfirm('Удалить привязку склада?')) return;
     try {
       await warehouseMappingsApi.delete(id);
       await loadMappings();
     } catch (err) {
-      alert('Ошибка удаления привязки: ' + (err.response?.data?.message || err.message));
+      appNotify('Ошибка удаления привязки: ' + (err.response?.data?.message || err.message));
     }
   };
 
@@ -330,10 +332,14 @@ export function Warehouses() {
 
   return (
     <div className="card" data-tour="page-warehouses">
-      <h1 className="title">📦 Склады</h1>
-      <p className="subtitle">Управление складами и остатками товаров</p>
-      
-      <p style={{fontSize: '14px', color: 'var(--muted)', marginBottom: '8px'}}>Управление складами: добавление, редактирование и удаление складов с адресами.</p>
+      <div className="page-header" style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', marginBottom: 8 }}>
+        <div>
+          <h1 className="title" style={{ marginBottom: 0 }}>Склады</h1>
+          <p className="subtitle" style={{ marginBottom: 0, marginTop: 8 }}>Остатки, сборка и привязки к маркетплейсам</p>
+        </div>
+        <Button variant="primary" onClick={handleCreate}>Добавить склад</Button>
+      </div>
+
       <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '16px', flexWrap: 'wrap' }}>
         <label style={{ fontSize: '14px', color: 'var(--muted)' }}>Организация:</label>
         <select
@@ -351,7 +357,15 @@ export function Warehouses() {
       <div className="warehouses-list" style={{marginTop: '16px', width: '100%'}}>
         {warehouses.length === 0 ? (
           <div className="empty-state">
-            <p>Склады не найдены</p>
+            <p>Пока нет складов</p>
+            <p className="empty-state__hint">
+              Создайте склад, чтобы вести остатки, сборку и привязки к маркетплейсам.
+            </p>
+            <div className="empty-state__actions">
+              <Button variant="primary" size="small" onClick={handleCreate}>
+                Добавить склад
+              </Button>
+            </div>
           </div>
         ) : (
           <table className="warehouses-table table">
@@ -396,21 +410,25 @@ export function Warehouses() {
                   </td>
                   <td>
                     <div style={{display: 'flex', gap: '6px', justifyContent: 'flex-end'}}>
-                      <Button 
-                        variant="secondary" 
+                      <Button
+                        variant="secondary"
                         size="small"
                         onClick={() => handleEdit(w)}
+                        title="Изменить"
+                        aria-label="Изменить"
                         style={{padding: '6px 10px', fontSize: '14px'}}
                       >
-                        ✏️
+                        Изменить
                       </Button>
-                      <Button 
-                        variant="secondary" 
+                      <Button
+                        variant="secondary"
                         size="small"
                         onClick={() => handleDelete(w.id)}
+                        title="Удалить"
+                        aria-label="Удалить"
                         style={{padding: '6px 10px', fontSize: '14px', color: '#fca5a5', borderColor: '#fca5a5'}}
                       >
-                        🗑️
+                        Удалить
                       </Button>
                     </div>
                   </td>
@@ -419,10 +437,6 @@ export function Warehouses() {
             </tbody>
           </table>
         )}
-      </div>
-      
-      <div className="actions" style={{marginTop: '16px'}}>
-        <Button variant="primary" onClick={handleCreate}>➕ Добавить склад</Button>
       </div>
 
       <hr style={{ margin: '20px 0', border: 0, borderTop: '1px solid var(--border)' }} />
@@ -447,7 +461,7 @@ export function Warehouses() {
           </thead>
           <tbody>
             {mappings.length === 0 ? (
-              <tr><td colSpan={5} className="muted">Привязок пока нет.</td></tr>
+              <tr><td colSpan={5} className="muted">Привязок пока нет. Добавьте привязку ниже.</td></tr>
             ) : mappings.map(m => {
               const wid = m.warehouse_id ?? m.warehouseId;
               const wh = warehouses.find(x => String(x.id) === String(wid));
@@ -467,8 +481,8 @@ export function Warehouses() {
                   </td>
                   <td>
                     <div style={{display: 'flex', gap: '6px', justifyContent: 'flex-end'}}>
-                      <Button variant="secondary" size="small" onClick={() => openEditMapping(m)}>✏️</Button>
-                      <Button variant="secondary" size="small" onClick={() => deleteMapping(m.id)} style={{ color: '#fca5a5', borderColor: '#fca5a5' }}>🗑️</Button>
+                      <Button variant="secondary" size="small" onClick={() => openEditMapping(m)} title="Изменить" aria-label="Изменить">Изменить</Button>
+                      <Button variant="secondary" size="small" onClick={() => deleteMapping(m.id)} title="Удалить" aria-label="Удалить" style={{ color: '#fca5a5', borderColor: '#fca5a5' }}>Удалить</Button>
                     </div>
                   </td>
                 </tr>
@@ -478,7 +492,7 @@ export function Warehouses() {
         </table>
       )}
       <div className="actions" style={{marginTop: '12px'}}>
-        <Button variant="secondary" onClick={openCreateMapping}>➕ Добавить привязку</Button>
+        <Button variant="secondary" onClick={openCreateMapping}>Добавить привязку</Button>
         <Button variant="secondary" onClick={loadMappings}>Обновить</Button>
       </div>
 
@@ -488,7 +502,7 @@ export function Warehouses() {
           setIsModalOpen(false);
           setEditingWarehouse(null);
         }}
-        title={editingWarehouse ? 'Редактировать склад' : 'Добавить склад'}
+        title={editingWarehouse ? 'Редактировать склад' : 'Создать склад'}
         size="medium"
       >
         <WarehouseForm

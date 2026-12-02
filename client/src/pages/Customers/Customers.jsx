@@ -12,6 +12,8 @@ import { CustomerEditModal } from './CustomerEditModal';
 import { formatDate, formatMoney, phoneHref } from './customerFormat';
 import './Customers.css';
 
+import { appConfirm, appNotify } from '../../utils/uiFeedback.js';
+
 const PAGE_SIZE = 50;
 const EXPORT_PAGE_SIZE = 500;
 
@@ -92,12 +94,12 @@ export function Customers() {
     const hint = customer.ordersCount > 0
       ? `\n\nЗаказы клиента (${customer.ordersCount}) останутся, но будут отвязаны от карточки.`
       : '';
-    if (!window.confirm(`Удалить клиента «${customer.name}»?${hint}`)) return;
+    if (!await appConfirm(`Удалить клиента «${customer.name}»?${hint}`)) return;
     try {
       await customersApi.delete(customer.id);
       await load();
     } catch (err) {
-      alert(getApiErrorMessage(err, 'Не удалось удалить клиента'));
+      appNotify(getApiErrorMessage(err, 'Не удалось удалить клиента'));
     }
   };
 
@@ -132,7 +134,7 @@ export function Customers() {
       a.remove();
       URL.revokeObjectURL(url);
     } catch (err) {
-      alert(getApiErrorMessage(err, 'Не удалось выгрузить клиентов'));
+      appNotify(getApiErrorMessage(err, 'Не удалось выгрузить клиентов'));
     } finally {
       setExporting(false);
     }
@@ -142,7 +144,7 @@ export function Customers() {
 
   return (
     <div className="card customers-page">
-      <h1 className="title">👥 Клиенты</h1>
+      <h1 className="title">Клиенты</h1>
       <p className="subtitle">База клиентов для частных заказов: контакты, история заказов и сумма покупок</p>
 
       <div className="customers-toolbar">
@@ -158,7 +160,7 @@ export function Customers() {
             {exporting ? 'Выгрузка...' : '⬇️ Выгрузить CSV'}
           </Button>
           <Button variant="primary" size="small" onClick={() => setModalCustomer({})}>
-            ➕ Добавить клиента
+            Добавить клиента
           </Button>
         </div>
       </div>
@@ -170,7 +172,19 @@ export function Customers() {
           <div className="loading">Загрузка клиентов...</div>
         ) : items.length === 0 ? (
           <div className="empty-state">
-            <p>{search ? 'Ничего не найдено' : 'Клиентов пока нет. Они появятся автоматически при создании частного заказа или их можно добавить вручную.'}</p>
+            <p>{search ? 'Ничего не найдено' : 'Клиентов пока нет'}</p>
+            <p className="empty-state__hint">
+              {search
+                ? 'Измените запрос или сбросьте поиск.'
+                : 'Они появятся при создании частного заказа или их можно добавить вручную.'}
+            </p>
+            {!search ? (
+              <div className="empty-state__actions">
+                <Button variant="primary" onClick={() => setModalCustomer({})}>
+                  Добавить клиента
+                </Button>
+              </div>
+            ) : null}
           </div>
         ) : (
           <div className="table-responsive">

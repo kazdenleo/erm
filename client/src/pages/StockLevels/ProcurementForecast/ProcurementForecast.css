@@ -1,3 +1,27 @@
+.procurement-forecast__tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 14px;
+}
+
+.procurement-forecast__tab {
+  border: 1px solid #cbd5e1;
+  background: #fff;
+  color: #334155;
+  border-radius: 999px;
+  padding: 6px 14px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.procurement-forecast__tab.is-active {
+  border-color: #0f766e;
+  background: #0f766e;
+  color: #fff;
+}
+
 .procurement-forecast__back-link {
   font-size: 14px;
   color: #475569;
@@ -77,6 +101,27 @@
 
 .procurement-forecast__toggle input {
   margin: 0;
+}
+
+.procurement-forecast__hint-target {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border-bottom: 1px dotted #94a3b8;
+}
+
+.procurement-forecast__hint {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  border: 1px solid #94a3b8;
+  color: #64748b;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
 }
 
 .procurement-forecast__draft-list {

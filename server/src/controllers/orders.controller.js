@@ -256,6 +256,46 @@ class OrdersController {
   }
 
   /**
+   * Новые заказы FBS (группы), как в списке приложения.
+   * GET /orders/today-count
+   */
+  async getTodayCount(req, res, next) {
+    try {
+      const tid = tenantListProfileId(req);
+      if (tid === TENANT_LIST_EMPTY) {
+        res.setHeader('Cache-Control', 'no-store');
+        return res.status(200).json({ ok: true, data: { total: 0, fbs: 0, fbo: 0 } });
+      }
+      let excludeManual = false;
+      let excludeSalesSchemes = [];
+      if (tid != null) {
+        const prof = await profilesRepo.findById(tid);
+        excludeManual = !prof || prof.allow_private_orders !== true;
+        const { schemesExcludedFromFbsPipeline } = await import(
+          '../constants/marketplaceSalesSchemes.js'
+        );
+        excludeSalesSchemes = schemesExcludedFromFbsPipeline({
+          dbs: prof?.dbs_enabled === true,
+          edbs: prof?.edbs_enabled === true,
+          cnc: prof?.cnc_enabled === true,
+          booking: prof?.booking_enabled === true,
+        });
+      }
+      const options = {
+        ...(tid != null ? { profileId: tid } : {}),
+        ...(excludeManual ? { excludeManual: true } : {}),
+        ...(excludeSalesSchemes.length ? { excludeSalesSchemes } : {}),
+      };
+      await applyAccessScopeToOrderOptions(req, options);
+      const data = await ordersService.getTodayCount(options);
+      res.setHeader('Cache-Control', 'no-store');
+      return res.status(200).json({ ok: true, data });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
    * Лёгкий счётчик «Новых» заказов для глобального звукового оповещения.
    * GET /orders/new-count
    */
@@ -925,17 +965,49 @@ class OrdersController {
       const scheme = String(order.salesScheme || order.sales_scheme || '')
         .trim()
         .toLowerCase();
-      if (nextStatus === 'ready_for_pickup' && scheme && scheme !== 'cnc') {
-        return res.status(400).json({
-          ok: false,
-          message: '«Готов к выдаче» только для схемы C&C',
-        });
+      const prof = profileId != null ? await profilesRepo.findById(profileId) : null;
+      const cncOn = prof?.cnc_enabled === true;
+      const dbsOn = prof?.dbs_enabled === true;
+      const edbsOn = prof?.edbs_enabled === true;
+      if (nextStatus === 'ready_for_pickup') {
+        if (!cncOn) {
+          return res.status(400).json({
+            ok: false,
+            message: 'Схема C&C выключена в настройках аккаунта',
+          });
+        }
+        if (scheme && scheme !== 'cnc') {
+          return res.status(400).json({
+            ok: false,
+            message: '«Готов к выдаче» только для схемы C&C',
+          });
+        }
       }
-      if (nextStatus === 'out_for_delivery' && scheme && !['dbs', 'edbs'].includes(scheme)) {
-        return res.status(400).json({
-          ok: false,
-          message: '«У курьера» только для схем DBS / EDBS',
-        });
+      if (nextStatus === 'out_for_delivery') {
+        if (!dbsOn && !edbsOn) {
+          return res.status(400).json({
+            ok: false,
+            message: 'Схемы DBS / EDBS выключены в настройках аккаунта',
+          });
+        }
+        if (scheme === 'dbs' && !dbsOn) {
+          return res.status(400).json({
+            ok: false,
+            message: 'Схема DBS выключена в настройках аккаунта',
+          });
+        }
+        if (scheme === 'edbs' && !edbsOn) {
+          return res.status(400).json({
+            ok: false,
+            message: 'Схема EDBS выключена в настройках аккаунта',
+          });
+        }
+        if (scheme && !['dbs', 'edbs'].includes(scheme)) {
+          return res.status(400).json({
+            ok: false,
+            message: '«У курьера» только для схем DBS / EDBS',
+          });
+        }
       }
       const updated = await ordersService.updateOrderStatus(marketplace, orderId, nextStatus, {
         profileId,

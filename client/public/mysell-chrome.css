@@ -1,0 +1,65 @@
+/* Chrome overrides поверх ArchitectUI */
+.hamburger-inner,
+.hamburger-inner:before,
+.hamburger-inner:after,
+.hamburger-inner::before,
+.hamburger-inner::after,
+.hamburger.is-active .hamburger-inner,
+.hamburger.is-active .hamburger-inner:before,
+.hamburger.is-active .hamburger-inner:after,
+.hamburger.is-active .hamburger-inner::before,
+.hamburger.is-active .hamburger-inner::after,
+.app-header .hamburger-inner,
+.app-header .hamburger-inner:before,
+.app-header .hamburger-inner:after,
+.app-header .hamburger.is-active .hamburger-inner,
+.app-header .hamburger.is-active .hamburger-inner:before,
+.app-header .hamburger.is-active .hamburger-inner:after {
+  background-color: #1faa6e !important;
+  background: #1faa6e !important;
+}
+
+/* Отступы меню от краёв сайдбара (тема/сборка иногда обнуляет padding) */
+.app-sidebar .scrollbar-sidebar {
+  padding-left: 0.75rem !important;
+  padding-right: 0.75rem !important;
+  box-sizing: border-box !important;
+}
+
+.app-sidebar .app-sidebar__inner {
+  padding: 1rem 0.25rem 1.25rem !important;
+  box-sizing: border-box !important;
+}
+
+.app-sidebar .app-sidebar__inner > .vertical-nav-menu {
+  padding: 0.5rem 0 0 !important;
+  margin: 0 !important;
+}
+
+.app-sidebar .vertical-nav-menu > li > a,
+.app-sidebar .vertical-nav-menu > li > button.metismenu-link--toggle {
+  margin-left: 0 !important;
+  margin-right: 0 !important;
+  padding: 0.4rem 0.85rem 0.4rem 0.65rem !important;
+  border-radius: 0.55rem !important;
+}
+
+.app-sidebar .vertical-nav-menu li a.mm-active,
+.app-sidebar .vertical-nav-menu > li > a.mm-active,
+.app-sidebar .vertical-nav-menu > li > button.metismenu-link--toggle.mm-active {
+  border-radius: 0.55rem !important;
+}
+
+/* PageTitle: зелёная иконка, прозрачный фон */
+.app-page-title .page-title-icon {
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+}
+.app-page-title .page-title-icon i,
+.app-page-title .page-title-icon .icon-gradient {
+  background: transparent !important;
+  background-image: none !important;
+  color: #1faa6e !important;
+  -webkit-text-fill-color: #1faa6e !important;
+}

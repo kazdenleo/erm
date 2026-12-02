@@ -86,8 +86,29 @@ function isActiveStatus(status) {
   return String(status || '').toUpperCase() === 'RUNNING' || Number(status) === 9;
 }
 
-async function listAdverts(token) {
-  // v1/promotion/count → then adverts; also try v2/adverts
+/**
+ * GET /api/advert/v3/adverts — все кампании через limit/next.
+ * (v2/adverts отключают 10.01.2027; v1/promotion/* оставляем как fallback.)
+ */
+async function listAdvertsV3(token) {
+  const details = [];
+  let next = '';
+  for (let safety = 0; safety < 200; safety++) {
+    const q = new URLSearchParams();
+    q.set('limit', '50');
+    if (next) q.set('next', next);
+    const res = await wbFetch(token, `/api/advert/v3/adverts?${q.toString()}`);
+    const list = Array.isArray(res?.adverts) ? res.adverts : Array.isArray(res) ? res : [];
+    details.push(...list);
+    const cursor = res?.next != null ? String(res.next).trim() : '';
+    if (!cursor || list.length === 0) break;
+    next = cursor;
+    await sleep(250);
+  }
+  return details;
+}
+
+async function listAdvertsLegacy(token) {
   try {
     const data = await wbFetch(token, '/adv/v1/promotion/count');
     const ids = [];
@@ -106,21 +127,10 @@ async function listAdverts(token) {
       for (const id of typeIds) if (id != null) ids.push(Number(id));
     }
     if (ids.length) {
-      // Fetch details in chunks
       const unique = [...new Set(ids.filter((n) => Number.isFinite(n)))];
       const details = [];
       for (let i = 0; i < unique.length; i += 50) {
         const chunk = unique.slice(i, i + 50);
-        try {
-          const res = await wbFetch(
-            token,
-            `/adv/v1/promotion/adverts?status=&type=&limit=50&offset=0`
-          );
-          // Alternative: POST with ids
-          void res;
-        } catch {
-          /* ignore */
-        }
         try {
           const res = await wbFetch(token, '/adv/v1/promotion/adverts', {
             method: 'POST',
@@ -150,7 +160,26 @@ async function listAdverts(token) {
   return [];
 }
 
-function extractNmIdsFromAdvert(advert) {
+async function listAdverts(token) {
+  try {
+    const v3 = await listAdvertsV3(token);
+    if (v3.length) return v3;
+  } catch (e) {
+    logger.warn('[Ads WB] api/advert/v3/adverts failed', { message: e?.message || String(e) });
+  }
+  return listAdvertsLegacy(token);
+}
+
+/** Имя кампании: v3 — settings.name; legacy — name / campaignName. */
+export function advertDisplayName(advert) {
+  if (!advert || typeof advert !== 'object') return null;
+  const fromSettings = advert.settings?.name ?? advert.settings?.Name;
+  return (
+    String(advert.name || advert.campaignName || fromSettings || '').trim() || null
+  );
+}
+
+export function extractNmIdsFromAdvert(advert) {
   const out = new Set();
   const push = (v) => {
     const n = Number(v);
@@ -166,7 +195,16 @@ function extractNmIdsFromAdvert(advert) {
     }
     if (typeof node !== 'object') return;
     push(node.nm ?? node.nmId ?? node.nm_id ?? node.nmid);
-    for (const key of ['nms', 'nmIds', 'nm_ids', 'params', 'autoParams', 'unitedParams', 'auction_multibids']) {
+    for (const key of [
+      'nms',
+      'nmIds',
+      'nm_ids',
+      'params',
+      'autoParams',
+      'unitedParams',
+      'auction_multibids',
+      'settings', // v3: settings.nms[].nmId
+    ]) {
       if (node[key] != null) walk(node[key]);
     }
   };
@@ -174,23 +212,65 @@ function extractNmIdsFromAdvert(advert) {
   return [...out];
 }
 
-async function fetchFullstats(token, campaignIds, dateFrom, dateTo) {
-  if (!campaignIds.length) return [];
-  const body = campaignIds.slice(0, 100).map((id) => ({
-    id: Number(id),
-    dates: [],
-    interval: { begin: dateFrom, end: dateTo },
-  }));
-  try {
-    const res = await wbFetch(token, '/adv/v2/fullstats', { method: 'POST', body });
-    return Array.isArray(res) ? res : [];
-  } catch (e) {
-    logger.warn('[Ads WB] fullstats failed', { message: e?.message || String(e) });
-    return [];
+/** Плоский ответ GET /api/advert/v4/fullstats → агрегация по nm. */
+export function aggregateFullstatsV4(payload) {
+  /** @type {Map<string, { spend: number, revenue: number, views: number, clicks: number, orders: number, daily: Map<string, object> }>} */
+  const byNm = new Map();
+  const ensure = (nm) => {
+    const key = String(nm);
+    if (!byNm.has(key)) {
+      byNm.set(key, {
+        spend: 0,
+        revenue: 0,
+        views: 0,
+        clicks: 0,
+        orders: 0,
+        daily: new Map(),
+      });
+    }
+    return byNm.get(key);
+  };
+
+  const rows = Array.isArray(payload)
+    ? payload
+    : Array.isArray(payload?.rows)
+      ? payload.rows
+      : [];
+
+  for (const row of rows) {
+    const nm = row?.nmId ?? row?.nm_id ?? row?.nm ?? null;
+    if (nm == null) continue;
+    const key = String(nm);
+    const conversion = String(row?.conversionType ?? row?.conversion_type ?? 'direct').toLowerCase();
+    const isDirect = !conversion || conversion === 'direct';
+    // spend/clicks в v4 только у direct; остальные типы — атрибуция без затрат.
+    const spend = isDirect ? parseMoney(row.sum ?? row.spent ?? row.spend) : 0;
+    const clicks = isDirect ? Number(row.clicks ?? 0) || 0 : 0;
+    const revenue = parseMoney(row.sumPrice ?? row.sum_price ?? row.ordersSum ?? 0);
+    const views = Number(row.views ?? row.shows ?? 0) || 0;
+    const orders = Number(row.orders ?? row.shks ?? 0) || 0;
+    const date = row?.date ? String(row.date).slice(0, 10) : null;
+    const agg = ensure(key);
+    agg.spend += spend;
+    agg.revenue += revenue;
+    agg.views += views;
+    agg.clicks += clicks;
+    agg.orders += orders;
+    if (date) {
+      const d = agg.daily.get(date) || { spend: 0, revenue: 0, views: 0, clicks: 0, orders: 0 };
+      d.spend += spend;
+      d.revenue += revenue;
+      d.views += views;
+      d.clicks += clicks;
+      d.orders += orders;
+      agg.daily.set(date, d);
+    }
   }
+  return byNm;
 }
 
-function aggregateFullstats(fullstats) {
+/** Вложенный ответ v2/v3 fullstats → агрегация по nm. */
+export function aggregateFullstats(fullstats) {
   /** @type {Map<string, { spend: number, revenue: number, views: number, clicks: number, orders: number, daily: Map<string, object> }>} */
   const byNm = new Map();
   const ensure = (nm) => {
@@ -223,7 +303,7 @@ function aggregateFullstats(fullstats) {
           if (!key) continue;
           const spend = parseMoney(nmRow.sum ?? nmRow.spent ?? nmRow.spend ?? app.sum ?? day.sum);
           const revenue = parseMoney(
-            nmRow.sum_price ?? nmRow.ordersSum ?? nmRow.order_sum ?? nmRow.atbs ?? 0
+            nmRow.sum_price ?? nmRow.sumPrice ?? nmRow.ordersSum ?? nmRow.order_sum ?? 0
           );
           const views = Number(nmRow.views ?? nmRow.shows ?? 0) || 0;
           const clicks = Number(nmRow.clicks ?? 0) || 0;
@@ -256,6 +336,58 @@ function aggregateFullstats(fullstats) {
   return byNm;
 }
 
+/**
+ * Статистика кампаний: v4 (плоский) → fallback GET v3.
+ * POST /adv/v2/fullstats отключён; GET /adv/v3/fullstats ещё жив, но WB добавил v4.
+ */
+async function fetchFullstats(token, campaignIds, dateFrom, dateTo) {
+  const ids = (campaignIds || []).map(Number).filter((n) => Number.isFinite(n) && n > 0);
+  if (!ids.length) return { format: 'v4', rows: [] };
+
+  const chunks = [];
+  for (let i = 0; i < ids.length; i += 50) chunks.push(ids.slice(i, i + 50));
+
+  // v4: GET /api/advert/v4/fullstats
+  try {
+    const allRows = [];
+    for (let i = 0; i < chunks.length; i += 1) {
+      const chunk = chunks[i];
+      const q = new URLSearchParams();
+      q.set('advertIds', chunk.join(','));
+      q.set('beginDate', dateFrom);
+      q.set('endDate', dateTo);
+      const res = await wbFetch(token, `/api/advert/v4/fullstats?${q.toString()}`);
+      const rows = Array.isArray(res?.rows) ? res.rows : Array.isArray(res) ? res : [];
+      allRows.push(...rows);
+      if (i + 1 < chunks.length) await sleep(1200);
+    }
+    return { format: 'v4', rows: allRows };
+  } catch (e) {
+    logger.warn('[Ads WB] v4/fullstats failed, fallback v3', { message: e?.message || String(e) });
+  }
+
+  // v3: GET /adv/v3/fullstats?ids=&beginDate=&endDate=
+  try {
+    const nested = [];
+    for (let i = 0; i < chunks.length; i += 1) {
+      const chunk = chunks[i];
+      const q = new URLSearchParams({
+        ids: chunk.join(','),
+        beginDate: dateFrom,
+        endDate: dateTo,
+      });
+      const res = await wbFetch(token, `/adv/v3/fullstats?${q.toString()}`);
+      const list = Array.isArray(res) ? res : Array.isArray(res?.adverts) ? res.adverts : [];
+      nested.push(...list);
+      if (i + 1 < chunks.length) await sleep(1200);
+    }
+    return { format: 'v3', rows: nested };
+  } catch (e) {
+    logger.warn('[Ads WB] v3/fullstats failed', { message: e?.message || String(e) });
+    return { format: 'v4', rows: [] };
+  }
+}
+
 export async function testConnection(scope = {}) {
   const cfg = await integrationsService.getMarketplaceConfig('wildberries', scope);
   const token = readAdvertToken(cfg);
@@ -263,11 +395,17 @@ export async function testConnection(scope = {}) {
     return { ok: false, message: 'Укажите API Key WB (с правом «Продвижение») или Advert API Key' };
   }
   try {
-    const count = await wbFetch(token, '/adv/v1/promotion/count');
-    const adverts = Array.isArray(count?.adverts) ? count.adverts.length : 0;
-    return { ok: true, message: `WB Advert: OK (групп: ${adverts})`, raw: count };
+    const res = await wbFetch(token, '/api/advert/v3/adverts?limit=1');
+    const n = Array.isArray(res?.adverts) ? res.adverts.length : 0;
+    return { ok: true, message: `WB Advert: OK (v3 adverts, sample: ${n})`, raw: res };
   } catch (e) {
-    return { ok: false, message: e?.message || 'Ошибка WB Advert API' };
+    try {
+      const count = await wbFetch(token, '/adv/v1/promotion/count');
+      const adverts = Array.isArray(count?.adverts) ? count.adverts.length : 0;
+      return { ok: true, message: `WB Advert: OK (legacy count, групп: ${adverts})`, raw: count };
+    } catch (e2) {
+      return { ok: false, message: e?.message || e2?.message || 'Ошибка WB Advert API' };
+    }
   }
 }
 
@@ -293,9 +431,9 @@ export async function syncStats(scope = {}, { days = 14 } = {}) {
       const status = mapStatus(adv.status ?? adv.advertStatus);
       const campDbId = await upsertCampaign(scope, MARKETPLACE, {
         externalId,
-        name: adv.name || adv.campaignName || `Кампания ${externalId}`,
+        name: advertDisplayName(adv) || `Кампания ${externalId}`,
         status,
-        campaignType: String(adv.type ?? adv.advertType ?? ''),
+        campaignType: String(adv.type ?? adv.advertType ?? adv.settings?.paymentType ?? ''),
         dailyBudget: parseMoney(adv.dailyBudget ?? adv.budget) || null,
         bid: parseMoney(adv.bid ?? adv.cpm) || null,
         raw: adv,
@@ -329,7 +467,10 @@ export async function syncStats(scope = {}, { days = 14 } = {}) {
       dateFrom,
       dateTo
     );
-    const byNm = aggregateFullstats(fullstats);
+    const byNm =
+      fullstats.format === 'v4'
+        ? aggregateFullstatsV4(fullstats.rows)
+        : aggregateFullstats(fullstats.rows);
     let upserted = 0;
     const dailyRows = [];
     for (const [nm, agg] of byNm.entries()) {

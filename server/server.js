@@ -175,7 +175,7 @@ async function startServer() {
     // Запускаем HTTP сервер
     server = app.listen(PORT, async () => {
       logger.info('========================================');
-      logger.info('  ERP Server Started Successfully!');
+      logger.info('  MySell Server Started Successfully!');
       logger.info('========================================');
       logger.info(`Environment: ${config.nodeEnv}`);
       logger.info(`Listening on http://localhost:${PORT}`);
@@ -195,6 +195,12 @@ async function startServer() {
           } catch (e2) {
             logger.warn('FBS-only scheduler failed:', e2?.message || e2);
           }
+        }
+        try {
+          const { startMobilePushWatcher } = await import('./src/services/mobilePush.service.js');
+          startMobilePushWatcher();
+        } catch (error) {
+          logger.warn('Mobile push watcher failed:', error?.message || error);
         }
       } else {
         logger.info('PostgreSQL отключён: ночные задачи планировщика не запускаются; заказы FBS — по расписанию на сервере.');

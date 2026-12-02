@@ -69,13 +69,34 @@
 /* Empty state */
 .empty-state {
   text-align: center;
-  padding: 60px 20px;
+  padding: 48px 20px;
   color: var(--muted);
+  background: var(--card, #fff);
+  border: 1px dashed var(--border, #d7e3dc);
+  border-radius: 12px;
 }
 
 .empty-state p {
-  font-size: 18px;
-  margin-bottom: 20px;
+  font-size: 1.05rem;
+  margin-bottom: 8px;
+  color: var(--text, #0c1210);
+}
+
+.empty-state__hint {
+  font-size: 0.9rem !important;
+  color: var(--muted, #5a6f64) !important;
+  margin-bottom: 16px !important;
+  max-width: 28rem;
+  margin-left: auto;
+  margin-right: auto;
+}
+
+.empty-state__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: center;
+  align-items: center;
 }
 
 /* Фильтры */
@@ -117,10 +138,10 @@
 /* Информационные сообщения */
 .info {
   padding: 16px;
-  background: #dbeafe;
-  border: 1px solid #93c5fd;
+  background: var(--primary-50, #e8f8f0);
+  border: 1px solid color-mix(in srgb, var(--brand, #1faa6e) 35%, transparent);
   border-radius: 8px;
-  color: #1e40af;
+  color: var(--brand, #1faa6e);
   margin-bottom: 20px;
 }
 

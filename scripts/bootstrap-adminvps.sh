@@ -4,7 +4,7 @@ set -euo pipefail
 
 APP_ROOT="${APP_ROOT:-/opt/erm}"
 REPO_URL="${REPO_URL:-https://github.com/kazdenleo/erm.git}"
-DOMAIN="${DOMAIN:-dttrade.ru}"
+DOMAIN="${DOMAIN:-mysell.su}"
 PM2_NAME="${PM2_NAME:-erm-api}"
 
 export DEBIAN_FRONTEND=noninteractive

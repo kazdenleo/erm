@@ -86,7 +86,7 @@ export function marketplaceWarehouseDisplayName(raw) {
 }
 
 /**
- * Наш склад ERP по ID склада МП из привязок. Не возвращает ID и не название склада МП.
+ * Наш склад MySell по ID склада МП из привязок. Не возвращает ID и не название склада МП.
  */
 export function resolveOrderIncomingWarehouseTitle(raw, { warehouses = [], mappings = [], marketplace } = {}) {
   const mpIds = orderMarketplaceIds(raw);

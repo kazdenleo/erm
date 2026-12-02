@@ -29,6 +29,7 @@ import {
 } from '../validators/orderValidator.js';
 import { requireAuth } from '../middleware/auth.js';
 import mobileAppController from '../controllers/mobileApp.controller.js';
+import mobilePushController from '../controllers/mobilePush.controller.js';
 import catalogParserController from '../controllers/catalogParser.controller.js';
 import supplierStocksRoutes from './supplierStocks.routes.js';
 import integrationsRoutes from './integrations.routes.js';
@@ -124,6 +125,9 @@ router.get('/mobile-app/download', wrapAsync(mobileAppController.download.bind(m
 // Опциональная авторизация для всех /api (устанавливает req.user при наличии токена;
 // для Print Helper — access_token в query)
 router.use(optionalAuth);
+
+router.get('/mobile-app/settings', requireAuth, wrapAsync(mobilePushController.getSettings.bind(mobilePushController)));
+router.put('/mobile-app/device', requireAuth, wrapAsync(mobilePushController.saveDevice.bind(mobilePushController)));
 
 // Этикетки заказов / QR поставок / этикетки товаров — только с JWT (Bearer или ?access_token=)
 router.get(

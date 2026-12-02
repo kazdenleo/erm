@@ -3,6 +3,8 @@
  * как в веб-клиенте (client/src/services/api.js).
  */
 
+import { Platform } from 'react-native';
+
 const state = {
   baseUrl: '',
   token: null,
@@ -40,6 +42,9 @@ export function getApiBaseUrl() {
 
 export function authHeaders({ withContext = true } = {}) {
   const headers = {};
+  // В браузере этот заголовок не проходит CORS mysell.su и обрывает запрос до сервера.
+  // На телефоне CORS нет, канал по-прежнему передаём заголовком.
+  if (Platform.OS !== 'web') headers['X-Client-Kind'] = 'mobile';
   if (state.token) headers.Authorization = `Bearer ${state.token}`;
   if (withContext) {
     if (state.accountId) headers['X-Account-Id'] = String(state.accountId);

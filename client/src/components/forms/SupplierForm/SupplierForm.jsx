@@ -11,13 +11,14 @@ import {
   autoOrderSettingsToApiConfig,
 } from '../../../utils/supplierAutoOrderSettings';
 import {
-  mapSupplierWarehouseFromApi,
+mapSupplierWarehouseFromApi,
   normalizeSupplierWarehouseArrivalDay,
   normalizeWarehouseTime,
   SUPPLIER_ARRIVAL_OPTIONS,
   SUPPLIER_ARRIVAL_TODAY,
   warehouseRowToPayload,
 } from '../../../utils/supplierWarehouseArrival';
+import { appNotify } from '../../../utils/uiFeedback.js';
 
 export function SupplierForm({ supplier, onSubmit, onCancel }) {
   const [formData, setFormData] = useState({
@@ -90,7 +91,7 @@ export function SupplierForm({ supplier, onSubmit, onCancel }) {
 
   const handleAddWarehouse = () => {
     if (!warehouseForm.name.trim()) {
-      alert('Введите название склада');
+      appNotify('Введите название склада');
       return;
     }
     
@@ -160,7 +161,7 @@ export function SupplierForm({ supplier, onSubmit, onCancel }) {
     if (!p) return;
     const key = p.toLowerCase();
     if (formData.prefixes.some((x) => String(x).toLowerCase() === key)) {
-      alert('Такой префикс уже добавлен');
+      appNotify('Такой префикс уже добавлен');
       return;
     }
     setFormData((prev) => ({
@@ -261,8 +262,8 @@ export function SupplierForm({ supplier, onSubmit, onCancel }) {
       <div className="col-12">
         <h6 className="mb-2 mt-1">Автоматические заказы</h6>
         <p className="text-muted small mb-2">
-          По расписанию (каждые ~2 мин): дефицит по заказам → открытая закупка в ERP → отправка в API
-          поставщика (Микадо / Москворечье), если API настроен. Без API создаётся только закупка в ERP.
+          По расписанию (каждые ~2 мин): дефицит по заказам → открытая закупка в MySell → отправка в API
+          поставщика (Микадо / Москворечье), если API настроен. Без API создаётся только закупка в MySell.
         </p>
         <div className="form-check mb-3">
           <input

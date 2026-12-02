@@ -133,7 +133,7 @@ export function QuestionTextInsertToolbar({
           enriched = enrichProductWithMarketplaceNumber(product, mp, resolved.number);
         }
       } catch {
-        /* вставим ERP-артикул */
+        /* вставим MySell-артикул */
       } finally {
         setProductResolving(false);
       }

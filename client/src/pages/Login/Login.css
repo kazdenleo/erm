@@ -3,7 +3,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  background: var(--primary-50);
+  background: linear-gradient(165deg, var(--bg, #f3f7f5) 0%, #e8f8f0 55%, #f3f7f5 100%);
   padding: 1.5rem;
   box-sizing: border-box;
 }
@@ -14,21 +14,38 @@
   max-width: 400px;
   padding: 2rem;
   box-sizing: border-box;
+  border: 1px solid var(--border, #d7e3dc);
+  border-radius: 16px;
+  box-shadow: var(--shadow-lg, 0 12px 24px -8px rgba(12, 18, 16, 0.12));
+  background: #fff;
 }
 
 .login-title {
-  margin: 0 0 0.25rem 0;
+  margin: 0 0 0.35rem 0;
   font-family: var(--font-display, inherit);
   font-size: 1.5rem;
   font-weight: 700;
   letter-spacing: -0.03em;
   color: var(--text);
+  text-align: center;
 }
 
 .login-subtitle {
   margin: 0 0 1.5rem 0;
   font-size: 0.875rem;
   color: var(--muted);
+  text-align: center;
+  line-height: 1.45;
+}
+
+.login-subtitle a {
+  color: var(--brand, #1faa6e);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.login-subtitle a:hover {
+  text-decoration: underline;
 }
 
 .login-form {
@@ -49,40 +66,61 @@
 .login-input {
   width: 100%;
   box-sizing: border-box;
-  padding: 0.55rem 0.8rem;
+  padding: 0.6rem 0.85rem;
   border: 1px solid var(--border);
   border-radius: 10px;
   font-size: 1rem;
   font-family: inherit;
+  background: #fff;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
 .login-input:focus {
   outline: none;
-  border-color: var(--primary-500);
-  box-shadow: 0 0 0 2px var(--ring);
+  border-color: var(--primary-500, #2bb87a);
+  box-shadow: 0 0 0 3px var(--ring, rgba(61, 207, 142, 0.28));
 }
 
 .login-error {
-  padding: 0.5rem 0.75rem;
-  background: var(--accent-50);
-  color: var(--error);
-  border-radius: 6px;
+  padding: 0.65rem 0.85rem;
+  background: #fef2f2;
+  color: var(--error, #e11d48);
+  border: 1px solid #fecaca;
+  border-radius: 10px;
   font-size: 0.875rem;
+  line-height: 1.4;
+}
+
+.login-success {
+  padding: 0.65rem 0.85rem;
+  background: var(--primary-50, #e8f8f0);
+  color: #0f5132;
+  border: 1px solid var(--primary-100, #c6eed9);
+  border-radius: 10px;
+  font-size: 0.875rem;
+  line-height: 1.4;
 }
 
 .login-submit {
-  margin-top: 0.5rem;
+  margin-top: 0.35rem;
   width: 100%;
+  min-height: 44px;
+  font-weight: 600;
 }
 
 .login-footer-text {
-  margin: 1rem 0 0 0;
+  margin: 0.75rem 0 0 0;
   font-size: 0.875rem;
   color: var(--muted);
   text-align: center;
 }
 
 .login-footer-text a {
-  color: var(--primary-600, #1faa6e);
+  color: var(--brand, #1faa6e);
   font-weight: 600;
+  text-decoration: none;
+}
+
+.login-footer-text a:hover {
+  text-decoration: underline;
 }

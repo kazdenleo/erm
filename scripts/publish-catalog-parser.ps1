@@ -39,7 +39,7 @@ if ($Remote) {
   scp -o StrictHostKeyChecking=accept-new $SetupPath "${RemoteHost}:${RemoteDataDir}/SborshikKatalogov-setup.exe"
   scp -o StrictHostKeyChecking=accept-new $metaFile "${RemoteHost}:${RemoteDataDir}/meta.json"
   ssh $RemoteHost "chmod 644 $RemoteDataDir/SborshikKatalogov-setup.exe $RemoteDataDir/meta.json; ls -la $RemoteDataDir"
-  Write-Host "Done. Check https://dttrade.ru/api/catalog-parser (auth required)"
+  Write-Host "Done. Check https://mysell.su/api/catalog-parser (auth required)"
 } else {
   $repoRoot = Split-Path $PSScriptRoot -Parent
   $dir = Join-Path $repoRoot "data\catalog-parser"

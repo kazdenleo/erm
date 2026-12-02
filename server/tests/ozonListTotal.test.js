@@ -11,6 +11,11 @@ describe('ozonListTotal', () => {
     expect(ozonListTotal({ result: { count: 3 } })).toBe(3);
   });
 
+  test('reads total_items alone after total is removed', () => {
+    expect(ozonListTotal({ result: { total_items: 15 } })).toBe(15);
+    expect(ozonListTotal({ total_items: 8 })).toBe(8);
+  });
+
   test('uses fallback when missing', () => {
     expect(ozonListTotal({}, 5)).toBe(5);
     expect(ozonListTotal(null, 0)).toBe(0);

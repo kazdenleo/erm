@@ -1,5 +1,5 @@
 /**
- * Связь ERP-атрибута с характеристиками Ozon / WB / Яндекс.Маркета.
+ * Связь MySell-атрибута с характеристиками Ozon / WB / Яндекс.Маркета.
  * mp_links: { ozon?: [{ id, name }, ...], wb?: [...], ym?: [...] }
  * Старый формат { ozon: { id, name } } читается как массив из одного элемента.
  */
@@ -88,7 +88,7 @@ export function mappedMpsFromAttrLinks(raw) {
 
 export const MP_CATEGORY_LINK_ICON_TITLE = 'Связано с основным атрибутом в настройках категории';
 
-/** ERP-атрибут категории, сопоставленный с полем/характеристикой МП. */
+/** MySell-атрибут категории, сопоставленный с полем/характеристикой МП. */
 export function findErpAttrLinkedToMpTarget(categoryAttributes, mp, target, labelMaps = {}) {
   const code = String(mp || '').toLowerCase();
   if (!ATTR_MP_CODES.includes(code) || !target || typeof target !== 'object') return null;
@@ -317,7 +317,7 @@ export function mappedMpsFromDedicatedMainField(dedicatedLinks, fieldKey) {
 }
 
 /**
- * Цель сопоставления ERP-атрибута с полем МП: поле оффера (__ym_shop_sku__) или id характеристики категории.
+ * Цель сопоставления MySell-атрибута с полем МП: поле оффера (__ym_shop_sku__) или id характеристики категории.
  * Только по id записи связи; подпись name — для отображения.
  */
 export function resolveAttrMpLinkTarget(entry, mp, labelMaps = {}) {
@@ -405,7 +405,7 @@ export function collectAttrMpLinkOfferFieldIds(entries, mp, labelMaps = {}) {
   return out;
 }
 
-/** Значение ERP-атрибута для зеркала в поле/характеристике МП при включённой связи. */
+/** Значение MySell-атрибута для зеркала в поле/характеристике МП при включённой связи. */
 export function resolveLinkedErpAttrMirror(formData, categoryAttributes, mp, target, labelMaps = {}) {
   const code = String(mp || '').toLowerCase();
   let erp = findErpAttrLinkedToMpTarget(categoryAttributes, code, target, labelMaps);
@@ -484,7 +484,7 @@ function displayMpAttrValue(raw, attr, resolveDisplay) {
 }
 
 /**
- * Расхождения ERP-атрибута с явно связанными характеристиками МП.
+ * Расхождения MySell-атрибута с явно связанными характеристиками МП.
  */
 export function getLinkedAttrMpDiffs(attr, mainValue, ctx = {}) {
   const links = normalizeAttrMpLinks(attr?.mp_links);

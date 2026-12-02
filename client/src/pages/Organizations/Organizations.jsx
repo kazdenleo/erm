@@ -14,6 +14,8 @@ import { ordersApi } from '../../services/orders.api';
 import { formatTaxSystemLabel } from '../../utils/organizationTaxRates.js';
 import './Organizations.css';
 
+import { appConfirm, appNotify } from '../../utils/uiFeedback.js';
+
 export function Organizations() {
   const { organizations, loading, error, createOrganization, updateOrganization, deleteOrganization } = useOrganizations();
   const { isAdmin } = useAuth();
@@ -83,7 +85,7 @@ export function Organizations() {
       setEditingOrg(null);
     } catch (err) {
       console.error('Error saving organization:', err);
-      alert('Ошибка сохранения организации: ' + (err.message || err));
+      appNotify('Ошибка сохранения организации: ' + (err.message || err));
     }
   };
 
@@ -94,12 +96,12 @@ export function Organizations() {
   };
 
   const handleDelete = async (id) => {
-    if (!window.confirm('Удалить эту организацию? Товары, склады и приёмки останутся без привязки.')) return;
+    if (!await appConfirm('Удалить эту организацию? Товары, склады и приёмки останутся без привязки.')) return;
     try {
       await deleteOrganization(id);
     } catch (err) {
       console.error('Error deleting organization:', err);
-      alert('Ошибка удаления организации: ' + (err.message || err));
+      appNotify('Ошибка удаления организации: ' + (err.message || err));
     }
   };
 
@@ -149,7 +151,10 @@ export function Organizations() {
         {organizations.length === 0 ? (
           <div className="empty-state">
             <p>Организаций пока нет</p>
-            <Button onClick={handleCreate}>Добавить организацию</Button>
+            <p className="empty-state__hint">Добавьте организацию, чтобы привязать товары, склады и приёмки.</p>
+            <div className="empty-state__actions">
+              <Button variant="primary" onClick={handleCreate}>Добавить организацию</Button>
+            </div>
           </div>
         ) : (
           <div>
@@ -194,7 +199,7 @@ export function Organizations() {
       <Modal
         isOpen={isModalOpen}
         onClose={() => { setIsModalOpen(false); setEditingOrg(null); }}
-        title={editingOrg ? 'Редактировать организацию' : 'Добавить организацию'}
+        title={editingOrg ? 'Редактировать организацию' : 'Создать организацию'}
         size="medium"
       >
         <OrganizationForm

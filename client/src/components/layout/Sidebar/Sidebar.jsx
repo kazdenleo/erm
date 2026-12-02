@@ -176,7 +176,6 @@ const menuItems = [
       { path: '/integrations', label: 'Интеграции', iconClass: 'pe-7s-plug', sectionKey: 'integrations', tourId: 'nav-integrations' }
     ]
   },
-  { path: '/training', label: 'Обучение', iconClass: 'pe-7s-study', tourId: 'nav-training' },
 ];
 
 /** data-tour для интерактивных туров обучения */

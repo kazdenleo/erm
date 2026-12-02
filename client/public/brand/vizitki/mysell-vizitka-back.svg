@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="96mm" height="56mm" viewBox="0 0 960 560" role="img" aria-label="MySell визитка — оборот">
+  <title>MySell — визитка (оборот)</title>
+  <defs>
+    <linearGradient id="bgB" x1="0" y1="0" x2="960" y2="560" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#f7fbf8"/>
+      <stop offset="1" stop-color="#eef5f1"/>
+    </linearGradient>
+  </defs>
+  <rect width="960" height="560" fill="url(#bgB)"/>
+  <g transform="translate(30,30)">
+    <text x="50" y="70" fill="#0c1210" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif" font-size="34" font-weight="800">Что внутри</text>
+    <g fill="#0c1210" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif" font-size="26">
+      <circle cx="58" cy="118" r="6" fill="#1faa6e"/>
+      <text x="78" y="126">ИИ-карточки товаров</text>
+      <circle cx="58" cy="168" r="6" fill="#1faa6e"/>
+      <text x="78" y="176">Заказы, склады, этикетки</text>
+      <circle cx="58" cy="218" r="6" fill="#1faa6e"/>
+      <text x="78" y="226">Аналитика и P&amp;L</text>
+      <circle cx="58" cy="268" r="6" fill="#1faa6e"/>
+      <text x="78" y="276">14 дней trial · акция 2 мес.</text>
+    </g>
+    <text x="50" y="340" fill="#5a6b62" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif" font-size="22" font-weight="600">Места по акции ограничены</text>
+
+    <rect x="578" y="83" width="284" height="284" rx="14" fill="#ffffff" stroke="#d7e6dc" stroke-width="2"/>
+    <svg x="590" y="95" width="260" height="260" viewBox="0 0 27 27">
+      <path fill="#ffffff" d="M0 0h27v27H0z"/><path stroke="#0c1210" d="M1 1.5h7m1 0h1m1 0h1m1 0h1m1 0h2m2 0h7M1 2.5h1m5 0h1m3 0h1m1 0h1m3 0h1m1 0h1m5 0h1M1 3.5h1m1 0h3m1 0h1m2 0h1m1 0h2m1 0h2m2 0h1m1 0h3m1 0h1M1 4.5h1m1 0h3m1 0h1m1 0h2m2 0h1m2 0h1m2 0h1m1 0h3m1 0h1M1 5.5h1m1 0h3m1 0h1m1 0h1m1 0h3m1 0h3m1 0h1m1 0h3m1 0h1M1 6.5h1m5 0h1m1 0h1m1 0h2m4 0h1m1 0h1m5 0h1M1 7.5h7m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h7M9 8.5h2m3 0h1m2 0h1M1 9.5h1m3 0h1m1 0h3m3 0h2m2 0h6m2 0h1M1 10.5h1m1 0h1m6 0h9m2 0h2m1 0h1M1 11.5h1m2 0h2m1 0h2m1 0h4m2 0h5m1 0h2M1 12.5h1m1 0h1m1 0h1m3 0h1m1 0h1m1 0h1m1 0h1m4 0h2m1 0h2M4 13.5h2m1 0h1m1 0h1m1 0h1m2 0h3m1 0h3m1 0h4M1 14.5h5m3 0h3m1 0h1m2 0h1m1 0h1m2 0h1m2 0h1M7 15.5h2m2 0h8m1 0h4M3 16.5h4m2 0h4m1 0h1m1 0h1m2 0h3m1 0h2M1 17.5h2m1 0h1m2 0h1m2 0h1m2 0h2m1 0h8M9 18.5h3m2 0h2m1 0h1m3 0h1M1 19.5h7m1 0h1m7 0h1m1 0h1m1 0h1M1 20.5h1m5 0h1m2 0h1m2 0h1m1 0h1m1 0h1m3 0h5M1 21.5h1m1 0h3m1 0h1m1 0h1m2 0h1m1 0h2m1 0h7m1 0h1M1 22.5h1m1 0h3m1 0h1m2 0h1m2 0h1m4 0h3m2 0h3M1 23.5h1m1 0h3m1 0h1m3 0h5m2 0h2m2 0h1m1 0h1M1 24.5h1m5 0h1m4 0h1m1 0h1m1 0h1m3 0h5M1 25.5h7m1 0h2m2 0h2m1 0h1m1 0h2m3 0h3"/>
+    </svg>
+    <text x="720" y="397" text-anchor="middle" fill="#5a6b62" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif" font-size="22" font-weight="700">mysell.su</text>
+  </g>
+</svg>

@@ -30,6 +30,8 @@ import {
 } from '../../utils/systemMainFieldAttributes.js';
 import './Attributes.css';
 
+import { appConfirm, appNotify } from '../../utils/uiFeedback.js';
+
 const TYPE_LABELS = {
   text: 'Текст',
   checkbox: 'Флажок',
@@ -436,18 +438,18 @@ export function Attributes() {
     } catch (err) {
       console.error(err);
       const msg = err?.response?.data?.message || err?.message || 'Ошибка сохранения';
-      alert(`Ошибка сохранения: ${msg}`);
+      appNotify(`Ошибка сохранения: ${msg}`);
       throw err;
     }
   };
 
   const handleDelete = async (id) => {
-    if (!window.confirm('Удалить этот атрибут?')) return;
+    if (!await appConfirm('Удалить этот атрибут?')) return;
     try {
       await productAttributesApi.delete(id);
       await load();
     } catch (err) {
-      alert('Ошибка удаления: ' + (err?.response?.data?.message || err?.message));
+      appNotify('Ошибка удаления: ' + (err?.response?.data?.message || err?.message));
     }
   };
 
@@ -488,7 +490,7 @@ export function Attributes() {
 
       <div className="attributes-toolbar">
         {tab === 'custom' ? (
-          <Button variant="primary" onClick={handleCreate}>➕ Добавить атрибут</Button>
+          <Button variant="primary" onClick={handleCreate}>Добавить атрибут</Button>
         ) : (
           <p className="attributes-toolbar-hint">
             Системные поля нельзя удалить. Откройте «Изменить», чтобы сменить тип и задать связь с маркетплейсами.

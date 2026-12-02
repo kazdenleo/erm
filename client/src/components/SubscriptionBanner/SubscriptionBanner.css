@@ -1,0 +1,51 @@
+.sub-banner {
+  margin: 0 0 12px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  font-size: 13px;
+  line-height: 1.45;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.sub-banner--info {
+  background: var(--primary-50, #e8f8f0);
+  border: 1px solid var(--primary-100, #c6eed9);
+  color: #0f5132;
+}
+
+.sub-banner--warn {
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  color: #92400e;
+}
+
+.sub-banner--danger {
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  color: #991b1b;
+}
+
+.sub-banner__links {
+  display: flex;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.sub-banner__links a {
+  color: inherit;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.sub-banner__links a:hover {
+  text-decoration: underline;
+}
+
+.sub-banner__links a.sub-banner__link-muted {
+  font-weight: 500;
+  opacity: 0.85;
+}

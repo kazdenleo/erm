@@ -13,6 +13,7 @@ import { integrationsApi } from '../../services/integrations.api.js';
 import { profilesApi } from '../../services/profiles.api.js';
 import { setApiSessionContext } from '../../services/apiSession.js';
 import { Button } from '../../components/common/Button/Button';
+import { BrandLogo } from '../../components/brand/BrandLogo.jsx';
 import '../Login/Login.css';
 import './Onboarding.css';
 
@@ -64,7 +65,7 @@ export function Onboarding() {
     }
   };
 
-  const createOrganization = async () => {
+  const saveOrganization = async () => {
     setError('');
     const name = String(orgName || '').trim();
     if (name.length < 2) {
@@ -73,24 +74,30 @@ export function Onboarding() {
     }
     setBusy(true);
     try {
-      const res = await organizationsApi.create({
+      const payload = {
         name,
         inn: String(orgInn || '').trim() || null,
-      });
-      const org = res?.data ?? res;
-      const id = org?.id;
-      if (!id) throw new Error('Организация не создана');
-      setOrganizationId(id);
+      };
+      let id = organizationId;
+      if (id) {
+        await organizationsApi.update(id, payload);
+      } else {
+        const res = await organizationsApi.create(payload);
+        const org = res?.data ?? res;
+        id = org?.id;
+        if (!id) throw new Error('Организация не создана');
+        setOrganizationId(id);
+      }
       ensureOrgContext(id);
       setStep(1);
     } catch (e) {
-      setError(e?.response?.data?.message || e.message || 'Не удалось создать организацию');
+      setError(e?.response?.data?.message || e.message || 'Не удалось сохранить организацию');
     } finally {
       setBusy(false);
     }
   };
 
-  const createWarehouse = async () => {
+  const saveWarehouse = async () => {
     setError('');
     if (!organizationId) {
       setError('Сначала создайте организацию');
@@ -105,17 +112,22 @@ export function Onboarding() {
     setBusy(true);
     try {
       ensureOrgContext(organizationId);
-      const res = await warehousesApi.create({
+      const payload = {
         type: 'warehouse',
         name,
         organizationId,
         address: null,
-      });
-      const wh = res?.data ?? res;
-      setWarehouseId(wh?.id ?? null);
+      };
+      if (warehouseId) {
+        await warehousesApi.update(warehouseId, payload);
+      } else {
+        const res = await warehousesApi.create(payload);
+        const wh = res?.data ?? res;
+        setWarehouseId(wh?.id ?? null);
+      }
       setStep(2);
     } catch (e) {
-      setError(e?.response?.data?.message || e.message || 'Не удалось создать склад');
+      setError(e?.response?.data?.message || e.message || 'Не удалось сохранить склад');
     } finally {
       setBusy(false);
     }
@@ -223,7 +235,9 @@ export function Onboarding() {
     <div className="onboarding-page">
       <div className="onboarding-card card">
         <div className="onboarding-brand">
-          <Link to="/">MySell</Link>
+          <Link to="/" aria-label="MySell">
+            <BrandLogo height={36} />
+          </Link>
         </div>
         <h1 className="onboarding-title">Настройка аккаунта</h1>
         <p className="onboarding-lead">
@@ -268,7 +282,7 @@ export function Onboarding() {
                 placeholder="10 или 12 цифр"
               />
             </label>
-            <Button type="button" variant="primary" disabled={busy} onClick={createOrganization}>
+            <Button type="button" variant="primary" disabled={busy} onClick={saveOrganization}>
               {busy ? 'Сохранение…' : 'Далее'}
             </Button>
           </div>
@@ -277,7 +291,7 @@ export function Onboarding() {
         {step === 1 && (
           <div className="onboarding-panel">
             <p className="text-muted small">
-              Склад, с которого будете отгружать FBS и считать остатки. Позже можно добавить ещё.
+              Склад для отгрузки FBS и остатков. Позже можно добавить ещё.
             </p>
             <label className="login-label">
               Название склада
@@ -292,7 +306,7 @@ export function Onboarding() {
               <Button type="button" variant="secondary" disabled={busy} onClick={() => setStep(0)}>
                 Назад
               </Button>
-              <Button type="button" variant="primary" disabled={busy} onClick={createWarehouse}>
+              <Button type="button" variant="primary" disabled={busy} onClick={saveWarehouse}>
                 {busy ? 'Сохранение…' : 'Далее'}
               </Button>
             </div>
@@ -302,7 +316,7 @@ export function Onboarding() {
         {step === 2 && (
           <div className="onboarding-panel">
             <p className="text-muted small">
-              Подключите хотя бы один кабинет — или пропустите и сделайте это позже в «Интеграциях».
+              Подключите кабинет сейчас или пропустите — ключи можно добавить позже в «Интеграциях».
             </p>
 
             {[
@@ -441,6 +455,9 @@ export function Onboarding() {
               <Button type="button" variant="secondary" disabled={busy} onClick={() => setStep(1)}>
                 Назад
               </Button>
+              <Button type="button" variant="secondary" disabled={busy} onClick={finish}>
+                Пропустить
+              </Button>
               <Button type="button" variant="primary" disabled={busy} onClick={finish}>
                 {busy ? 'Сохранение…' : 'Завершить'}
               </Button>
@@ -469,7 +486,8 @@ export function Onboarding() {
               </li>
             </ul>
             <p className="text-muted small">
-              Пробный период уже идёт. Тарифы: <Link to="/pricing">/pricing</Link>.
+              Пробный период уже идёт. При необходимости откройте{' '}
+              <Link to="/pricing">Тарифы</Link>.
             </p>
             <div className="onboarding-actions">
               <Button type="button" variant="primary" onClick={goHome}>

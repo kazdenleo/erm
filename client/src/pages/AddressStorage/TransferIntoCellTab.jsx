@@ -81,9 +81,33 @@ export function TransferIntoCellTab({ warehouseId, warehouse, warehouses, locati
         const loc = r.location;
         playEventSound(SOUND_EVENTS.scan_ok);
         setToLocationId(String(loc.id));
-        setScanTarget('product');
-        if (!product && Array.isArray(r.items) && r.items.length === 1) {
-          await loadProduct({ id: r.items[0].productId, sku: r.items[0].sku, name: r.items[0].name });
+        const stockItems = (Array.isArray(r.items) ? r.items : []).filter(
+          (it) => it?.productId && Number(it.quantity) > 0
+        );
+        const assigned = (Array.isArray(r.assigned) ? r.assigned : []).filter((it) => it?.productId);
+        const auto =
+          stockItems.length === 1
+            ? stockItems[0]
+            : stockItems.length === 0 && assigned.length === 1
+              ? assigned[0]
+              : null;
+        if (!product && auto) {
+          await loadProduct({ id: auto.productId, sku: auto.sku, name: auto.name });
+          setMessage({
+            ok: true,
+            text:
+              stockItems.length === 1
+                ? `Ячейка ${loc.code}: ${auto.sku}`
+                : `Ячейка ${loc.code}: закреплено ${auto.sku} — товар подставлен`,
+          });
+        } else {
+          setScanTarget('product');
+          if (!product && assigned.length > 0 && stockItems.length === 0) {
+            setMessage({
+              ok: true,
+              text: `Ячейка ${loc.code}: закреплено ${assigned.map((a) => a.sku).join(', ')} — выберите или отсканируйте товар`,
+            });
+          }
         }
         return;
       }

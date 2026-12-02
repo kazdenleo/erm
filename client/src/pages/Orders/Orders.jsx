@@ -76,6 +76,8 @@ import {
 import './Orders.css';
 import './OrderDetail.css';
 
+import { appConfirm } from '../../utils/uiFeedback.js';
+
 const MANUAL_IMPORT_DAYS_OPTIONS = [7, 14, 28, 90];
 
 function buildOrdersSyncDoneMessage(lastStatus, { forceImport = false, daysBack = null } = {}) {
@@ -589,11 +591,21 @@ export function Orders() {
   /** Ключ фильтров, под который уже загружен текущий `orders` (чтобы не показывать «пусто» во время смены вкладки). */
   const [loadedListKey, setLoadedListKey] = useState('');
   const pendingListKeyRef = useRef('');
+  const schemePickupEnabled = schemeFlags.cnc === true;
+  const schemeCourierEnabled = schemeFlags.dbs === true || schemeFlags.edbs === true;
   useEffect(() => {
     if (!procurementStatusEnabled && statusFilter === 'in_procurement') {
       setStatusFilter('new');
     }
   }, [procurementStatusEnabled, statusFilter]);
+  useEffect(() => {
+    if (!schemePickupEnabled && statusFilter === 'ready_for_pickup') {
+      setStatusFilter('new');
+    }
+    if (!schemeCourierEnabled && statusFilter === 'out_for_delivery') {
+      setStatusFilter('new');
+    }
+  }, [schemePickupEnabled, schemeCourierEnabled, statusFilter]);
   /** Колонка «Отгрузка» — только на вкладке «Собран» */
   const showShipmentColumn = statusFilter === 'assembled';
   /** Колонка «Стикер» — на сборке и у собранных (не на «Новый» / «В закупке») */
@@ -614,6 +626,8 @@ export function Orders() {
   }, [location.search]);
   const [statusCounts, setStatusCounts] = useState({ all: 0 });
   const [countsByMarketplace, setCountsByMarketplace] = useState({});
+  /** Игнорируем устаревшие ответы status-counts (гонка при частых опросах/смене фильтра). */
+  const statusCountsSeqRef = useRef(0);
   /** null — порядок с сервера; asc/desc — по минимальному артикулу в группе */
   const [sortByArticle, setSortByArticle] = useState(null);
   const [currentPage, setCurrentPage] = useState(1);
@@ -1029,6 +1043,7 @@ export function Orders() {
 
   const loadStatusCounts = useCallback(
     async ({ silent = false } = {}) => {
+      const seq = ++statusCountsSeqRef.current;
       try {
         const params = {};
         if (marketplaceFilter !== 'all') params.marketplace = marketplaceFilter;
@@ -1036,11 +1051,22 @@ export function Orders() {
         const q = String(orderSearchQuery || '').trim();
         if (q) params.search = q;
         const data = await ordersApi.getStatusCounts(params);
+        if (seq !== statusCountsSeqRef.current) return;
         const payload = data && typeof data === 'object' ? data : { all: 0 };
         const { byMarketplace, ...statusOnly } = payload;
-        setStatusCounts(statusOnly && typeof statusOnly === 'object' ? statusOnly : { all: 0 });
+        const nextCounts = { all: 0 };
+        if (statusOnly && typeof statusOnly === 'object') {
+          for (const [k, v] of Object.entries(statusOnly)) {
+            nextCounts[k] = Number(v) || 0;
+          }
+        }
+        setStatusCounts(nextCounts);
         if (byMarketplace && typeof byMarketplace === 'object') {
-          setCountsByMarketplace(byMarketplace);
+          const nextMp = {};
+          for (const [k, v] of Object.entries(byMarketplace)) {
+            nextMp[k] = Number(v) || 0;
+          }
+          setCountsByMarketplace(nextMp);
         }
         requestNewOrdersSoundCheck();
       } catch (e) {
@@ -1426,7 +1452,7 @@ export function Orders() {
   };
 
   const handleReleaseReserve = async (marketplace, orderId, rowKey) => {
-    if (!window.confirm('Снять весь резерв по этому заказу?')) return;
+    if (!await appConfirm('Снять весь резерв по этому заказу?')) return;
     try {
       setReleaseReserveLoadingKey(rowKey);
       setRefreshError(null);
@@ -2061,19 +2087,20 @@ export function Orders() {
       ...(procurementStatusEnabled ? ['in_procurement'] : []),
       'in_assembly',
       'assembled',
-      'ready_for_pickup',
-      'out_for_delivery',
+      ...(schemePickupEnabled ? ['ready_for_pickup'] : []),
+      ...(schemeCourierEnabled ? ['out_for_delivery'] : []),
       'shipped',
       'in_transit',
       'delivered',
       'cancelled',
       ...orders.map((o) => o.status).filter((s) => s && s !== 'processing'),
     ];
-    if (!procurementStatusEnabled) {
-      return Array.from(new Set(base.filter((s) => s !== 'in_procurement')));
-    }
-    return Array.from(new Set(base));
-  }, [orders, procurementStatusEnabled]);
+    const hide = new Set();
+    if (!procurementStatusEnabled) hide.add('in_procurement');
+    if (!schemePickupEnabled) hide.add('ready_for_pickup');
+    if (!schemeCourierEnabled) hide.add('out_for_delivery');
+    return Array.from(new Set(base.filter((s) => !hide.has(s))));
+  }, [orders, procurementStatusEnabled, schemePickupEnabled, schemeCourierEnabled]);
 
   /** Для WB техстатусы до резолва API — в UI считаем тем же «Новый», что и `new` (без дублей в фильтре). */
   const normalizeWbNewLikeStatus = (status) => {
@@ -2108,9 +2135,9 @@ export function Orders() {
       const mpLower = String(o.marketplace || '').toLowerCase();
       const isWb = mpLower === 'wb' || mpLower === 'wildberries';
       const stNorm = isWb ? normalizeWbNewLikeStatus(o.status) : String(o.status ?? '');
-      // Пока грузится новая вкладка — не прячем старые строки (иначе «Заказы не найдены» при медленном API).
+      // Всегда режем по статусу вкладки: иначе при !listFiltersSettled в «Новый»
+      // остаются собранные/отгруженные из предыдущего ответа и бейджи расходятся с БД.
       const byStatus =
-        !listFiltersSettled ||
         statusFilter === 'all' ||
         stNorm === statusFilter ||
         (statusFilter === 'in_assembly' && o.status === 'wb_assembly') ||
@@ -2136,6 +2163,15 @@ export function Orders() {
       const gid = orderGroupKey(o);
       if (!gid) continue;
       if (!keepGroupKeys.has(`${orderMarketplace}|${gid}`)) continue;
+      // Не подмешиваем в вкладку «Новый» позиции группы с другим статусом (напр. assembled).
+      const mpLower = String(o.marketplace || '').toLowerCase();
+      const isWb = mpLower === 'wb' || mpLower === 'wildberries';
+      const stNorm = isWb ? normalizeWbNewLikeStatus(o.status) : String(o.status ?? '');
+      const statusOk =
+        statusFilter === 'all' ||
+        stNorm === statusFilter ||
+        (statusFilter === 'in_assembly' && o.status === 'wb_assembly');
+      if (!statusOk) continue;
       const k = orderKey(o);
       if (!byId.has(k)) byId.set(k, o);
     }
@@ -2597,9 +2633,9 @@ export function Orders() {
       )}
       <div className="orders-page-header">
         <div className="orders-page-header__main">
-          <h1 className="title">📋 Заказы</h1>
+          <h1 className="title">Заказы</h1>
           <p className="subtitle">
-            Управление заказами с маркетплейсов. Автоимпорт — каждые 5 мин, глубина 7 дн.; ручной — период ниже.
+            Заказы с маркетплейсов; автоимпорт каждые 5 мин.
           </p>
         </div>
         <div className="orders-page-header__actions">
@@ -2609,7 +2645,7 @@ export function Orders() {
             onClick={handleSync}
             disabled={syncLoading}
           >
-            {syncLoading && syncKind === 'refresh' ? 'Обновление...' : '🔄 Обновить статусы заказов'}
+            {syncLoading && syncKind === 'refresh' ? 'Обновление...' : 'Обновить статусы'}
           </Button>
           <label
             className="orders-import-period"
@@ -2638,7 +2674,7 @@ export function Orders() {
             disabled={syncLoading}
             title={`Загрузка заказов за ${manualImportDays} дн. с Ozon, Wildberries и Яндекс.Маркет`}
           >
-            {syncLoading && syncKind === 'import' ? 'Импорт...' : '📥 Импортировать заказы'}
+            {syncLoading && syncKind === 'import' ? 'Импорт...' : 'Импортировать заказы'}
           </Button>
           <Button
             variant="secondary"
@@ -2654,7 +2690,7 @@ export function Orders() {
             onClick={() => navigate('/assembly')}
             title="Перейти к экрану сборки заказов"
           >
-            {assembledCount > 0 ? `📦 Сборка (${assembledCount})` : '📦 Сборка'}
+            {assembledCount > 0 ? `Сборка (${assembledCount})` : 'Сборка'}
           </Button>
           <Button
             variant="secondary"
@@ -2662,7 +2698,7 @@ export function Orders() {
             onClick={() => navigate('/shipments')}
             title="Перейти к отгрузкам"
           >
-            🚚 Отгрузки
+            Отгрузки
           </Button>
           {selectedCount > 0 && (
             <Button
@@ -2738,7 +2774,7 @@ export function Orders() {
           )}
           {allowPrivateOrders && (
             <Button variant="secondary" size="small" onClick={handleAddOrderOpen}>
-              ✏️ Добавить заказ
+              Добавить заказ
             </Button>
           )}
         </div>
@@ -3627,7 +3663,46 @@ export function Orders() {
         <div className={`orders-list${listRefreshing ? ' orders-list--refreshing' : ''}`}>
         {!loading && listFiltersSettled && sortedGroupedDisplayRows.length === 0 ? (
           <div className="empty-state">
-            <p>Заказы не найдены</p>
+            <p>Заказов пока нет</p>
+            <p className="empty-state__hint">
+              {statusFilter !== 'all' || salesSchemeFilter !== 'all' || orderSearchQuery
+                ? 'По текущим фильтрам ничего не найдено. Сбросьте фильтры или импортируйте заказы с МП.'
+                : 'Подключите кабинет маркетплейса и импортируйте заказы.'}
+            </p>
+            <div className="empty-state__actions">
+              {statusFilter !== 'all' ? (
+                <button
+                  type="button"
+                  className="btn btn-sm btn-outline-primary"
+                  onClick={() => handleStatusFilterChange('all')}
+                >
+                  Все статусы
+                </button>
+              ) : null}
+              {salesSchemeFilter !== 'all' ? (
+                <button
+                  type="button"
+                  className="btn btn-sm btn-outline-primary"
+                  onClick={() => {
+                    beginListFilterChange();
+                    setSalesSchemeFilter('all');
+                  }}
+                >
+                  Все схемы
+                </button>
+              ) : null}
+              <button
+                type="button"
+                className="btn btn-sm btn-primary"
+                onClick={handleImportOrders}
+                disabled={syncLoading}
+              >
+                {syncLoading && syncKind === 'import' ? 'Импорт...' : 'Импортировать заказы'}
+              </button>
+              <Link className="btn btn-sm btn-outline-primary" to="/integrations">
+                Интеграции
+              </Link>
+            </div>
           </div>
         ) : (
           <>

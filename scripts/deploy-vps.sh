@@ -21,11 +21,15 @@ echo "==> server dependencies"
 cd "$APP_ROOT/server"
 if [ -f package-lock.json ]; then npm ci; else npm install; fi
 
+# Не source .env целиком: значения вроде MAIL_FROM=Name <mail> ломают bash.
 if [ -f "$APP_ROOT/server/.env" ]; then
-  set -a
-  # shellcheck disable=SC1091
-  source "$APP_ROOT/server/.env"
-  set +a
+  USE_POSTGRESQL="$(
+    grep -E '^USE_POSTGRESQL=' "$APP_ROOT/server/.env" 2>/dev/null \
+      | tail -n1 \
+      | cut -d= -f2- \
+      | tr -d '\r' \
+      | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e 's/^"//' -e 's/"$//' -e "s/^'//" -e "s/'$//"
+  )"
 fi
 if [ "${USE_POSTGRESQL:-true}" != "true" ]; then
   echo "ERROR: USE_POSTGRESQL must be true on VPS (current: ${USE_POSTGRESQL:-unset})"

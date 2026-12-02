@@ -257,6 +257,9 @@ function isWbMpOffice(office) {
 }
 
 const WB_FBO_WAREHOUSE_MARKERS = [
+  // С 09.11.2026 в отчётах officeName/warehouseName часто «Склад WB РФ» / «Склад WB СГТ РФ».
+  'склад wb',
+  'warehouse wb',
   'электросталь',
   'коледино',
   'тула',

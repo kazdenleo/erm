@@ -11,6 +11,8 @@ import { isNavFeatureEnabled } from '../../../utils/userNavSections.js';
 import { AnalyticsPeriodFilters } from '../shared/AnalyticsPeriodFilters';
 import { detectAnalyticsPeriodPreset } from '../shared/analyticsPeriod';
 
+import { appNotify } from '../../../utils/uiFeedback.js';
+
 const WEEKDAY_LABELS = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
 
 function pad2(n) {
@@ -220,7 +222,7 @@ export function EmployeePayrollTab() {
         setCalMonth(ym);
         await loadCalMonthAbsences(row.userId, ym);
       } catch (err) {
-        alert(err?.response?.data?.message || err?.message || 'Не удалось загрузить пропуски');
+        appNotify(err?.response?.data?.message || err?.message || 'Не удалось загрузить пропуски');
         setSelected(null);
         setDetail(null);
       } finally {
@@ -279,7 +281,7 @@ export function EmployeePayrollTab() {
       }
       await load();
     } catch (err) {
-      alert(err?.response?.data?.message || err?.message || 'Не удалось сохранить день');
+      appNotify(err?.response?.data?.message || err?.message || 'Не удалось сохранить день');
     } finally {
       setSaving(false);
     }
@@ -301,7 +303,7 @@ export function EmployeePayrollTab() {
       setSalaryEdit(null);
       await load();
     } catch (err) {
-      alert(err?.response?.data?.message || err?.message || 'Не удалось сохранить оклад');
+      appNotify(err?.response?.data?.message || err?.message || 'Не удалось сохранить оклад');
     } finally {
       setSalarySaving(false);
     }

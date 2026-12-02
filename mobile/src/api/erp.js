@@ -17,7 +17,11 @@ function ordersList(payload) {
 
 export const authApi = {
   login: (login, password) =>
-    request('/auth/login', { method: 'POST', body: { login, password }, withContext: false }).then(unwrap),
+    request('/auth/login', {
+      method: 'POST',
+      body: { login, password, clientKind: 'mobile' },
+      withContext: false,
+    }).then(unwrap),
   me: () => request('/auth/me', { withContext: false }).then(unwrap),
 };
 
@@ -38,10 +42,11 @@ export const productsApi = {
 };
 
 export const ordersApi = {
+  todayCount: () => request('/orders/today-count').then(unwrap),
   listInAssembly: () => ordersApi.listByStatus('in_assembly'),
   listByStatus: (status) =>
     request('/orders', {
-      params: { status, limit: 500, skipAutoReserve: '1' },
+      params: { status, limit: 500, skipAutoReserve: '1', salesScheme: 'fbs' },
       timeoutMs: 60000,
     }).then(ordersList),
   sendToAssembly: (items) =>
@@ -175,6 +180,63 @@ export const receiptsApi = {
     }).then(unwrap),
   create: (payload) =>
     request('/receipts', { method: 'POST', body: payload, timeoutMs: 120000 }).then(unwrap),
+};
+
+export const mobileDeviceApi = {
+  getSettings: () => request('/mobile-app/settings').then(unwrap),
+  saveDevice: (body) => request('/mobile-app/device', { method: 'PUT', body }).then(unwrap),
+};
+
+export const questionsApi = {
+  stats: () => request('/questions/stats').then(unwrap),
+  listNew: () => request('/questions', { params: { status: 'new', limit: 100 } }).then(listOf),
+  getOne: (id) =>
+    request(`/questions/${encodeURIComponent(id)}`, { params: { refresh: '0' } }).then(unwrap),
+  answer: (id, text) =>
+    request(`/questions/${encodeURIComponent(id)}/answer`, {
+      method: 'POST',
+      body: { text },
+      timeoutMs: 90000,
+    }).then(unwrap),
+};
+
+export const marketplaceReturnsApi = {
+  waitingStats: () =>
+    request('/marketplace-returns/stats', {
+      params: { days: 31, marketplace: 'all' },
+      timeoutMs: 90000,
+    }).then(unwrap),
+};
+
+export const inventoryApi = {
+  createSession: (warehouseId) =>
+    request('/inventory-sessions/sessions', {
+      method: 'POST',
+      body: { warehouseId, zeroUnlisted: true },
+    }).then(unwrap),
+  getSession: (sessionId) =>
+    request(`/inventory-sessions/sessions/${encodeURIComponent(sessionId)}`).then(unwrap),
+  scan: (sessionId, code, quantity = 1) =>
+    request(`/inventory-sessions/sessions/${encodeURIComponent(sessionId)}/scan`, {
+      method: 'POST',
+      body: { code, quantity },
+    }).then(unwrap),
+  setFact: (sessionId, productId, fact) =>
+    request(`/inventory-sessions/sessions/${encodeURIComponent(sessionId)}/set-fact`, {
+      method: 'POST',
+      body: { productId, fact },
+    }).then(unwrap),
+  removeItem: (sessionId, productId) =>
+    request(`/inventory-sessions/sessions/${encodeURIComponent(sessionId)}/remove-item`, {
+      method: 'POST',
+      body: { productId },
+    }).then(unwrap),
+  complete: (sessionId, { zeroUnlisted = true } = {}) =>
+    request(`/inventory-sessions/sessions/${encodeURIComponent(sessionId)}/complete`, {
+      method: 'POST',
+      body: { zeroUnlisted },
+      timeoutMs: 180000,
+    }).then(unwrap),
 };
 
 const addressWh = (id) => `/address-storage/warehouses/${encodeURIComponent(id)}`;

@@ -158,7 +158,7 @@ const styles = StyleSheet.create({
   muted: { fontSize: 14, color: colors.muted },
   buttons: { flexDirection: 'row', gap: 10, flexWrap: 'wrap' },
   option: { padding: 14, borderRadius: 10, borderWidth: 1, borderColor: colors.border },
-  optionActive: { borderColor: colors.primary, backgroundColor: '#EFF4FF' },
+  optionActive: { borderColor: colors.primary, backgroundColor: colors.primarySoft },
   optionText: { fontSize: 16, color: colors.text },
   optionTextActive: { color: colors.primary, fontWeight: '600' },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },

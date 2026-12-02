@@ -10,15 +10,13 @@ import {
   buildTaxMetaFromContext,
 } from '../utils/marketplaceOrderTax.js';
 import { sqlNormArticle, sqlOzonSkuMapCte } from '../utils/offerArticleKey.js';
-import { ensureOzonFinanceSkuLinks } from './ozonFinanceSkuLink.service.js';
+import { scheduleEnsureOzonFinanceSkuLinks } from './ozonFinanceSkuLink.service.js';
 import {
   RETURN_SALE_LINE,
   SQL_COST_UNITS,
   SQL_RETURNED_AMOUNT,
   SQL_WB_WITHHELD,
 } from '../utils/marketplaceReportLineSql.js';
-import logger from '../utils/logger.js';
-
 function parseDateYmd(raw, fallback) {
   const s = String(raw || '').trim();
   if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
@@ -629,12 +627,8 @@ class MarketplaceCategoryAnalyticsService {
       mpClause = `AND LOWER(TRIM(l.marketplace)) = ANY($${params.length}::text[])`;
     }
 
-    // Досвязать Ozon finance SKU → ERP (иначе «Без категории» / ERP: —)
-    try {
-      await ensureOzonFinanceSkuLinks(pid, { limit: 50 });
-    } catch (e) {
-      logger.warn('[Category Analytics] ensureOzonFinanceSkuLinks failed', e?.message || e);
-    }
+    // Досвязать Ozon finance SKU → ERP в фоне (иначе «Без категории»; на запросе давало таймауты).
+    scheduleEnsureOzonFinanceSkuLinks(pid, { limit: 50 });
 
     const parts = [];
     if (schemeNorm === 'all' || schemeNorm === 'fbo') {
@@ -956,11 +950,7 @@ class MarketplaceCategoryAnalyticsService {
     const extraPeriods = parseComparePeriods(comparePeriods, defaults);
     const periods = [primaryPeriod, ...extraPeriods].slice(0, 4);
 
-    try {
-      await ensureOzonFinanceSkuLinks(pid, { limit: 50 });
-    } catch (e) {
-      logger.warn('[Product Dynamics] ensureOzonFinanceSkuLinks failed', e?.message || e);
-    }
+    scheduleEnsureOzonFinanceSkuLinks(pid, { limit: 50 });
 
     const fetchPeriod = async (period, { productFilter: pf = productFilter } = {}) => {
       const params = [pid, period.dateFrom, period.dateTo, gran];

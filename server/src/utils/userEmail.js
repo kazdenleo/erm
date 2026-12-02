@@ -1,5 +1,16 @@
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
+/** Email обязателен (регистрация, создание пользователя, смена email). */
+export function parseRequiredEmail(value) {
+  const em = String(value || '').trim().toLowerCase();
+  if (!em) return { error: 'Укажите email' };
+  if (!EMAIL_RE.test(em)) {
+    return { error: 'Укажите корректный email' };
+  }
+  return { value: em };
+}
+
+/** Пустое значение → null (только если поле можно не передавать целиком). */
 export function parseOptionalEmail(value) {
   const em = String(value || '').trim().toLowerCase();
   if (!em) return { value: null };

@@ -7,7 +7,11 @@
 
 import { query } from '../config/database.js';
 import logger from '../utils/logger.js';
-import { ozonApiPostWithRetry } from '../utils/ozonSellerApi.js';
+import {
+  getOzonClientCooldownRemainingMs,
+  isOzonPermanentStockError,
+  ozonApiPostWithRetry,
+} from '../utils/ozonSellerApi.js';
 import { resolveOzonStockPushTargets } from '../utils/ozonStockPushTargets.js';
 import { computeAvailableQuantity } from './sellableQuantity.service.js';
 import { resolveWarehouseMarketplacePushQuantity } from '../utils/warehouseMarketplaceStockSyncPolicy.js';
@@ -69,7 +73,13 @@ export async function reconcileOzonFbsZeroStocks(opts = {}) {
 
   const rowsRes = await query(
     `SELECT p.id AS product_id, p.sku, p.profile_id, p.organization_id,
-            ps.sku AS ozon_offer, ps.marketplace_product_id, ps.mp_extra
+            ps.sku AS ozon_offer, ps.marketplace_product_id, ps.mp_extra,
+            (
+              SELECT b.barcode FROM barcodes b
+              WHERE b.product_id = p.id
+              ORDER BY b.id
+              LIMIT 1
+            ) AS barcode
      FROM product_skus ps
      JOIN products p ON p.id = ps.product_id
      WHERE ${where}
@@ -127,6 +137,9 @@ export async function reconcileOzonFbsZeroStocks(opts = {}) {
             mp_extra: row.mp_extra,
           },
         ],
+        barcodes: row.barcode ? [row.barcode] : [],
+        // В сверке штрихкод нужен, чтобы увидеть FBS по альтернативному offer_id.
+        includeBarcodeFallback: true,
       });
       if (targets.length === 0) continue;
 
@@ -207,8 +220,19 @@ export async function reconcileOzonFbsZeroStocks(opts = {}) {
     for (const c of candidates) {
       if (!c.offerId) continue;
       checked += 1;
-      const present = ozonPresent.has(c.offerId) ? ozonPresent.get(c.offerId) : null;
-      // нет в ответе — не трогаем (архив / другой кабинет)
+      let present = ozonPresent.has(c.offerId) ? ozonPresent.get(c.offerId) : null;
+      // Primary offer отсутствует в ответе — пробуем штрихкод/алиас того же товара.
+      if (present == null) {
+        const siblings = candidates.filter((x) => x.productId === c.productId && x.offerId);
+        for (const s of siblings) {
+          if (s.offerId === c.offerId) continue;
+          if (ozonPresent.has(s.offerId)) {
+            present = ozonPresent.get(s.offerId);
+            break;
+          }
+        }
+      }
+      // нет ни primary, ни sibling в ответе — карточки на Ozon нет, пуш бесполезен
       if (present == null) continue;
       if (present > 0) continue;
       if (c.available <= 0) continue;
@@ -233,29 +257,57 @@ export async function reconcileOzonFbsZeroStocks(opts = {}) {
 
     for (const [productId, info] of toPush) {
       try {
+        const cool = getOzonClientCooldownRemainingMs({ organizationId, profileId });
+        if (cool > 0) await sleep(Math.min(90_000, cool + 200));
+
         const res = await syncWarehouseStockToMarketplaces(productId, {
           source: 'ozon_fbs_zero_reconcile',
           marketplaces: ['ozon'],
           organizationId,
           profileId,
+          debounceMs: 0,
         });
-        const ok = res?.pushed > 0 || (res?.results || []).some((r) => r.ok);
+        const results = res?.results || [];
+        const ok = res?.pushed > 0 || results.some((r) => r.ok);
+        const permanentOnly =
+          !ok &&
+          results.length > 0 &&
+          results.every(
+            (r) =>
+              r.skipped === true ||
+              isOzonPermanentStockError({ message: r.error || r.reason, code: r.code })
+          );
         if (ok) pushed += 1;
-        else failed += 1;
+        else if (permanentOnly) {
+          // Битый/отсутствующий offer — не считаем операционным сбоем сверки.
+          logger.info('[Stock Reconcile] skip permanent ozon miss', {
+            productId,
+            available: info.available,
+            offers: info.offers,
+          });
+        } else failed += 1;
         logger.info('[Stock Reconcile] re-pushed', {
           productId,
           available: info.available,
           offers: info.offers,
           ok,
+          permanentOnly,
         });
       } catch (e) {
-        failed += 1;
-        logger.warn('[Stock Reconcile] re-push failed', {
-          productId,
-          error: e?.message || String(e),
-        });
+        if (isOzonPermanentStockError(e)) {
+          logger.info('[Stock Reconcile] skip permanent ozon miss', {
+            productId,
+            error: e?.message || String(e),
+          });
+        } else {
+          failed += 1;
+          logger.warn('[Stock Reconcile] re-push failed', {
+            productId,
+            error: e?.message || String(e),
+          });
+        }
       }
-      await sleep(150);
+      await sleep(400);
     }
   }
 

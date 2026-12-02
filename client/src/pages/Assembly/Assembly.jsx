@@ -11,6 +11,8 @@ import { Link } from 'react-router-dom';
 import { productCardPath } from '../../utils/productCardPath.js';
 import { Button } from '../../components/common/Button/Button';
 import { OrderLabelIcon } from '../../components/common/OrderLabelIcon/OrderLabelIcon';
+import { MarketplaceBadge } from '../../components/common/MarketplaceBadge/MarketplaceBadge.jsx';
+import { MARKETPLACE_TABLE_BADGES } from '../../constants/marketplaceUi.js';
 import { ordersApi, assemblyApi } from '../../services/orders.api';
 import api from '../../services/api';
 import { playEventSound, SOUND_EVENTS } from '../../utils/soundSettings';
@@ -65,7 +67,6 @@ import {
 } from '../../utils/assemblyKitScan.js';
 import { stockMovementsApi } from '../../services/stockMovements.api';
 import { useProductAddresses } from '../../hooks/useProductAddresses';
-import { AddressBadge } from '../../components/addressStorage/AddressBadge';
 import './Assembly.css';
 
 function resolveApiBaseUrl() {
@@ -92,11 +93,7 @@ const LABEL_STATUS_POLL_MS = 45000;
 const LABEL_RECHECK_MS = 20000;
 const LABEL_STATUS_POLL_INTERVAL_MS = 400;
 
-const marketplaceLabels = [
-  { code: 'ozon', name: 'Ozon', icon: '🟠', badgeClass: 'ozon', shortLabel: 'OZ' },
-  { code: 'wildberries', name: 'Wildberries', icon: '🟣', badgeClass: 'wb', shortLabel: 'WB' },
-  { code: 'yandex', name: 'Яндекс.Маркет', icon: '🔴', badgeClass: 'ym', shortLabel: 'YM' },
-];
+const marketplaceLabels = MARKETPLACE_TABLE_BADGES.filter((m) => m.code !== 'manual');
 
 function AssemblyCheckIcon({ size = 18 }) {
   return (
@@ -1570,17 +1567,24 @@ export function Assembly() {
   const effectiveSortField = sortField === 'route' && !lineAddresses.enabled ? 'name' : sortField;
 
   /** Ячейки строки: у товара — его адреса, у комплекта — основная ячейка каждой комплектующей. */
-  const lineAddressText = (o) => {
+  const lineAddressCodes = (o) => {
     const wid = lineWarehouseId(o);
     const linePid = assemblyLineProductId(o);
     const pids = assemblyLinePickProductIds(o);
-    if (pids.length === 1 && pids[0] === linePid) return lineAddresses.addressFor(linePid, wid);
+    if (pids.length === 1 && pids[0] === linePid) {
+      const one = lineAddresses.addressFor(linePid, wid);
+      if (!one) return [];
+      return String(one)
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
+    }
     const codes = [];
     for (const pid of pids) {
       const code = linePrimaryFor(pid, wid)?.code;
       if (code && !codes.includes(code)) codes.push(code);
     }
-    return codes.join(', ');
+    return codes;
   };
 
   const filtered = useMemo(() => {
@@ -1805,7 +1809,7 @@ export function Assembly() {
           <Link to="/organizations">Настройки → Организации</Link>.
         </p>
       )}
-      <h1 className="title">🔧 Сборка заказов</h1>
+      <h1 className="title">Сборка заказов</h1>
 
       <div
         className={`assembly-next${
@@ -1972,9 +1976,9 @@ export function Assembly() {
               <tr>
                 <th>Маркетплейс</th>
                 <th>Состав</th>
+                <th className="assembly-col-cell">Ячейка</th>
                 <th className="assembly-col-order-id">ID заказа</th>
                 <th className="assembly-col-article">Артикул</th>
-                <th className="assembly-col-cell">Ячейка</th>
                 <th>Товар</th>
                 <th>Кол-во</th>
                 <th className="assembly-col-sticker">Стикер</th>
@@ -1993,9 +1997,43 @@ export function Assembly() {
                     : rows.map((r) => r.quantity ?? 1).join(' + ');
                 return (
                   <tr key={groupKey}>
-                    <td>{mp}</td>
+                    <td>
+                      <MarketplaceBadge marketplace={mp} />
+                    </td>
                     <td className="assembly-col-composition">
                       <AssemblyCompositionCell rows={rows} />
+                    </td>
+                    <td className="assembly-col-cell">
+                      {lineAddresses.enabled ? (
+                        <div className="assembly-table-lines">
+                          {rows.map((o, i) => {
+                            const erpPid = assemblyLineProductId(o);
+                            const codes = lineAddressCodes(o);
+                            const title = assemblyLinePickProductIds(o).includes(erpPid)
+                              ? 'Адрес хранения'
+                              : 'Ячейки комплектующих';
+                            return (
+                              <div
+                                key={`${String(o.orderId)}-cell-${i}`}
+                                className="assembly-table-line assembly-table-line--cells"
+                                title={title}
+                              >
+                                {codes.length > 0 ? (
+                                  codes.map((code) => (
+                                    <div key={code} className="assembly-cell-code">
+                                      {code}
+                                    </div>
+                                  ))
+                                ) : (
+                                  <span className="assembly-cell-empty">—</span>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      ) : (
+                        <span className="assembly-cell-empty">—</span>
+                      )}
                     </td>
                     <td className="assembly-col-order-id">
                       <Link
@@ -2016,34 +2054,6 @@ export function Assembly() {
                           );
                         })}
                       </div>
-                    </td>
-                    <td className="assembly-col-cell">
-                      {lineAddresses.enabled ? (
-                        <div className="assembly-table-lines">
-                          {rows.map((o, i) => {
-                            const erpPid = assemblyLineProductId(o);
-                            const address = lineAddressText(o);
-                            return (
-                              <div key={`${String(o.orderId)}-cell-${i}`} className="assembly-table-line">
-                                {address ? (
-                                  <AddressBadge
-                                    address={address}
-                                    title={
-                                      assemblyLinePickProductIds(o).includes(erpPid)
-                                        ? 'Адрес хранения'
-                                        : 'Ячейки комплектующих'
-                                    }
-                                  />
-                                ) : (
-                                  <span className="assembly-cell-empty">—</span>
-                                )}
-                              </div>
-                            );
-                          })}
-                        </div>
-                      ) : (
-                        <span className="assembly-cell-empty">—</span>
-                      )}
                     </td>
                     <td>
                       <div className="assembly-table-lines">
@@ -2076,29 +2086,31 @@ export function Assembly() {
                     </td>
                     <td>
                       <div className="assembly-row-actions">
-                        {labelReadyByOrderId?.[String(primary.orderId)] === true && (
-                          <button
-                            type="button"
-                            className="assembly-label-link"
-                            title={
-                              isAssemblyLikeStatus(primary.status) && primary.status !== 'assembled'
-                                ? 'Напечатать этикетку и отметить собранным'
-                                : 'Печать стикера'
-                            }
-                            aria-label={
-                              isAssemblyLikeStatus(primary.status) && primary.status !== 'assembled'
-                                ? 'Напечатать этикетку и отметить заказ собранным'
-                                : 'Печать этикетки заказа'
-                            }
-                            onClick={() =>
-                              isAssemblyLikeStatus(primary.status) && primary.status !== 'assembled'
-                                ? handleManualAssembleFromTable(primary)
-                                : requestLabelPrint(primary.orderId)
-                            }
-                          >
-                            <OrderLabelIcon size={20} />
-                          </button>
-                        )}
+                        <span className="assembly-label-slot">
+                          {labelReadyByOrderId?.[String(primary.orderId)] === true ? (
+                            <button
+                              type="button"
+                              className="assembly-label-link"
+                              title={
+                                isAssemblyLikeStatus(primary.status) && primary.status !== 'assembled'
+                                  ? 'Напечатать этикетку и отметить собранным'
+                                  : 'Печать стикера'
+                              }
+                              aria-label={
+                                isAssemblyLikeStatus(primary.status) && primary.status !== 'assembled'
+                                  ? 'Напечатать этикетку и отметить заказ собранным'
+                                  : 'Печать этикетки заказа'
+                              }
+                              onClick={() =>
+                                isAssemblyLikeStatus(primary.status) && primary.status !== 'assembled'
+                                  ? handleManualAssembleFromTable(primary)
+                                  : requestLabelPrint(primary.orderId)
+                              }
+                            >
+                              <OrderLabelIcon size={20} />
+                            </button>
+                          ) : null}
+                        </span>
                         {(() => {
                           const pidStr = String(primary.orderId);
                           const labelMissing =
@@ -2204,7 +2216,6 @@ export function Assembly() {
             <tbody>
               {collectedTableGroups.map(({ key: groupKey, rows, primary }) => {
                 const mp = primary.marketplace;
-                const mpRow = mpDisplay(mp);
                 const apiOrderId = marketplaceOrderIdForApi(rows, mp);
                 const qtyCell =
                   rows.length === 1
@@ -2221,7 +2232,9 @@ export function Assembly() {
                   rows.some((r) => labelReadyByOrderId?.[String(r.orderId ?? '')] === true);
                 return (
                   <tr key={groupKey}>
-                    <td>{mpRow ? `${mpRow.icon} ${mpRow.name}` : mp}</td>
+                    <td>
+                      <MarketplaceBadge marketplace={mp} />
+                    </td>
                     <td className="assembly-col-composition">
                       <AssemblyCompositionCell rows={rows} />
                     </td>
@@ -2264,17 +2277,19 @@ export function Assembly() {
                     </td>
                     <td>
                       <div className="assembly-row-actions">
-                        {labelReady && (
-                          <button
-                            type="button"
-                            className="assembly-label-link"
-                            title="Печать стикера"
-                            aria-label="Печать этикетки заказа"
-                            onClick={() => requestLabelPrint(stickerOrderId)}
-                          >
-                            <OrderLabelIcon size={20} />
-                          </button>
-                        )}
+                        <span className="assembly-label-slot">
+                          {labelReady ? (
+                            <button
+                              type="button"
+                              className="assembly-label-link"
+                              title="Печать стикера"
+                              aria-label="Печать этикетки заказа"
+                              onClick={() => requestLabelPrint(stickerOrderId)}
+                            >
+                              <OrderLabelIcon size={20} />
+                            </button>
+                          ) : null}
+                        </span>
                       </div>
                     </td>
                   </tr>

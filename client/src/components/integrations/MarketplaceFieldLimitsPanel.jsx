@@ -263,7 +263,7 @@ export function MarketplaceFieldLimitsPanel({
 
     const run = async () => {
       setCatalog(dedicatedFields(marketplaceType));
-      setCatalogStatus('Загрузка атрибутов ERP…');
+      setCatalogStatus('Загрузка атрибутов MySell…');
 
       let next = dedicatedFields(marketplaceType);
       try {
@@ -275,13 +275,13 @@ export function MarketplaceFieldLimitsPanel({
           erp.push({
             key: `erp:${attr.id}`,
             label: attr.name || `Атрибут ${attr.id}`,
-            group: 'Атрибуты ERP',
+            group: 'Атрибуты MySell',
           });
         }
         next = mergeFields(next, erp);
         if (!cancelled) setCatalog(next);
       } catch {
-        /* список ERP не обязателен */
+        /* список MySell не обязателен */
       }
 
       if (cancelled) return;
@@ -439,7 +439,7 @@ export function MarketplaceFieldLimitsPanel({
     const counts = { card: 0, erp: 0, mp: 0 };
     for (const f of catalog) {
       if (f.group === 'Карточка') counts.card += 1;
-      else if (f.group === 'Атрибуты ERP') counts.erp += 1;
+      else if (f.group === 'Атрибуты MySell') counts.erp += 1;
       else counts.mp += 1;
     }
     return counts;
@@ -449,13 +449,13 @@ export function MarketplaceFieldLimitsPanel({
     <aside className="marketplace-field-limits">
       <h3 className="marketplace-field-limits__title">Лимиты полей</h3>
       <p className="marketplace-field-limits__hint">
-        Для {TYPE_LABEL[marketplaceType] || marketplaceType}: поле карточки, атрибут ERP или
+        Для {TYPE_LABEL[marketplaceType] || marketplaceType}: поле карточки, атрибут MySell или
         характеристика маркетплейса. Лимит — по символам или по словам (слова разделяются пробелом,
         запятой или точкой с запятой). При превышении поле краснеет в карточке и в массовом
         редактировании; при сохранении и отправке на МП появится уведомление.
       </p>
       <div className="marketplace-field-limits__meta">
-        В списке: {catalogCounts.card} полей карточки, {catalogCounts.erp} атрибутов ERP
+        В списке: {catalogCounts.card} полей карточки, {catalogCounts.erp} атрибутов MySell
         {catalogCounts.mp ? `, ${catalogCounts.mp} характеристик МП` : ''}
         {catalogStatus ? ` · ${catalogStatus}` : ''}
       </div>

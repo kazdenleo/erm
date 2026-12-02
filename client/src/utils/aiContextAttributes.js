@@ -74,7 +74,7 @@ export function aiContextKeyForAttribute(attr) {
   return erpAttrEditorKey(id);
 }
 
-/** Список полей контекста: карточка + все ERP-атрибуты. */
+/** Список полей контекста: карточка + все MySell-атрибуты. */
 export function buildAiContextFieldDefs(attributes = []) {
   const seen = new Set();
   const out = [];

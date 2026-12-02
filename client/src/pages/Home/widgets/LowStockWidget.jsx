@@ -11,7 +11,7 @@ import { cachedLoad, errorMessage, formatQty } from './widgetUtils';
 
 const ALERT_OPTIONS = [5, 7, 10, 14, 21, 30];
 const LIST_LIMITS = [5, 10, 20];
-const FULL_LIST_URL = '/stock-levels/warehouse?view=low';
+const FULL_LIST_URL = '/stock-levels/purchases/forecast?tab=low';
 
 function pickAlert(settings) {
   return ALERT_OPTIONS.includes(Number(settings?.alertDays)) ? Number(settings.alertDays) : 14;

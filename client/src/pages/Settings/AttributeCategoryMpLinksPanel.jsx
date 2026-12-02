@@ -24,6 +24,8 @@ import {
 } from '../../utils/productMpFieldLinks.js';
 import { useAuth } from '../../context/AuthContext.jsx';
 
+import { appNotify } from '../../utils/uiFeedback.js';
+
 function mpAttrsFromResponse(res) {
   const raw = res?.data ?? res;
   if (Array.isArray(raw)) return raw;
@@ -300,12 +302,12 @@ export const AttributeCategoryMpLinksPanel = forwardRef(function AttributeCatego
 
     if (currentScope === 'selected' && currentSelected.size === 0) {
       const msg = 'Выберите хотя бы одну категорию';
-      if (!silent) alert(msg);
+      if (!silent) appNotify(msg);
       throw new Error(msg);
     }
     if (!currentCategories.length) {
       const msg = 'Сначала создайте категории';
-      if (!silent) alert(msg);
+      if (!silent) appNotify(msg);
       throw new Error(msg);
     }
 
@@ -356,7 +358,7 @@ export const AttributeCategoryMpLinksPanel = forwardRef(function AttributeCatego
         || err?.message
         || 'Не удалось сохранить связь';
       setStatus('');
-      if (!silent) alert(msg);
+      if (!silent) appNotify(msg);
       throw err instanceof Error ? err : new Error(msg);
     } finally {
       setSaving(false);

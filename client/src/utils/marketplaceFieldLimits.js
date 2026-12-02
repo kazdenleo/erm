@@ -15,6 +15,7 @@ import {
   isOzonNameAttr,
   ozonAttrPlainText,
 } from './ozonCardTextAttrs.js';
+import { appConfirm } from './uiFeedback.js';
 
 export const MP_FIELD_LIMIT_MP_LABELS = {
   ozon: 'Ozon',
@@ -192,7 +193,7 @@ export function fieldLimitLabel(cabinetTypeOrMp, fieldKey, fallbackLabel = '') {
   const parsed = parseLimitFieldKey(fieldKey);
   if (parsed.type === 'attr') {
     const prefix =
-      parsed.bucket === 'erp' ? 'ERP' : MP_FIELD_LIMIT_MP_LABELS[parsed.bucket] || parsed.bucket;
+      parsed.bucket === 'erp' ? 'MySell' : MP_FIELD_LIMIT_MP_LABELS[parsed.bucket] || parsed.bucket;
     return `${prefix} · ${parsed.id}`;
   }
   return fieldKey;
@@ -812,11 +813,11 @@ export function formatFieldLimitViolations(violations, { maxItems = 8 } = {}) {
   return `Превышены лимиты заполнения полей:\n\n${lines.join('\n')}${more}`;
 }
 
-export function confirmFieldLimitViolations(violations, actionLabel = 'продолжить') {
+export async function confirmFieldLimitViolations(violations, actionLabel = 'продолжить') {
   const list = Array.isArray(violations) ? violations : [];
   if (!list.length) return true;
   const text = `${formatFieldLimitViolations(list)}\n\nВсё равно ${actionLabel}?`;
-  return window.confirm(text);
+  return await appConfirm(text);
 }
 
 export function expandPushMarketplaces(marketplaces) {

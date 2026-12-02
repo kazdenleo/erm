@@ -6,7 +6,7 @@ export function AddressBadge({ address, large = false, title = 'Адрес хр�
   if (!address) return null;
   return (
     <span className={`address-badge${large ? ' address-badge--lg' : ''}`} title={title}>
-      📍 {address}
+      {address}
     </span>
   );
 }

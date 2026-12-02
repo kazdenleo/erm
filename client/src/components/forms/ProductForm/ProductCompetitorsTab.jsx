@@ -5,6 +5,8 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { productsApi } from '../../../services/products.api';
 import { Button } from '../../common/Button/Button';
 
+import { appConfirm } from '../../../utils/uiFeedback.js';
+
 const MP_LABEL = { wb: 'Wildberries', ym: 'Яндекс.Маркет', ozon: 'Ozon' };
 const OZON_COLOR = {
   GREEN: '#15803d',
@@ -83,7 +85,7 @@ export function ProductCompetitorsTab({ productId, productCost }) {
   };
 
   const onRemove = async (id) => {
-    if (!window.confirm('Удалить ссылку на конкурента?')) return;
+    if (!await appConfirm('Удалить ссылку на конкурента?')) return;
     setBusy(true);
     setError('');
     try {

@@ -266,9 +266,34 @@ class OrdersRepositoryPG {
    * Сопоставление с каталогом по product_skus (название товара); при ошибке или отсутствии таблицы — без него.
    */
   async findAll(options = {}) {
-    const { limit, offset, marketplace, status, productId, search, profileId, excludeManual, includeArchived, warehouseIds } = options;
+    const {
+      limit,
+      offset,
+      marketplace,
+      status,
+      productId,
+      search,
+      profileId,
+      excludeManual,
+      includeArchived,
+      warehouseIds,
+      salesScheme,
+      excludeSalesSchemes,
+      fbsPipelineOnly,
+    } = options;
+    // Те же фильтры, что у countAll — иначе total и страница расходятся (схема FBS и т.п.).
     const { whereSql, params, paramIndex: startParamIndex } = this.buildFindAllFilters({
-      marketplace, status, productId, search, profileId, excludeManual, includeArchived, warehouseIds
+      marketplace,
+      status,
+      productId,
+      search,
+      profileId,
+      excludeManual,
+      includeArchived,
+      warehouseIds,
+      salesScheme,
+      excludeSalesSchemes,
+      fbsPipelineOnly,
     });
     let paramIndex = startParamIndex;
     let limitOffsetSql = ' ORDER BY o.created_at DESC, o.in_process_at DESC';
@@ -510,6 +535,46 @@ class OrdersRepositoryPG {
 
     const result = await query(sql, params);
     return result.rows?.map((r) => ({ marketplace: r.marketplace, count: Number(r.count) || 0 })) ?? [];
+  }
+
+  /**
+   * Группы FBS в статусе «Новый» — тот же контур, что список заказов в приложении.
+   */
+  async countCreatedToday({
+    profileId,
+    excludeManual = false,
+    excludeSalesSchemes = [],
+    warehouseIds = null,
+  } = {}) {
+    const { whereSql, params } = this.buildFindAllFilters({
+      marketplace: null,
+      status: 'new',
+      productId: null,
+      search: null,
+      profileId,
+      excludeManual,
+      salesScheme: 'fbs',
+      excludeSalesSchemes,
+      warehouseIds,
+    });
+    const result = await query(
+      `
+      SELECT COUNT(*)::int AS count
+      FROM (
+        SELECT DISTINCT
+          CASE
+            WHEN o.order_group_id IS NOT NULL AND TRIM(COALESCE(o.order_group_id, '')) <> ''
+              THEN (o.marketplace || '|g|' || o.order_group_id)
+            ELSE (o.marketplace || '|o|' || o.order_id)
+          END AS gk
+        FROM orders o
+        ${whereSql}
+      ) groups
+      `,
+      params
+    );
+    const count = Number(result.rows?.[0]?.count || 0);
+    return { total: count, fbs: count, fbo: 0 };
   }
 
   /**

@@ -20,7 +20,7 @@
   background: none;
   border: none;
   padding: 0;
-  color: var(--primary, #0d6efd);
+  color: var(--brand, #1faa6e);
   text-decoration: underline;
   text-underline-offset: 2px;
   cursor: pointer;
@@ -55,13 +55,13 @@
   margin-top: 0.35rem;
   height: 6px;
   border-radius: 999px;
-  background: var(--primary-50, #eef2ff);
+  background: var(--primary-50, #e8f8f0);
   overflow: hidden;
 }
 
 .admin-storage-bar-fill {
   height: 100%;
-  background: var(--primary, #0d6efd);
+  background: var(--brand, #1faa6e);
   border-radius: 999px;
 }
 

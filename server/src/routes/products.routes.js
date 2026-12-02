@@ -192,6 +192,12 @@ router.post(
   wrapAsync(stockMovementsController.releaseOrderReserve.bind(stockMovementsController))
 );
 
+router.post(
+  '/:id/stock-reserve-release-fbo',
+  validateProductId,
+  wrapAsync(stockMovementsController.releaseFboReserve.bind(stockMovementsController))
+);
+
 // Изображения товара (должны быть ДО PUT /:id)
 router.get(
   '/:id/images',

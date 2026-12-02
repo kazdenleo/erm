@@ -1106,19 +1106,30 @@ class WarehouseReceiptsService {
         cost: cost != null && cost >= 0 ? cost : null,
       });
 
-      // Явная ячейка-источник: сначала снять с ячейки в «без адреса», затем складской transfer.
-      if (fromLocationId) {
-        await addressStorageService.moveStock(
-          fromWhId,
-          {
-            productId,
-            quantity,
-            fromLocationId,
-            toLocationId: null,
-            note: `${movementReason}: снятие с ячейки перед перемещением`,
-          },
-          { userId }
+      // Явная ячейка-источник: снять с ячейки в «без адреса», затем складской transfer.
+      // Если в ячейке 0 (товар закреплён, но остаток «без адреса») — не валимся, идём со склада.
+      let effectiveFromLocationId = fromLocationId || null;
+      if (effectiveFromLocationId) {
+        const cellQtyRes = await query(
+          `SELECT quantity FROM product_location_stock WHERE product_id = $1 AND location_id = $2`,
+          [productId, effectiveFromLocationId]
         );
+        const cellHave = Number(cellQtyRes.rows[0]?.quantity) || 0;
+        if (cellHave <= 0) {
+          effectiveFromLocationId = null;
+        } else {
+          await addressStorageService.moveStock(
+            fromWhId,
+            {
+              productId,
+              quantity,
+              fromLocationId: effectiveFromLocationId,
+              toLocationId: null,
+              note: `${movementReason}: снятие с ячейки перед перемещением`,
+            },
+            { userId }
+          );
+        }
       }
 
       await stockMovementsService.transfer(productId, {
@@ -1133,7 +1144,7 @@ class WarehouseReceiptsService {
           organization_id: scope.organizationId,
           ui: 'warehouse_transfer',
           ...(toLocationId ? { to_location_id: toLocationId } : {}),
-          ...(fromLocationId ? { from_location_id: fromLocationId } : {}),
+          ...(effectiveFromLocationId ? { from_location_id: effectiveFromLocationId } : {}),
         },
       });
 

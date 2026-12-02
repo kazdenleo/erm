@@ -11,6 +11,8 @@ import {
 } from './fboSupplyItemReserve.js';
 import { FboSupplyReserveBreakdown } from './FboSupplyReserveBreakdown.jsx';
 
+import { appConfirm } from '../../utils/uiFeedback.js';
+
 export function FboSupplyItemGeneralQty({
   item,
   supplyId,
@@ -85,7 +87,7 @@ export function FboSupplyItemGeneralQty({
 
     if (next === 0) {
       const msg = 'Удалить товар из поставки?';
-      if (!window.confirm(msg)) {
+      if (!await appConfirm(msg)) {
         cancelEdit();
         return;
       }

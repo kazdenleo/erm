@@ -10,6 +10,8 @@ import { Modal } from '../components/common/Modal/Modal';
 import { buildFullName } from '../utils/userName.js';
 import './platform.css';
 
+import { appConfirm, appNotify } from '../utils/uiFeedback.js';
+
 function emptyForm() {
   return {
     email: '',
@@ -134,19 +136,19 @@ export function PlatformAdmins() {
 
   const remove = async (u) => {
     if (Number(u.id) === Number(user?.id)) {
-      alert('Нельзя удалить свою учётную запись');
+      appNotify('Нельзя удалить свою учётную запись');
       return;
     }
     if (list.length <= 1) {
-      alert('Нельзя удалить последнего администратора продукта');
+      appNotify('Нельзя удалить последнего администратора продукта');
       return;
     }
-    if (!window.confirm(`Удалить администратора ${displayName(u) || u.email}?`)) return;
+    if (!await appConfirm(`Удалить администратора ${displayName(u) || u.email}?`)) return;
     try {
       await usersApi.delete(u.id);
       await load();
     } catch (err) {
-      alert(err?.response?.data?.message || err?.message || 'Ошибка удаления');
+      appNotify(err?.response?.data?.message || err?.message || 'Ошибка удаления');
     }
   };
 

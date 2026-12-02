@@ -40,10 +40,11 @@ import { taxProfileForProduct } from '../../utils/organizationTaxRates.js';
 import { getApiSessionContext } from '../../services/apiSession.js';
 import { privateClientMinPrice } from '../../utils/marketplaceMinProfit.js';
 import {
-  liveMinPriceForProduct,
+liveMinPriceForProduct,
   liveNetProfitForProduct,
   pickStoredCalculator,
 } from '../../utils/calculateMinPrice.js';
+import { appConfirm } from '../../utils/uiFeedback.js';
 
 const PRICES_LIST_PAGE_SIZES = [50, 100, 200];
 
@@ -902,7 +903,7 @@ export function Prices() {
           .filter((i) => i.profitNegative)
           .map((i) => `${String(i.marketplace || '').toUpperCase()}: ${i.profitRub} ₽`)
           .join('; ');
-        const ok = window.confirm(
+        const ok = await appConfirm(
           `${payload.message || 'Прогноз прибыли отрицательный.'}\n${lines}\n\nВсё равно отправить цены?`
         );
         if (ok) {
@@ -992,7 +993,7 @@ export function Prices() {
 
   return (
     <div className="card" data-tour="page-prices">
-      <h1 className="title mb-2">💰 Цены</h1>
+      <h1 className="title mb-2">Цены</h1>
 
       <div className="main-card mb-3 card">
         <div className="card-body p-0">
@@ -1218,15 +1219,29 @@ export function Prices() {
 
       {totalProducts > 0 && !products.some(p => (p.storedMinPriceOzon ?? p.stored_min_price_ozon) != null || (p.storedMinPriceWb ?? p.stored_min_price_wb) != null || (p.storedMinPriceYm ?? p.stored_min_price_ym) != null) && (
         <div style={{marginBottom: '16px', padding: '12px 16px', background: 'rgba(251, 191, 36, 0.12)', borderRadius: '8px', border: '1px solid rgba(251, 191, 36, 0.35)', color: '#d97706', fontSize: '14px'}}>
-          📊 <strong>Сохранённые цены не загружены.</strong> Нажмите «Пересчитать все минимальные цены» ниже — после завершения обновите страницу, и цены будут отображаться при каждом обновлении.
+          <strong>Сохранённые цены не загружены.</strong> Нажмите «Пересчитать все минимальные цены» ниже — после завершения обновите страницу, и цены будут отображаться при каждом обновлении.
         </div>
       )}
 
       <div style={{marginTop: '20px', width: '100%'}}>
         {totalProducts === 0 && !listRefreshing ? (
           <div className="empty-state">
-            <p>Нет товаров для отображения</p>
-            <p style={{fontSize: '13px', marginTop: '8px'}}>Добавьте товары в разделе «Товары» или измените фильтры</p>
+            <p>{activeFiltersCount > 0 ? 'Нет товаров по фильтрам' : 'Нет товаров для цен'}</p>
+            <p className="empty-state__hint">
+              {activeFiltersCount > 0
+                ? 'Сбросьте фильтры, чтобы увидеть каталог.'
+                : 'Сначала добавьте товары — здесь появятся цены и минималки по МП.'}
+            </p>
+            <div className="empty-state__actions">
+              {activeFiltersCount > 0 ? (
+                <button type="button" className="btn btn-sm btn-outline-primary" onClick={clearListFilters}>
+                  Сбросить фильтры
+                </button>
+              ) : null}
+              <Link className="btn btn-sm btn-primary" to="/products">
+                К товарам
+              </Link>
+            </div>
           </div>
         ) : (
           <div className={`prices-table-container card ${listRefreshing ? 'opacity-75' : ''}`}>
@@ -1688,7 +1703,7 @@ export function Prices() {
 
       <div className="actions" style={{marginTop: '16px', display: 'flex', flexWrap: 'wrap', gap: '10px', alignItems: 'center'}}>
         <Button variant="primary" onClick={handleRecalcAndSave} disabled={recalcAllLoading || pushAllLoading || listRefreshing}>
-          {recalcAllLoading ? '⏳ Запуск пересчёта...' : '📊 Пересчитать и сохранить все минимальные цены'}
+          {recalcAllLoading ? 'Запуск пересчёта…' : 'Пересчитать и сохранить все минимальные цены'}
         </Button>
         <div style={{marginTop: '8px', fontSize: '12px', color: 'var(--muted)', width: '100%', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px'}}>
           {recalcAllMessage && (
@@ -1700,7 +1715,7 @@ export function Prices() {
             <span>Расчет цен в процессе... ({Object.keys(loadingPrices).length} товаров)</span>
           )}
           {Object.keys(loadingPrices).length === 0 && Object.keys(calculatedPrices).length > 0 && !recalcAllMessage && (
-            <span>✅ Рассчитано цен: {Object.keys(calculatedPrices).length} товаров</span>
+            <span>Рассчитано цен: {Object.keys(calculatedPrices).length} товаров</span>
           )}
         </div>
       </div>

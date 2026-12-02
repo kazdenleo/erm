@@ -14,6 +14,8 @@ import { useAuth } from '../../context/AuthContext.jsx';
 import { isProfileFbsEnabled, isProfileFboEnabled } from '../../utils/profileFlags.js';
 import './Prices.css';
 
+import { appConfirm } from '../../utils/uiFeedback.js';
+
 const TABS = {
   push: 'push',
   markup: 'markup',
@@ -107,7 +109,7 @@ export function PricesSettings() {
 
     if (!opts.skipConfirm) {
       const scopeHint = buildScopeSummaryText(savedPayload || pushSettingsSummary);
-      const ok = window.confirm(
+      const ok = await appConfirm(
         `Отправить сохранённые минимальные цены на маркетплейсы?\n\nОбласть: ${scopeHint}.\nОрганизации: ${enabledOrgs.map((o) => o.name).join(', ')}.\n\nОперация выполняется в фоне.`
       );
       if (!ok) return;

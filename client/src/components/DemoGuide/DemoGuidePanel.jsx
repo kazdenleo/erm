@@ -113,7 +113,7 @@ export function DemoGuidePanel() {
 
       {showBadges ? (
         <div className="demo-guide-badges">
-          <div className="demo-guide-badges-label">Отметки</div>
+          <div className="demo-guide-badges-label">Пройдено</div>
           <div className="demo-guide-badge-list">
             {ux.badges.map((b) => (
               <span key={b.id} className="demo-guide-badge" title={b.description || ''}>

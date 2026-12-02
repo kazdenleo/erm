@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import Constants from 'expo-constants';
 import { configureApi, normalizeServerUrl, ApiError } from '../api/client';
 import { authApi, organizationsApi } from '../api/erp';
+import { restoreAppSettings, syncAppSettings } from '../lib/appSettings';
 import { readItem, writeItem } from '../lib/storage';
 
 const AuthContext = createContext(null);
@@ -44,6 +45,8 @@ export function AuthProvider({ children }) {
     if (me?.mustChangePassword) {
       throw new ApiError('Сначала смените временный пароль в веб-версии MySell.', 403, 'MUST_CHANGE_PASSWORD');
     }
+    await restoreAppSettings(me?.id);
+    preferredOrgId = (await readItem('organizationId')) || preferredOrgId;
     const pid = profileIdOf(me);
     configureApi({ accountId: pid, organizationId: null });
     let orgs = [];
@@ -60,6 +63,7 @@ export function AuthProvider({ children }) {
     setOrganizations(orgs);
     setOrganizationId(orgId);
     setStatus('signedIn');
+    syncAppSettings().catch(() => {});
   }, []);
 
   const bootstrap = useCallback(

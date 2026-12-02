@@ -5,7 +5,7 @@ set -euo pipefail
 
 APP_ROOT="${APP_ROOT:-/opt/erm}"
 PM2_NAME="${PM2_NAME:-erm-api}"
-DOMAIN="${DOMAIN:-dttrade.ru}"
+DOMAIN="${DOMAIN:-mysell.su}"
 
 cd "$APP_ROOT"
 echo "==> git pull"

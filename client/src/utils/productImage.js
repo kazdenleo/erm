@@ -1,5 +1,5 @@
 /**
- * Изображения товара из JSON (поле images): первая картинка в списке = основная для превью ERP.
+ * Изображения товара из JSON (поле images): первая картинка в списке = основная для превью MySell.
  * Главная на МП — отдельно: `primaryFor: { ozon?, wb?, ym? }` (не больше одной на маркетплейс).
  */
 
@@ -203,7 +203,7 @@ export function claimablePrimaryMarketplaces(images, imageId) {
 
 /**
  * Сделать фото главным для указанных МП (или для всех «свободных»).
- * Не двигает порядок массива / ERP-primary.
+ * Не двигает порядок массива / MySell-primary.
  */
 export function assignImagePrimaryForMarketplaces(images, imageId, marketplaces = null) {
   const list = (Array.isArray(images) ? images : []).map((img) => ({

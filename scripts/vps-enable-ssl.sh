@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Выпуск Let's Encrypt и HTTPS для dttrade.ru.
-# Требование: A-записи dttrade.ru / www → IP этого сервера.
+# Выпуск Let's Encrypt и HTTPS для mysell.su.
+# Требование: A-записи mysell.su / www → IP этого сервера.
 # Запуск: bash /opt/erm/scripts/vps-enable-ssl.sh
 set -euo pipefail
 
 APP_ROOT="${APP_ROOT:-/opt/erm}"
-DOMAIN="${DOMAIN:-dttrade.ru}"
+DOMAIN="${DOMAIN:-mysell.su}"
 EMAIL="${CERTBOT_EMAIL:-admin@${DOMAIN}}"
 NEW_IP="$(curl -4 -sS --max-time 10 https://ifconfig.me || curl -4 -sS --max-time 10 https://api.ipify.org || true)"
 

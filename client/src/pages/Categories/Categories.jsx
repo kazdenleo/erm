@@ -17,6 +17,8 @@ import {
 } from '../../utils/enrichUserCategories';
 import './Categories.css';
 
+import { appConfirm, appNotify } from '../../utils/uiFeedback.js';
+
 function normalizeMappingValue(v) {
   if (v == null || v === '') return '';
   return String(v);
@@ -242,7 +244,7 @@ export function Categories() {
       if (mappingsPayload?.ym) savedMappings.push('Яндекс.Маркет');
 
       if (savedMappings.length > 0) {
-        alert(
+        appNotify(
           productIds.length > 0
             ? `Категория и сопоставления сохранены (${savedMappings.join(', ')}).\nТоваров в категории: ${productIds.length}.`
             : `Сопоставление сохранено (${savedMappings.join(', ')}).\nТоваров в категории пока нет — привязка применится к новым товарам.`
@@ -253,7 +255,7 @@ export function Categories() {
       if (changedMpKeys.length > 0 && productIds.length > 0) {
         const mpNames = changedMpKeys.map((k) => MP_PUSH_LABELS[k] || k).join(', ');
         const countLabel = productIds[0] != null ? String(productIds.length) : String(productIds.length);
-        const offer = window.confirm(
+        const offer = await appConfirm(
           `Сопоставление категорий изменено (${mpNames}).\n\n` +
             `Обновить карточки на маркетплейсах у ${countLabel} товар(ов)?\n\n` +
             `Как это работает:\n` +
@@ -268,12 +270,12 @@ export function Categories() {
               push_product_cards: true,
               push_marketplaces: changedMpKeys,
             });
-            alert(
+            appNotify(
               `Отправка на ${mpNames} поставлена в очередь для товаров категории. Проверьте кабинеты МП через несколько минут.`
             );
           } catch (pushErr) {
             console.error('[Categories] queue card push failed:', pushErr);
-            alert(
+            appNotify(
               `Сохранено в MySell, но не удалось поставить отправку на МП:\n${
                 pushErr?.response?.data?.message || pushErr?.message || pushErr
               }`
@@ -289,19 +291,19 @@ export function Categories() {
       return savedCategory;
     } catch (error) {
       console.error('Error saving category:', error);
-      alert('Ошибка сохранения категории: ' + error.message);
+      appNotify('Ошибка сохранения категории: ' + error.message);
       throw error;
     }
   };
 
   const handleDelete = async (id) => {
-    if (window.confirm('Вы уверены, что хотите удалить эту категорию? Все подкатегории также будут удалены.')) {
+    if (await appConfirm('Вы уверены, что хотите удалить эту категорию? Все подкатегории также будут удалены.')) {
       try {
         await deleteCategory(id);
         await loadData(); // Перезагружаем данные после удаления
       } catch (error) {
         console.error('Error deleting category:', error);
-        alert('Ошибка удаления категории: ' + error.message);
+        appNotify('Ошибка удаления категории: ' + error.message);
       }
     }
   };
@@ -345,11 +347,11 @@ export function Categories() {
     <div className="card">
       <div className="categories-page-header">
         <div className="categories-page-header__main">
-          <h1 className="title">📦 Категории</h1>
-          <p className="subtitle">Создание категорий и сопоставление с маркетплейсами — настройки и комиссии в карточке категории</p>
+          <h1 className="title">Категории</h1>
+          <p className="subtitle">Группы товаров и комиссии маркетплейсов</p>
         </div>
         <div className="categories-page-header__actions">
-          <Button variant="primary" onClick={handleCreate}>➕ Добавить категорию</Button>
+          <Button variant="primary" onClick={handleCreate}>Добавить категорию</Button>
         </div>
       </div>
 
@@ -357,7 +359,10 @@ export function Categories() {
         {categories.length === 0 ? (
           <div className="empty-state">
             <p>Категорий пока нет</p>
-            <Button onClick={handleCreate}>Добавить первую категорию</Button>
+            <p className="empty-state__hint">Создайте категорию, чтобы группировать товары и задать комиссии МП.</p>
+            <div className="empty-state__actions">
+              <Button variant="primary" onClick={handleCreate}>Добавить категорию</Button>
+            </div>
           </div>
         ) : (
           <div>
@@ -433,17 +438,19 @@ export function Categories() {
                         variant="secondary" 
                         size="small"
                         onClick={() => handleEdit(category)}
+                        aria-label="Изменить"
                         style={{padding: '6px 12px', fontSize: '12px'}}
                       >
-                        ✏️
+                        Изменить
                       </Button>
                       <Button 
                         variant="secondary" 
                         size="small"
                         onClick={() => handleDelete(category.id)}
+                        aria-label="Удалить"
                         style={{padding: '6px 12px', fontSize: '12px', color: '#fca5a5', borderColor: '#fca5a5'}}
                       >
-                        🗑️
+                        Удалить
                       </Button>
                     </div>
                   </div>
@@ -481,17 +488,19 @@ export function Categories() {
                       variant="secondary" 
                       size="small"
                       onClick={() => handleEdit(category)}
+                      aria-label="Изменить"
                       style={{padding: '6px 12px', fontSize: '12px'}}
                     >
-                      ✏️
+                      Изменить
                     </Button>
                     <Button 
                       variant="secondary" 
                       size="small"
                       onClick={() => handleDelete(category.id)}
+                      aria-label="Удалить"
                       style={{padding: '6px 12px', fontSize: '12px', color: '#fca5a5', borderColor: '#fca5a5'}}
                     >
-                      🗑️
+                      Удалить
                     </Button>
                   </div>
                 </div>

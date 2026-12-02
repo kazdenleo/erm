@@ -135,13 +135,22 @@ export function TransferFromCellTab({ warehouseId, warehouse, warehouses, settin
       if (r?.type === 'location' || r?.location) {
         playEventSound(SOUND_EVENTS.scan_ok);
         const items = (r.items || []).filter((it) => it?.productId && Number(it.quantity) > 0);
+        const assigned = (r.assigned || []).filter((it) => it?.productId);
         const loc = r.location;
-        setCell({ location: loc, items });
+        setCell({ location: loc, items, assigned });
         const drafts = {};
         for (const it of items) drafts[it.productId] = String(it.quantity);
         setDraftQty(drafts);
         if (items.length === 0) {
-          setMessage({ ok: false, text: `Ячейка ${loc?.code || code} пуста — нечего перемещать` });
+          setMessage({
+            ok: false,
+            text:
+              assigned.length > 0
+                ? `Ячейка ${loc?.code || code}: закреплено ${assigned
+                    .map((a) => a.sku)
+                    .join(', ')}, но остатка нет (0 шт) — сначала положите товар в ячейку`
+                : `Ячейка ${loc?.code || code} пуста — нечего перемещать`,
+          });
           return;
         }
         if (items.length === 1) {
@@ -301,7 +310,13 @@ export function TransferFromCellTab({ warehouseId, warehouse, warehouses, settin
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
             <span>
               Текущая ячейка <code className="address-code">{cell.location.code}</code>
-              {(cell.items || []).length === 0 ? <span className="muted-hint"> — пусто</span> : null}
+              {(cell.items || []).length === 0 ? (
+                <span className="muted-hint">
+                  {(cell.assigned || []).length > 0
+                    ? ` — закреплено ${(cell.assigned || []).map((a) => a.sku).join(', ')} (остаток 0)`
+                    : ' — пусто'}
+                </span>
+              ) : null}
             </span>
             <button
               type="button"
@@ -357,6 +372,15 @@ export function TransferFromCellTab({ warehouseId, warehouse, warehouses, settin
               </div>
             );
           })}
+          {(cell.items || []).length === 0 &&
+            (cell.assigned || []).map((it) => (
+              <div key={`asg-${it.productId}`} className="address-generate__row" style={{ marginTop: 8 }}>
+                <span>
+                  <code>{it.sku}</code> {it.name}
+                  <span className="muted-hint"> · закреплено, в ячейке 0 шт</span>
+                </span>
+              </div>
+            ))}
         </div>
       ) : null}
 

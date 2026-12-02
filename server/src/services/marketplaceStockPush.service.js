@@ -9,6 +9,7 @@ import logger from '../utils/logger.js';
 import { getYandexHttpsAgent } from '../utils/yandex-https-agent.js';
 import {
   isOzonOrdersSyncWindowActive,
+  isOzonPermanentStockError,
   isOzonStockRateLimitPayload,
   noteOzonClientRateLimited,
   ozonApiPostWithRetry,
@@ -51,10 +52,18 @@ async function fetchWithRateLimitRetry(url, options, { maxAttempts = 4, label = 
 }
 
 let wbStockPushQueue = Promise.resolve();
+let ozonStockPushQueue = Promise.resolve();
 
 function withWbStockPushLock(fn) {
   const run = wbStockPushQueue.then(fn, fn);
   wbStockPushQueue = run.catch(() => {});
+  return run;
+}
+
+/** Сериализация пуша остатков Ozon: fan-out комплектов иначе бьёт rate limit. */
+function withOzonStockPushLock(fn) {
+  const run = ozonStockPushQueue.then(fn, fn);
+  ozonStockPushQueue = run.catch(() => {});
   return run;
 }
 
@@ -223,10 +232,27 @@ async function pushOzon(ctx, quantity, organizationId, profileId) {
     return { marketplace: 'ozon', ok: false, skipped: true, reason: 'no_credentials' };
   }
 
-  const targets = resolveOzonStockPushTargets(ctx);
+  let barcodes = Array.isArray(ctx.barcodes) ? ctx.barcodes : null;
+  if (!barcodes && ctx.product?.id) {
+    try {
+      const bc = await query('SELECT barcode FROM barcodes WHERE product_id = $1 ORDER BY id', [
+        ctx.product.id,
+      ]);
+      barcodes = (bc.rows || []).map((r) => r.barcode).filter(Boolean);
+    } catch {
+      barcodes = [];
+    }
+  }
+
+  const baseTargets = resolveOzonStockPushTargets({ ...ctx, barcodes });
+  const fallbackTargets = resolveOzonStockPushTargets({
+    ...ctx,
+    barcodes,
+    includeBarcodeFallback: true,
+  }).filter((t) => t.source === 'barcode');
   const mpWarehouseId = parseMarketplaceWarehouseId(ctx.mapping?.marketplace_warehouse_id);
 
-  if (targets.length === 0) {
+  if (baseTargets.length === 0 && fallbackTargets.length === 0) {
     return { marketplace: 'ozon', ok: false, skipped: true, reason: 'no_product_sku' };
   }
   if (!mpWarehouseId) {
@@ -245,33 +271,88 @@ async function pushOzon(ctx, quantity, organizationId, profileId) {
   }
 
   const ozonApiOpts = { profileId, organizationId };
-  const responses = [];
-  const offerIds = [];
-  for (const target of targets) {
-    const stockRow = { stock: quantity, warehouse_id: warehouseIdNum };
-    if (target.offerId) stockRow.offer_id = target.offerId;
-    if (target.productId != null) stockRow.product_id = target.productId;
-    const data = await pushOzonStockRow(stockRow, {
-      quantity,
-      productId: ctx.product?.id,
-      offerId: target.offerId,
-      mpWarehouseId,
-      ozonApiOpts,
-    });
-    responses.push({ source: target.source, offerId: target.offerId, productId: target.productId, data });
-    if (target.offerId) offerIds.push(target.offerId);
-  }
+  return withOzonStockPushLock(async () => {
+    const responses = [];
+    const offerIds = [];
+    const permanentErrors = [];
+    let lastTransientError = null;
 
-  return {
-    marketplace: 'ozon',
-    ok: true,
-    quantity,
-    warehouseId: mpWarehouseId,
-    offerId: offerIds[0] || null,
-    offerIds,
-    response: responses[0]?.data ?? null,
-    responses,
-  };
+    const pushTargets = async (targets) => {
+      for (const target of targets) {
+        const stockRow = { stock: quantity, warehouse_id: warehouseIdNum };
+        if (target.offerId) stockRow.offer_id = target.offerId;
+        if (target.productId != null) stockRow.product_id = target.productId;
+        try {
+          const data = await pushOzonStockRow(stockRow, {
+            quantity,
+            productId: ctx.product?.id,
+            offerId: target.offerId,
+            mpWarehouseId,
+            ozonApiOpts,
+          });
+          responses.push({
+            source: target.source,
+            offerId: target.offerId,
+            productId: target.productId,
+            data,
+          });
+          if (target.offerId) offerIds.push(target.offerId);
+        } catch (e) {
+          if (isOzonPermanentStockError(e)) {
+            permanentErrors.push({
+              offerId: target.offerId,
+              productId: target.productId,
+              source: target.source,
+              error: e?.message || String(e),
+            });
+            logger.warn(
+              `[MP Stock Push] Ozon permanent miss product=${ctx.product?.id} offer=${target.offerId || '—'} source=${target.source}: ${e?.message || e}`
+            );
+            continue;
+          }
+          lastTransientError = e;
+          // Для временных ошибок не пробуем остальные алиасы — нужен общий ретрай.
+          break;
+        }
+      }
+    };
+
+    await pushTargets(baseTargets);
+    // Штрихкод только если primary/alias совсем не принялись.
+    if (responses.length === 0 && !lastTransientError && fallbackTargets.length > 0) {
+      await pushTargets(fallbackTargets);
+    }
+
+    if (responses.length > 0) {
+      return {
+        marketplace: 'ozon',
+        ok: true,
+        quantity,
+        warehouseId: mpWarehouseId,
+        offerId: offerIds[0] || null,
+        offerIds,
+        response: responses[0]?.data ?? null,
+        responses,
+        permanentErrors: permanentErrors.length ? permanentErrors : undefined,
+      };
+    }
+
+    if (lastTransientError) {
+      throw lastTransientError;
+    }
+
+    // Нет живой карточки на Ozon — не ретраим (иначе сотни NOT_FOUND в логах).
+    return {
+      marketplace: 'ozon',
+      ok: false,
+      skipped: true,
+      reason: 'ozon_offer_not_found',
+      quantity,
+      warehouseId: mpWarehouseId,
+      offerId: baseTargets[0]?.offerId || fallbackTargets[0]?.offerId || null,
+      permanentErrors,
+    };
+  });
 }
 
 async function pushWildberries(ctx, quantity, organizationId, profileId) {

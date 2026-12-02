@@ -1148,16 +1148,26 @@ export function scheduleMarketplaceSyncForParentKits(componentProductId, opts = 
       if (!Number.isFinite(pid) || pid < 1) return;
 
       const kitIds = await recalculateKitsForComponent(pid, opts);
+      const baseDebounce = Math.max(
+        0,
+        parseInt(process.env.MP_STOCK_PUSH_DEBOUNCE_MS || '1500', 10) || 1500
+      );
+      // Разносим пуш комплектов во времени — иначе Ozon режет TOO_MANY_REQUESTS.
+      const staggerMs = Math.max(
+        300,
+        parseInt(process.env.MP_KIT_STOCK_PUSH_STAGGER_MS || '800', 10) || 800
+      );
 
-      for (const kitId of kitIds) {
+      kitIds.forEach((kitId, index) => {
         scheduleWarehouseStockMarketplaceSync(kitId, {
           source: opts.source || 'kit_component_changed',
           organizationId: opts.organizationId ?? null,
           warehouseId: opts.warehouseId ?? null,
           strictWarehouse:
-            opts.warehouseId != null && String(opts.warehouseId).trim() !== ''
+            opts.warehouseId != null && String(opts.warehouseId).trim() !== '',
+          debounceMs: baseDebounce + index * staggerMs,
         });
-      }
+      });
     } catch (e) {
       logger.warn('[Kit Stock] scheduleMarketplaceSyncForParentKits:', e?.message || e);
     }

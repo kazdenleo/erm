@@ -28,6 +28,11 @@ router.get(
   wrapAsync(ordersController.getStatusCounts.bind(ordersController))
 );
 
+router.get(
+  '/today-count',
+  wrapAsync(ordersController.getTodayCount.bind(ordersController))
+);
+
 // Лёгкий счётчик «Новых» для звукового оповещения
 router.get(
   '/new-count',

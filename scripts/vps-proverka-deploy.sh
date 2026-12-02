@@ -3,7 +3,7 @@
 set -euo pipefail
 
 APP_ROOT="${APP_ROOT:-/opt/erm}"
-DOMAIN="${DOMAIN:-dttrade.ru}"
+DOMAIN="${DOMAIN:-mysell.su}"
 
 cd "$APP_ROOT"
 

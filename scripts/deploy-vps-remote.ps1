@@ -1,13 +1,14 @@
-﻿# Локальный запуск: деплой на VPS по SSH (нужен доступ root@137.22.146.136).
+﻿# Локальный запуск: деплой на VPS по SSH.
+# По умолчанию — новый прод 45.8.145.240 (mysell.su). Старый: 137.22.146.136.
 # Использование: .\scripts\deploy-vps-remote.ps1
 # Деплой запускается на сервере через nohup (лог в /tmp) — обрыв SSH его не прерывает.
 # Скрипт читает лог короткими SSH-запросами до строки ERM_DEPLOY_EXIT=<код>.
 # Опрос без пароля работает только с SSH-ключом.
+# Если с локальной сети нет прямого SSH на новый VPS: $env:ERM_VPS_SSH = "mysell-new"
 
 $ErrorActionPreference = "Continue"
-$HostName = if ($env:ERM_VPS_HOST) { $env:ERM_VPS_HOST } else { "137.22.146.136" }
-$User = if ($env:ERM_VPS_USER) { $env:ERM_VPS_USER } else { "root" }
-$Remote = "${User}@${HostName}"
+# Предпочитаем SSH Host из ~/.ssh/config (mysell-new = 45.8.145.240 через ProxyJump).
+$Remote = if ($env:ERM_VPS_SSH) { $env:ERM_VPS_SSH } elseif ($env:ERM_VPS_HOST) { "$(if ($env:ERM_VPS_USER) { $env:ERM_VPS_USER } else { 'root' })@$($env:ERM_VPS_HOST)" } else { "mysell-new" }
 $TimeoutMin = if ($env:ERM_DEPLOY_TIMEOUT_MIN) { [int]$env:ERM_DEPLOY_TIMEOUT_MIN } else { 30 }
 $LogFile = "/tmp/erm-deploy-$(Get-Date -Format 'yyyyMMdd-HHmmss').log"
 $SshOpts = @('-o', 'ConnectTimeout=60', '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=4')

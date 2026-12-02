@@ -6,6 +6,7 @@ import React, { useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { PageTitle } from '../../components/layout/PageTitle/PageTitle';
 import { StepVisual } from '../../components/training/StepVisual.jsx';
+import { TrainingRichText } from '../../components/training/TrainingRichText.jsx';
 import { useTrainingTour } from '../../context/TrainingTourContext.jsx';
 import {
   TRAINING_CATEGORIES,
@@ -15,14 +16,33 @@ import {
   getTrainingLesson,
   searchTrainingLessons,
 } from './content/index.js';
+import { pathForVisual } from './content/visualRoutes.js';
 import './Training.css';
 
 function Callout({ callout }) {
   if (!callout?.text) return null;
   return (
     <div className={`training-callout training-callout--${callout.type || 'info'}`} role="note">
-      {callout.text}
+      <TrainingRichText text={callout.text} />
     </div>
+  );
+}
+
+function BulletItem({ item }) {
+  if (item && typeof item === 'object' && item.to) {
+    return (
+      <li>
+        <Link to={item.to} className="training-bullet-link">
+          <TrainingRichText text={item.text || item.label || item.to} className="training-inline-link" />
+        </Link>
+      </li>
+    );
+  }
+  const text = typeof item === 'string' ? item : String(item?.text || '');
+  return (
+    <li>
+      <TrainingRichText text={text} />
+    </li>
   );
 }
 
@@ -73,35 +93,55 @@ function LessonView({ lesson }) {
         <section key={section.title} className="training-section card">
           <h2 className="training-section__title">{section.title}</h2>
           {(section.paragraphs || []).map((p) => (
-            <p key={p.slice(0, 48)} className="training-section__p">
-              {p}
-            </p>
+            <TrainingRichText
+              key={p.slice(0, 48)}
+              as="p"
+              className="training-section__p"
+              text={p}
+            />
           ))}
           {section.steps?.length ? (
             <ol className="training-steps">
-              {section.steps.map((step, idx) => (
-                <li key={`${step.title}-${idx}`} className="training-step">
-                  <div className="training-step__text">
-                    <h3>
-                      <span className="training-step__num">{idx + 1}</span>
-                      {step.title}
-                    </h3>
-                    <p>{step.text}</p>
-                    {step.tip ? <p className="training-step__tip">{step.tip}</p> : null}
-                  </div>
-                  {step.visual ? (
-                    <div className="training-step__visual">
-                      <StepVisual id={step.visual} caption={step.title} />
+              {section.steps.map((step, idx) => {
+                const path = step.path || pathForVisual(step.visual) || null;
+                return (
+                  <li key={`${step.title}-${idx}`} className="training-step">
+                    <div className="training-step__text">
+                      <h3>
+                        <span className="training-step__num">{idx + 1}</span>
+                        {step.title}
+                      </h3>
+                      <TrainingRichText as="p" text={step.text} />
+                      {step.tip ? (
+                        <TrainingRichText as="p" className="training-step__tip" text={step.tip} />
+                      ) : null}
+                      {path ? (
+                        <p className="training-step__tip">
+                          <Link to={path} className="training-inline-link">
+                            Открыть раздел →
+                          </Link>
+                        </p>
+                      ) : null}
                     </div>
-                  ) : null}
-                </li>
-              ))}
+                    {step.visual || step.image || path ? (
+                      <div className="training-step__visual">
+                        <StepVisual
+                          id={step.visual}
+                          caption={step.title}
+                          path={path}
+                          image={step.image}
+                        />
+                      </div>
+                    ) : null}
+                  </li>
+                );
+              })}
             </ol>
           ) : null}
           {section.bullets?.length ? (
             <ul className="training-bullets">
-              {section.bullets.map((b) => (
-                <li key={b}>{b}</li>
+              {section.bullets.map((b, idx) => (
+                <BulletItem key={typeof b === 'string' ? b : `${b.to}-${idx}`} item={b} />
               ))}
             </ul>
           ) : null}

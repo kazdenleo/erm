@@ -4218,6 +4218,12 @@ class OrdersService {
   /**
    * Счётчик «Новых» заказов (групп) — лёгкий запрос для глобального звукового оповещения.
    */
+  async getTodayCount(options = {}) {
+    if (!repositoryFactory.isUsingPostgreSQL()) return { total: 0, fbs: 0, fbo: 0 };
+    if (typeof this.repository.countCreatedToday !== 'function') return { total: 0, fbs: 0, fbo: 0 };
+    return this.repository.countCreatedToday(options);
+  }
+
   async getNewCount(options = {}) {
     if (repositoryFactory.isUsingPostgreSQL()) {
       if (typeof this.repository.countNewGroups === 'function') {

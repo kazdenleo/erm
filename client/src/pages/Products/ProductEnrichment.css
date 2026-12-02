@@ -28,7 +28,7 @@
 
 .product-enrichment-tab.is-active {
   color: rgba(0, 0, 0, 0.88);
-  border-bottom-color: #3f6ad8;
+  border-bottom-color: var(--brand, #1faa6e);
 }
 
 .product-enrichment-tab:hover {

@@ -9,6 +9,8 @@ import { fboSuppliesApi } from '../../services/fboSupplies.api';
 import { packedCellClass } from './fboPackedCell.js';
 import { formatCargoBarcodeLabel } from './fboPackingFormat.js';
 
+import { appConfirm } from '../../utils/uiFeedback.js';
+
 function formatByCargoTitle(byCargo) {
   const rows = (byCargo || []).filter((r) => (Number(r.quantity) || 0) > 0);
   if (!rows.length) return null;
@@ -112,13 +114,13 @@ export function FboSupplyItemPackingCell({
         packedNum > 0
           ? `Удалить товар из поставки? В грузоместах упаковано ${packedNum} шт. — эти позиции будут сняты.`
           : 'Удалить товар из поставки?';
-      if (!window.confirm(msg)) {
+      if (!await appConfirm(msg)) {
         cancelEdit();
         return;
       }
     } else if (next < packedNum) {
       if (
-        !window.confirm(
+        !await appConfirm(
           `В поставке будет ${next} шт., а упаковано ${packedNum}. Продолжить?`
         )
       ) {

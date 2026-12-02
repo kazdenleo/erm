@@ -2,7 +2,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { colors } from '../../ui/theme';
 
 const STATUS = {
-  accepted: { label: 'Принято', fg: colors.primary, bg: '#EFF4FF' },
+  accepted: { label: 'Принято', fg: colors.primary, bg: colors.primarySoft },
   opened: { label: 'В работе', fg: colors.warning, bg: colors.warningBg },
   closed: { label: 'Разобрано', fg: colors.success, bg: colors.successBg },
   received: { label: 'Оприходовано', fg: colors.muted, bg: colors.bg },

@@ -12,6 +12,8 @@ import { Button } from '../../components/common/Button/Button';
 import { Modal } from '../../components/common/Modal/Modal';
 import './Tasks.css';
 
+import { appConfirm, appNotify } from '../../utils/uiFeedback.js';
+
 function userDisplayName(u) {
   if (!u) return '—';
   const name =
@@ -204,11 +206,11 @@ export function Tasks() {
   const handleSave = async (e) => {
     e.preventDefault();
     if (!title.trim()) {
-      alert('Укажите название задачи');
+      appNotify('Укажите название задачи');
       return;
     }
     if (taskType === 'product_create' && !skuListText.trim()) {
-      alert('Для задачи на создание товаров укажите список артикулов');
+      appNotify('Для задачи на создание товаров укажите список артикулов');
       return;
     }
     const payload = {
@@ -230,7 +232,7 @@ export function Tasks() {
         if (created?.id != null) setSelectedId(created.id);
       }
     } catch (err) {
-      alert(
+      appNotify(
         (editingId ? 'Ошибка сохранения задачи: ' : 'Ошибка создания задачи: ') +
           (err.response?.data?.message || err.message || String(err))
       );
@@ -240,11 +242,11 @@ export function Tasks() {
   };
 
   const handleComplete = async (task) => {
-    if (!window.confirm('Отметить задачу выполненной?')) return;
+    if (!await appConfirm('Отметить задачу выполненной?')) return;
     try {
       await completeTask(task.id);
     } catch (err) {
-      alert('Ошибка: ' + (err.message || String(err)));
+      appNotify('Ошибка: ' + (err.message || String(err)));
     }
   };
 
@@ -257,7 +259,7 @@ export function Tasks() {
       setReassignFor(null);
       setReassignId('');
     } catch (err) {
-      alert('Ошибка переадресации: ' + (err.message || String(err)));
+      appNotify('Ошибка переадресации: ' + (err.message || String(err)));
     } finally {
       setSaving(false);
     }

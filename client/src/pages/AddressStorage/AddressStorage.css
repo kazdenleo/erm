@@ -99,7 +99,7 @@
 }
 
 .address-print-mode__btn.is-active {
-  background: #0d6efd;
+  background: var(--brand, #1faa6e);
   color: #fff;
 }
 
@@ -440,8 +440,8 @@
 
 .address-rack-chip--active {
   color: #fff;
-  background: #3f6ad8;
-  border-color: #3f6ad8;
+  background: var(--brand, #1faa6e);
+  border-color: var(--brand, #1faa6e);
 }
 
 .address-rack-chip--hit {

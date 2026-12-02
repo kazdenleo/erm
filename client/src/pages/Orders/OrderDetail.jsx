@@ -7,7 +7,10 @@ import React, { useState, useEffect } from 'react';
 import { Link, useParams, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { productCardPath } from '../../utils/productCardPath.js';
-import { isProfilePrivateOrdersEnabled } from '../../utils/profileFlags.js';
+import {
+  getProfileSalesSchemeFlags,
+  isProfilePrivateOrdersEnabled,
+} from '../../utils/profileFlags.js';
 import { salesSchemeLabel } from '../../constants/marketplaceSalesSchemes.js';
 import { ordersApi } from '../../services/orders.api';
 import { Button } from '../../components/common/Button/Button';
@@ -33,6 +36,8 @@ import {
   resolveManualOrderReturnNavigationState,
 } from '../../utils/orderActions.js';
 import './OrderDetail.css';
+
+import { appConfirm } from '../../utils/uiFeedback.js';
 
 function orderReserveLineKey(line) {
   const rowId = line.orderRowDbId ?? line.order_row_db_id ?? '';
@@ -240,6 +245,7 @@ export function OrderCardActions({
 }) {
   const { profile } = useAuth();
   const supplierSyncEnabled = profile?.supplier_sync_enabled !== false;
+  const schemeFlags = getProfileSalesSchemeFlags(profile);
   const [cancelLoading, setCancelLoading] = useState(false);
   const [deleteLoading, setDeleteLoading] = useState(false);
   const [supplierOrderLoading, setSupplierOrderLoading] = useState(false);
@@ -252,8 +258,10 @@ export function OrderCardActions({
     supplierSubmitLoading ||
     schemeStatusLoading;
   const scheme = String(salesScheme || '').trim().toLowerCase();
-  const isCnc = scheme === 'cnc';
-  const isDbsLike = scheme === 'dbs' || scheme === 'edbs';
+  const isCnc = scheme === 'cnc' && schemeFlags.cnc === true;
+  const isDbsLike =
+    (scheme === 'dbs' && schemeFlags.dbs === true) ||
+    (scheme === 'edbs' && schemeFlags.edbs === true);
   const st = String(status || '').trim().toLowerCase();
   const showCancel = orderCanShowCancel(marketplace, status);
   const showSupplierOrder =
@@ -261,7 +269,7 @@ export function OrderCardActions({
 
   const handleSendToProcurement = async () => {
     if (
-      !window.confirm(
+      !await appConfirm(
         'Отправить заказ в закупку? Сначала будет зарезервировано доступное количество (склад и «в пути»), затем создана закупка только на недостающее.'
       )
     ) {
@@ -300,7 +308,7 @@ export function OrderCardActions({
 
   const handleCancel = async () => {
     if (
-      !window.confirm(
+      !await appConfirm(
         'Отменить заказ? В системе статус станет «Отменён»; для Ozon, Wildberries и Яндекс.Маркета будет отправлен запрос отмены продавца в API маркетплейса (если статус допускает отмену).'
       )
     ) {
@@ -318,7 +326,7 @@ export function OrderCardActions({
   };
 
   const handleDelete = async () => {
-    if (!window.confirm(orderDeleteConfirmMessage(marketplace))) return;
+    if (!await appConfirm(orderDeleteConfirmMessage(marketplace))) return;
     setDeleteLoading(true);
     try {
       await ordersApi.deleteOrder(marketplace, orderId);
@@ -331,7 +339,7 @@ export function OrderCardActions({
   };
 
   const handleSchemeStatus = async (nextStatus, confirmText) => {
-    if (confirmText && !window.confirm(confirmText)) return;
+    if (confirmText && !await appConfirm(confirmText)) return;
     setSchemeStatusLoading(true);
     try {
       await ordersApi.setSchemeStatus(marketplace, orderId, nextStatus);

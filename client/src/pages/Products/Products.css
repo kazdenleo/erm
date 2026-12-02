@@ -346,3 +346,8 @@
   outline: none;
 }
 
+.products-add-hover__item:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+

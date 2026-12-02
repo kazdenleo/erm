@@ -1,6 +1,6 @@
 /**
  * Связь полей вкладки «Основное» с карточками маркетплейсов.
- * ERP: габариты мм, вес г.
+ * MySell: габариты мм, вес г.
  * Ozon: мм / г; WB: см / кг (weightBrutto); YM: см / кг.
  */
 
@@ -32,7 +32,7 @@ export const DEDICATED_PRODUCT_DIM_KEYS = [
 
 export const DEDICATED_PACK_DIM_KEYS = ['length', 'width', 'height', 'weight'];
 
-/** Связь ручного ERP-атрибута с характеристиками МП: attr_<id> → ['ozon','wb','ym'] */
+/** Связь ручного MySell-атрибута с характеристиками МП: attr_<id> → ['ozon','wb','ym'] */
 export const ATTR_MP_FIELD_LINK_RE = /^attr_\d+$/;
 
 export function isAttrMpFieldLinkKey(fieldKey) {
@@ -700,7 +700,7 @@ export function isYmPackOfferFieldId(id) {
   return YM_PACK_OFFER_FIELD_IDS.has(String(id || ''));
 }
 
-/** Ключи, по которым ERP находит карточку в кабинете. Смена без смены в кабинете создаёт дубль. */
+/** Ключи, по которым MySell находит карточку в кабинете. Смена без смены в кабинете создаёт дубль. */
 export const MP_IDENTITY_LINK_META = {
   ozon: {
     tech: 'offer_id',
@@ -1157,7 +1157,7 @@ export function unionOzonAttrSchemas(base, extra) {
 
 /**
  * Схема категории + характеристики с карточки Ozon / из сохранённого JSON,
- * чтобы поля вроде «Форма», «Диаметр, мм» не пропадали, если их нет в кэше схемы ERP.
+ * чтобы поля вроде «Форма», «Диаметр, мм» не пропадали, если их нет в кэше схемы MySell.
  */
 export function mergeOzonFormAttributes(schemaAttrs, { storedValues, fetchedAttributes } = {}) {
   const base = ozonAttrsForProductForm(schemaAttrs);
@@ -1295,14 +1295,14 @@ export function isOzonAttrDuplicatingDedicatedField(attr) {
   return false;
 }
 
-/** см → мм (YM → ERP) */
+/** см → мм (YM → MySell) */
 export function cmToMm(cm) {
   const n = Number(cm);
   if (!Number.isFinite(n) || n <= 0) return null;
   return Math.max(1, Math.round(n * 10));
 }
 
-/** кг → г (YM → ERP) */
+/** кг → г (YM → MySell) */
 export function kgToGrams(kg) {
   const n = Number(kg);
   if (!Number.isFinite(n) || n <= 0) return null;
@@ -1310,7 +1310,7 @@ export function kgToGrams(kg) {
 }
 
 /**
- * YM weightDimensions (см / кг) → ERP (мм / г).
+ * YM weightDimensions (см / кг) → MySell (мм / г).
  * @returns {{ length?: number, width?: number, height?: number, weight?: number }|null}
  */
 export function ymWeightDimensionsToErp(wd) {
@@ -1327,7 +1327,7 @@ export function ymWeightDimensionsToErp(wd) {
   return Object.keys(out).length ? out : null;
 }
 
-/** ERP мм/г → YM weightDimensions (см / кг). */
+/** MySell мм/г → YM weightDimensions (см / кг). */
 export function erpDimsToYmWeightDimensions({ length, width, height, weight } = {}) {
   const L = mmToCm(length);
   const W = mmToCm(width);
@@ -1466,7 +1466,7 @@ export function convertDimensionsForMarketplace(mp, { length, width, height, wei
       weightUnit: 'кг',
     };
   }
-  // ozon / default — как в ERP
+  // ozon / default — как в MySell
   return {
     length: safe(L) != null ? Math.round(L) : null,
     width: safe(W) != null ? Math.round(W) : null,

@@ -7,7 +7,7 @@ import { productsApi } from '../services/products.api.js';
 /** Должно совпадать с buildFindAllFilters на сервере. */
 export const FILTER_CATEGORY_NONE = '__no_category__';
 
-/** Есть ли товары без ERP-категории в рамках переданных фильтров списка. */
+/** Есть ли товары без MySell-категории в рамках переданных фильтров списка. */
 export async function fetchHasUncategorizedProducts(listParams = {}) {
   const res = await productsApi.getAll({
     cacheBust: true,

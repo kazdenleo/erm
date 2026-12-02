@@ -197,7 +197,7 @@ class OzonCertificatesPushService {
 
   /**
    * Все товары сертификата на Ozon: [{ product_id, product_status_code, sku }].
-   * /v1/product/certificate/products/list — только limit + last_id (не page/page_size).
+   * /v2/product/certificate/products/list (v1 отключают 12.12.2026) — limit + last_id.
    */
   async listCertificateProducts(ozonCertificateId, { profileId = null, organizationId = null } = {}) {
     const opts = { profileId, organizationId };
@@ -209,7 +209,7 @@ class OzonCertificatesPushService {
       if (lastId != null && String(lastId).trim() !== '') {
         body.last_id = String(lastId);
       }
-      const data = await ozonApiPostWithRetry('/v1/product/certificate/products/list', body, opts);
+      const data = await ozonApiPostWithRetry('/v2/product/certificate/products/list', body, opts);
       const result = data?.result && typeof data.result === 'object' ? data.result : {};
       const items = Array.isArray(result.items) ? result.items : [];
       out.push(...items);

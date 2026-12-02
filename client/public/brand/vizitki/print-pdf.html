@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <title>MySell — визитка PDF</title>
+  <style>
+    /* Карта 90×50 + вылет 3 мм → страница 96×56 мм */
+    @page {
+      size: 96mm 56mm;
+      margin: 0;
+    }
+    :root {
+      --green: #1faa6e;
+      --green-deep: #117a48;
+      --ink: #0c1210;
+      --muted: #5a6b62;
+      --cream: #f4f8f5;
+      --line: #d7e6dc;
+      --bleed: 3mm;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 96mm;
+      background: #fff;
+      color: var(--ink);
+      font-family: "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
+    }
+    .page {
+      width: 96mm;
+      height: 56mm;
+      position: relative;
+      overflow: hidden;
+      page-break-after: always;
+      break-after: page;
+    }
+    .page:last-child {
+      page-break-after: auto;
+      break-after: auto;
+    }
+    .safe {
+      position: absolute;
+      inset: var(--bleed);
+      width: 90mm;
+      height: 50mm;
+    }
+
+    /* ——— FRONT ——— */
+    .front {
+      background:
+        radial-gradient(ellipse 70% 80% at 100% 0%, rgba(61, 207, 142, 0.2), transparent 55%),
+        linear-gradient(145deg, #f7fbf8 0%, #eef6f1 100%);
+    }
+    .front .safe {
+      display: grid;
+      grid-template-columns: 0.95fr 1.15fr;
+      gap: 3mm;
+      padding: 5mm;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 2.4mm;
+    }
+    .mark {
+      width: 11mm;
+      height: 11mm;
+      border-radius: 2.6mm;
+      background: linear-gradient(145deg, #42d498, #1faa6e 48%, #117a48);
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      align-items: end;
+      gap: 0.7px;
+      padding: 2.2mm 2mm 2mm;
+      flex-shrink: 0;
+    }
+    .mark span {
+      display: block;
+      background: #fff;
+      border-radius: 0.5mm;
+    }
+    .mark span:nth-child(1) { height: 40%; }
+    .mark span:nth-child(2) { height: 65%; }
+    .mark span:nth-child(3) { height: 100%; }
+    .word {
+      font-weight: 800;
+      font-size: 5.4mm;
+      letter-spacing: -0.04em;
+      line-height: 1;
+    }
+    .badge {
+      display: inline-block;
+      padding: 0.9mm 2.4mm;
+      border-radius: 999px;
+      background: var(--green);
+      color: #0c1210;
+      font-size: 2.5mm;
+      font-weight: 800;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      margin-bottom: 1.6mm;
+    }
+    .offer {
+      font-size: 5.6mm;
+      font-weight: 800;
+      letter-spacing: -0.03em;
+      line-height: 1.05;
+      color: var(--green-deep);
+    }
+    .sub {
+      margin-top: 1.6mm;
+      font-size: 2.7mm;
+      line-height: 1.35;
+      color: var(--muted);
+      max-width: 42mm;
+    }
+    .foot {
+      position: absolute;
+      left: calc(var(--bleed) + 5mm);
+      right: calc(var(--bleed) + 5mm);
+      bottom: calc(var(--bleed) + 3.2mm);
+      display: flex;
+      justify-content: space-between;
+      gap: 2mm;
+      font-size: 2.5mm;
+      color: var(--muted);
+      border-top: 1px solid var(--line);
+      padding-top: 1.7mm;
+    }
+
+    /* ——— BACK ——— */
+    .back {
+      background: linear-gradient(160deg, #f7fbf8, #eef5f1);
+    }
+    .back .safe {
+      display: grid;
+      grid-template-columns: 1.25fr 0.85fr;
+      gap: 3mm;
+      padding: 4.5mm 5mm;
+      align-items: center;
+    }
+    .back-title {
+      font-size: 3.5mm;
+      font-weight: 800;
+      margin-bottom: 2mm;
+    }
+    .back-list {
+      list-style: none;
+      font-size: 2.85mm;
+      line-height: 1.55;
+    }
+    .back-list li {
+      display: flex;
+      align-items: center;
+      gap: 1.6mm;
+    }
+    .back-list li::before {
+      content: "";
+      width: 1.5mm;
+      height: 1.5mm;
+      border-radius: 50%;
+      background: var(--green);
+      flex-shrink: 0;
+    }
+    .note {
+      margin-top: 2.8mm;
+      font-size: 2.5mm;
+      color: var(--muted);
+      font-weight: 600;
+    }
+    .qr-wrap {
+      text-align: center;
+    }
+    .qr-wrap img {
+      width: 28mm;
+      height: 28mm;
+      display: block;
+      margin: 0 auto 1.4mm;
+      border-radius: 1.5mm;
+      background: #fff;
+      padding: 1.2mm;
+      border: 1px solid var(--line);
+    }
+    .qr-wrap span {
+      font-size: 2.5mm;
+      color: var(--muted);
+      font-weight: 700;
+    }
+  </style>
+</head>
+<body>
+  <!-- Страница 1: лицо -->
+  <section class="page front" aria-label="Лицо">
+    <div class="safe">
+      <div>
+        <div class="brand">
+          <div class="mark" aria-hidden="true"><span></span><span></span><span></span></div>
+          <div class="word">MySell</div>
+        </div>
+      </div>
+      <div>
+        <span class="badge">Акция</span>
+        <p class="offer">2 месяца<br />бесплатно</p>
+        <p class="sub">ERP для селлеров: Ozon, Wildberries и Яндекс Маркет в одном кабинете</p>
+      </div>
+    </div>
+    <div class="foot">
+      <span>mysell.su</span>
+      <span>Telegram @Mysell_chatbot</span>
+    </div>
+  </section>
+
+  <!-- Страница 2: оборот -->
+  <section class="page back" aria-label="Оборот">
+    <div class="safe">
+      <div>
+        <p class="back-title">Что внутри</p>
+        <ul class="back-list">
+          <li>ИИ-карточки товаров</li>
+          <li>Заказы, склады, этикетки</li>
+          <li>Аналитика и P&amp;L</li>
+          <li>14 дней trial · акция 2 мес.</li>
+        </ul>
+        <p class="note">Места по акции ограничены</p>
+      </div>
+      <div class="qr-wrap">
+        <img src="./qr-mysell.png" alt="QR mysell.su" width="112" height="112" />
+        <span>mysell.su</span>
+      </div>
+    </div>
+  </section>
+</body>
+</html>

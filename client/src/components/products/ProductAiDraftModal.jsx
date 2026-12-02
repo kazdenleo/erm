@@ -168,7 +168,7 @@ export function ProductAiDraftModal({
       <div className="product-ai-draft">
         <p className="product-ai-draft__hint">
           GigaChat предлагает названия и описания. Превью можно править у себя в форме или таблице.
-          В ERP и на маркетплейсы ничего не уходит, пока вы не нажмёте «Сохранить».
+          В MySell и на маркетплейсы ничего не уходит, пока вы не нажмёте «Сохранить».
         </p>
 
         {configLoading || !ready ? null : (

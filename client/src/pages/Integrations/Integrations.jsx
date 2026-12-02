@@ -4,7 +4,7 @@
  */
 
 import React, { useState, useEffect, useCallback } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { integrationsApi } from '../../services/integrations.api';
 import { organizationsApi } from '../../services/organizations.api';
 import { marketplaceCabinetsApi } from '../../services/marketplaceCabinets.api';
@@ -22,8 +22,30 @@ import { ChestnyZnakTab } from './ChestnyZnakTab';
 import { GigaChatTab } from './GigaChatTab';
 import './Integrations.css';
 
+import { appConfirm, appNotify } from '../../utils/uiFeedback.js';
+
 const TOKEN_EXPIRES_HINT =
-  'Если дату не указать — ключ считается бессрочным (уведомлений о сроке не будет). При указанной дате за 10 дней до окончания придёт уведомление. Для Wildberries срок можно подставить из JWT-токена автоматически.';
+  'При указанной дате за 10 дней до окончания придёт уведомление. Ozon: новые ключи Seller API действуют 3 месяца — срок подтягивается из /v1/roles при «Проверить токен». Wildberries: срок можно взять из JWT. Если дату не указать, напоминаний о сроке не будет.';
+
+function tokenExpiryStatusHint(type, tokenStatus) {
+  if (!tokenStatus) return null;
+  if (tokenStatus.expires_at) {
+    return `expires_at: ${String(tokenStatus.expires_at).slice(0, 10)}${
+      tokenStatus.days_left != null ? ` (дней: ${tokenStatus.days_left})` : ''
+    }`;
+  }
+  if (tokenStatus.detected_expires_at) {
+    const ymd = String(tokenStatus.detected_expires_at).slice(0, 10);
+    if (type === 'ozon') {
+      return `В /v1/roles найден срок: ${ymd} — укажите его в поле выше, чтобы получать уведомления (новые ключи Ozon — 3 месяца)`;
+    }
+    return `В токене найден срок: ${ymd} — можно указать вручную в поле выше`;
+  }
+  if (type === 'ozon') {
+    return 'Срок не задан — нажмите «Проверить токен», чтобы подтянуть expires_at из /v1/roles (бессрочных ключей Ozon больше нет)';
+  }
+  return 'Срок не задан — уведомлений о сроке не будет';
+}
 
 /** Совпадает с server secretsCrypto MASK_PREFIX — после сохранения API отдаёт маску, не полный ключ. */
 const SECRET_MASK_PREFIX = '••••••••';
@@ -233,7 +255,7 @@ export function Integrations() {
       setError(null);
       await integrationsApi.saveMarketplace(type, formData);
       await loadConfigs();
-      alert(`${type === 'ozon' ? 'Ozon' : type === 'wildberries' ? 'Wildberries' : 'Yandex Market'} настроен успешно!`);
+      appNotify(`${type === 'ozon' ? 'Ozon' : type === 'wildberries' ? 'Wildberries' : 'Yandex Market'} настроен успешно!`);
     } catch (err) {
       console.error(`Ошибка сохранения настроек ${type}:`, err);
       setError(getApiErrorMessage(err, `Ошибка сохранения настроек ${type}`));
@@ -245,7 +267,7 @@ export function Integrations() {
       setError(null);
       await integrationsApi.saveSupplier(type, formData);
       await loadConfigs();
-      alert(`${type === 'mikado' ? 'Mikado' : 'Moskvorechie'} настроен успешно!`);
+      appNotify(`${type === 'mikado' ? 'Mikado' : 'Moskvorechie'} настроен успешно!`);
     } catch (err) {
       console.error(`Ошибка сохранения настроек ${type}:`, err);
       setError(getApiErrorMessage(err, `Ошибка сохранения настроек ${type}`));
@@ -254,7 +276,7 @@ export function Integrations() {
 
   const handleTest = async (type, category) => {
     if (category !== 'suppliers') {
-      alert(`Проверка подключения ${type} (в разработке)`);
+      appNotify(`Проверка подключения ${type} (в разработке)`);
       return;
     }
     try {
@@ -262,12 +284,12 @@ export function Integrations() {
       const res = await integrationsApi.testSupplier(type);
       const data = res?.data || res;
       const msg = data?.message || (data?.ok ? 'OK' : 'Ошибка');
-      alert(msg);
+      appNotify(msg);
     } catch (err) {
       const data = err?.response?.data?.data;
       const msg = data?.message || getApiErrorMessage(err, 'Ошибка проверки подключения');
       setError(msg);
-      alert(msg);
+      appNotify(msg);
     }
   };
 
@@ -310,7 +332,7 @@ export function Integrations() {
             loadCabinets();
           }}
           onDeleteCabinet={async (id) => {
-            if (!selectedOrgId || !window.confirm('Удалить кабинет?')) return;
+            if (!selectedOrgId || !await appConfirm('Удалить кабинет?')) return;
             await marketplaceCabinetsApi.delete(selectedOrgId, id);
             loadCabinets();
           }}
@@ -353,20 +375,18 @@ export function Integrations() {
   return (
     <div className="card" data-tour="page-integrations">
       <h1 className="title">Интеграции</h1>
-      <p className="subtitle">
-        Настройка подключений к маркетплейсам
+      <p className="subtitle mb-3">
+        Подключения к маркетплейсам
         {supplierSyncEnabled ? ', поставщикам' : ''}
-        {' и другим сервисам'}
-      </p>
-      <p className="subtitle small text-muted mb-3" style={{ marginTop: '-0.25rem' }}>
+        {' и сервисам'}
+        {' · '}
         <a
           href="/api/help/marketplace-product-identifiers"
           target="_blank"
           rel="noopener noreferrer"
         >
-          Справочник: идентификаторы товара на маркетплейсах
+          справочник идентификаторов МП
         </a>
-        {' — открывается в браузере (новая вкладка).'}
       </p>
 
       {error && (
@@ -503,7 +523,7 @@ function MarketplacesTab({
         // Полный ключ в ответ API не возвращается — только маска. Иначе кажется, что токен «обрезался».
         if (!credentialConfig?.api_key || !isMaskedSecret(credentialConfig.api_key)) {
           // eslint-disable-next-line no-alert
-          alert(
+          appNotify(
             'Сохранено. В поле ключа теперь короткая маска (••••…) — так и должно быть: полный токен хранится в базе и в интерфейс не показывается. Проверьте кнопкой «Проверить токен».'
           );
         }
@@ -517,15 +537,15 @@ function MarketplacesTab({
           try {
             const result = await pricesApi.enforceOzonBlockAutoPromotions();
             if (result?.ok) {
-              alert(
+              appNotify(
                 `Настройка сохранена. Удалено из акций (авто): ${result.deactivated ?? 0}, отключено автоучастие: ${result.flagsDisabled ?? 0} товаров.`
               );
             } else {
-              alert(result?.error || 'Настройка сохранена, но применить запрет авто-акций не удалось.');
+              appNotify(result?.error || 'Настройка сохранена, но применить запрет авто-акций не удалось.');
             }
           } catch (enforceErr) {
             console.error('enforceOzonBlockAutoPromotions:', enforceErr);
-            alert(
+            appNotify(
               enforceErr?.response?.data?.error ||
                 enforceErr?.message ||
                 'Настройка сохранена, но применить запрет авто-акций не удалось.'
@@ -555,6 +575,11 @@ function MarketplacesTab({
       try {
         const s = await integrationsApi.getMarketplaceTokenStatus(type);
         setTokenStatus(s);
+        const detected = String(s?.detected_expires_at || s?.expires_at || '').slice(0, 10);
+        const curExpiry = String(formData.token_expires_at || '').trim();
+        if (detected && !curExpiry && /^\d{4}-\d{2}-\d{2}$/.test(detected)) {
+          setFormData((prev) => ({ ...prev, token_expires_at: detected }));
+        }
       } catch (e) {
         setTokenStatus({ marketplace: type, valid: false, message: e?.message || 'Ошибка проверки токена' });
       } finally {
@@ -564,7 +589,7 @@ function MarketplacesTab({
 
     const handleLoadTariffs = async () => {
       if (!formData.api_key) {
-        alert('Сначала укажите API ключ');
+        appNotify('Сначала укажите API ключ');
         return;
       }
       
@@ -606,7 +631,7 @@ function MarketplacesTab({
       } catch (err) {
         console.error('Ошибка загрузки данных:', err);
         setTariffsError(err.message || 'Ошибка загрузки данных');
-        alert(err.message || 'Ошибка загрузки данных');
+        appNotify(err.message || 'Ошибка загрузки данных');
         setTariffsLoading(false);
         setCommissionsLoading(false);
       }
@@ -614,7 +639,7 @@ function MarketplacesTab({
 
     const handleLoadOzonCategories = async () => {
       if (!formData.client_id || !formData.api_key) {
-        alert('Сначала укажите Client ID и API Key');
+        appNotify('Сначала укажите Client ID и API Key');
         return;
       }
       
@@ -666,7 +691,7 @@ function MarketplacesTab({
 
     const handleLoadYmCategories = async () => {
       if (!formData.api_key) {
-        alert('Сначала укажите API Key');
+        appNotify('Сначала укажите API Key');
         return;
       }
       setYmCategoriesLoading(true);
@@ -792,22 +817,12 @@ function MarketplacesTab({
                   ))}
                 </div>
               )}
-              {tokenStatus.expires_at && (
-                <div style={{ marginTop: '4px', color: 'var(--muted)' }}>
-                  expires_at: {String(tokenStatus.expires_at).slice(0, 10)}
-                  {tokenStatus.days_left != null ? ` (дней: ${tokenStatus.days_left})` : ''}
-                </div>
-              )}
-              {!tokenStatus.expires_at && tokenStatus.detected_expires_at && (
-                <div style={{ marginTop: '4px', color: 'var(--muted)' }}>
-                  В токене найден срок: {String(tokenStatus.detected_expires_at).slice(0, 10)} — можно указать вручную или оставить пустым (бессрочный)
-                </div>
-              )}
-              {!tokenStatus.expires_at && !tokenStatus.detected_expires_at && (
-                <div style={{ marginTop: '4px', color: 'var(--muted)' }}>
-                  Срок не задан — ключ считается бессрочным
-                </div>
-              )}
+              {(() => {
+                const expiryHint = tokenExpiryStatusHint(type, tokenStatus);
+                return expiryHint ? (
+                  <div style={{ marginTop: '4px', color: 'var(--muted)' }}>{expiryHint}</div>
+                ) : null;
+              })()}
             </div>
           )}
           <FboPackingLimitFields formData={formData} onChange={handleChange} />
@@ -1022,22 +1037,12 @@ function MarketplacesTab({
                   ))}
                 </div>
               )}
-              {tokenStatus.expires_at && (
-                <div style={{ marginTop: '4px', color: 'var(--muted)' }}>
-                  expires_at: {String(tokenStatus.expires_at).slice(0, 10)}
-                  {tokenStatus.days_left != null ? ` (дней: ${tokenStatus.days_left})` : ''}
-                </div>
-              )}
-              {!tokenStatus.expires_at && tokenStatus.detected_expires_at && (
-                <div style={{ marginTop: '4px', color: 'var(--muted)' }}>
-                  В токене найден срок: {String(tokenStatus.detected_expires_at).slice(0, 10)} — можно указать вручную или оставить пустым (бессрочный)
-                </div>
-              )}
-              {!tokenStatus.expires_at && !tokenStatus.detected_expires_at && (
-                <div style={{ marginTop: '4px', color: 'var(--muted)' }}>
-                  Срок не задан — ключ считается бессрочным
-                </div>
-              )}
+              {(() => {
+                const expiryHint = tokenExpiryStatusHint(type, tokenStatus);
+                return expiryHint ? (
+                  <div style={{ marginTop: '4px', color: 'var(--muted)' }}>{expiryHint}</div>
+                ) : null;
+              })()}
             </div>
           )}
           <div className="field">
@@ -1126,7 +1131,7 @@ function MarketplacesTab({
               onClick={handleLoadTariffs}
               disabled={tariffsLoading || !formData.api_key}
             >
-              {tariffsLoading ? 'Загрузка...' : '📊 Тарифы'}
+              {tariffsLoading ? 'Загрузка...' : 'Тарифы'}
             </Button>
             <Button type="submit" variant="primary" disabled={saving}>
               {saving ? 'Сохранение...' : 'Сохранить'}
@@ -1319,11 +1324,11 @@ function MarketplacesTab({
                               await integrationsApi.updateWildberriesCommissions();
                               const commissionsResponse = await integrationsApi.getWildberriesCommissions();
                               setCommissionsData(commissionsResponse.data);
-                              alert('Комиссии успешно обновлены!');
+                              appNotify('Комиссии успешно обновлены!');
                             } catch (err) {
                               console.error('Ошибка обновления комиссий:', err);
                               setCommissionsError(err.message || 'Ошибка обновления комиссий');
-                              alert('Ошибка обновления комиссий: ' + (err.message || 'Неизвестная ошибка'));
+                              appNotify('Ошибка обновления комиссий: ' + (err.message || 'Неизвестная ошибка'));
                             } finally {
                               setCommissionsLoading(false);
                             }
@@ -1462,11 +1467,11 @@ function MarketplacesTab({
                             await integrationsApi.updateWildberriesCommissions();
                             const commissionsResponse = await integrationsApi.getWildberriesCommissions();
                             setCommissionsData(commissionsResponse.data);
-                            alert('Комиссии успешно загружены!');
+                            appNotify('Комиссии успешно загружены!');
                           } catch (err) {
                             console.error('Ошибка загрузки комиссий:', err);
                             setCommissionsError(err.message || 'Ошибка загрузки комиссий');
-                            alert('Ошибка загрузки комиссий: ' + (err.message || 'Неизвестная ошибка'));
+                            appNotify('Ошибка загрузки комиссий: ' + (err.message || 'Неизвестная ошибка'));
                           } finally {
                             setCommissionsLoading(false);
                           }
@@ -1511,22 +1516,12 @@ function MarketplacesTab({
             <div style={{ marginBottom: '10px', padding: '8px 12px', borderRadius: '8px', fontSize: '12px', background: tokenStatus.valid ? 'rgba(34, 197, 94, 0.1)' : 'rgba(239, 68, 68, 0.1)' }}>
               <strong>{tokenStatus.valid ? 'Токен валиден' : 'Токен не проходит проверку'}</strong>
               <div style={{ marginTop: '4px', color: 'var(--muted)' }}>{tokenStatus.message}</div>
-              {tokenStatus.expires_at && (
-                <div style={{ marginTop: '4px', color: 'var(--muted)' }}>
-                  expires_at: {String(tokenStatus.expires_at).slice(0, 10)}
-                  {tokenStatus.days_left != null ? ` (дней: ${tokenStatus.days_left})` : ''}
-                </div>
-              )}
-              {!tokenStatus.expires_at && tokenStatus.detected_expires_at && (
-                <div style={{ marginTop: '4px', color: 'var(--muted)' }}>
-                  В токене найден срок: {String(tokenStatus.detected_expires_at).slice(0, 10)} — можно указать вручную или оставить пустым (бессрочный)
-                </div>
-              )}
-              {!tokenStatus.expires_at && !tokenStatus.detected_expires_at && (
-                <div style={{ marginTop: '4px', color: 'var(--muted)' }}>
-                  Срок не задан — ключ считается бессрочным
-                </div>
-              )}
+              {(() => {
+                const expiryHint = tokenExpiryStatusHint(type, tokenStatus);
+                return expiryHint ? (
+                  <div style={{ marginTop: '4px', color: 'var(--muted)' }}>{expiryHint}</div>
+                ) : null;
+              })()}
             </div>
           )}
           <div className="field">
@@ -1740,8 +1735,16 @@ function MarketplacesTab({
       </div>
 
       {!selectedOrgId ? (
-        <div style={{ padding: '24px', textAlign: 'center', color: 'var(--muted)', background: 'var(--card)', borderRadius: '8px', border: '1px dashed var(--border)' }}>
-          Выберите организацию для настройки кабинетов маркетплейсов
+        <div className="empty-state" style={{ padding: '28px 16px' }}>
+          <p>Выберите организацию</p>
+          <p className="empty-state__hint">
+            Кабинеты Ozon / WB / Яндекс настраиваются в контексте организации.
+          </p>
+          <div className="empty-state__actions">
+            <Link className="btn btn-sm btn-outline-primary" to="/organizations">
+              К организациям
+            </Link>
+          </div>
         </div>
       ) : cabinetsLoading ? (
         <div style={{ padding: '24px', textAlign: 'center' }}>Загрузка кабинетов...</div>
@@ -1751,6 +1754,11 @@ function MarketplacesTab({
         <div className="marketplace-content">
             {activeMarketplace === 'ozon' && (
               <div className="cabinets-section">
+                {ozonCabinets.length === 0 && addingCabinetType !== 'ozon' ? (
+                  <p className="text-muted small mb-2">
+                    Подключите кабинет Ozon, чтобы импортировать заказы, остатки и карточки.
+                  </p>
+                ) : null}
                 {ozonCabinets.map((cab) => (
                   <div key={cab.id} className="cabinet-card" style={{ marginBottom: '16px', padding: '16px', border: '1px solid var(--border)', borderRadius: '8px' }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
@@ -1785,6 +1793,11 @@ function MarketplacesTab({
             )}
             {activeMarketplace === 'wildberries' && (
               <div className="cabinets-section">
+                {!hasWb && addingCabinetType !== 'wildberries' ? (
+                  <p className="text-muted small mb-2">
+                    Подключите кабинет Wildberries, чтобы импортировать заказы, остатки и карточки.
+                  </p>
+                ) : null}
                 {wbCabinets.map((cab) => (
                   <div key={cab.id} className="cabinet-card" style={{ marginBottom: '16px', padding: '16px', border: '1px solid var(--border)', borderRadius: '8px' }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
@@ -1820,6 +1833,11 @@ function MarketplacesTab({
             )}
             {activeMarketplace === 'yandex' && (
               <div className="cabinets-section">
+                {ymCabinets.length === 0 && addingCabinetType !== 'yandex' ? (
+                  <p className="text-muted small mb-2">
+                    Подключите кабинет Яндекс.Маркет, чтобы импортировать заказы, остатки и карточки.
+                  </p>
+                ) : null}
                 {ymCabinets.map((cab) => (
                   <div key={cab.id} className="cabinet-card" style={{ marginBottom: '16px', padding: '16px', border: '1px solid var(--border)', borderRadius: '8px' }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>

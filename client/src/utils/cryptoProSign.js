@@ -307,7 +307,7 @@ export async function diagnoseCryptoProSetup() {
       title: 'Сайт открыт по HTTPS',
       hint: httpsOk
         ? 'Соединение защищено — плагин может работать.'
-        : 'Откройте систему по https (например dttrade.ru). В обычном http плагин браузер блокирует.',
+        : 'Откройте систему по https (например mysell.su). В обычном http плагин браузер блокирует.',
     },
   ];
 

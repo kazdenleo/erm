@@ -20,8 +20,8 @@
 }
 
 .register-account-admin-input:focus {
-  border-color: var(--primary-500, #3f6ad8);
-  box-shadow: 0 0 0 2px var(--ring, rgba(63, 106, 216, 0.2));
+  border-color: var(--brand, #1faa6e);
+  box-shadow: 0 0 0 2px var(--ring, rgba(31, 170, 110, 0.2));
 }
 
 .register-account-admin-input:disabled {

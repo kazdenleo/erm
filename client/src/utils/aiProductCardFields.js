@@ -39,7 +39,7 @@ export function snapshotAiCardFields(src) {
   return out;
 }
 
-/** Снимок для GigaChat: поля карточки, габариты и значения ERP-атрибутов. */
+/** Снимок для GigaChat: поля карточки, габариты и значения MySell-атрибутов. */
 export function snapshotAiCardDraft(src, extra = {}) {
   const dim = (key) => {
     const v = src?.[key];

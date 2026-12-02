@@ -21,7 +21,7 @@ if (-not $ApkPath -and -not $ApkUrl) {
 
 $local = $ApkPath
 if ($ApkUrl) {
-  $local = Join-Path $env:TEMP "erm-warehouse-publish.apk"
+  $local = Join-Path $env:TEMP "mysell-publish.apk"
   Write-Host "Downloading $ApkUrl ..."
   Remove-Item $local -ErrorAction SilentlyContinue
   # Через cmd.exe: иначе PowerShell режет URL по «&» в signed CDN redirect → SignatureDoesNotMatch / битый файл.

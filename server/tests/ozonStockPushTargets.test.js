@@ -60,4 +60,24 @@ describe('ozonStockPushTargets', () => {
     expect(targets).toHaveLength(1);
     expect(targets[0].source).toBe('primary');
   });
+
+  test('barcode fallback only when explicitly requested', () => {
+    const base = resolveOzonStockPushTargets({
+      productSkus: [{ marketplace: 'ozon', sku: 'WH600400-10', marketplace_product_id: 1 }],
+      barcodes: ['2046188801624', 'WH600400-10'],
+    });
+    expect(base).toEqual([
+      { offerId: 'WH600400-10', productId: 1, source: 'primary' },
+    ]);
+
+    const withFallback = resolveOzonStockPushTargets({
+      productSkus: [{ marketplace: 'ozon', sku: 'WH600400-10', marketplace_product_id: 1 }],
+      barcodes: ['2046188801624', 'WH600400-10'],
+      includeBarcodeFallback: true,
+    });
+    expect(withFallback).toEqual([
+      { offerId: 'WH600400-10', productId: 1, source: 'primary' },
+      { offerId: '2046188801624', productId: null, source: 'barcode' },
+    ]);
+  });
 });
