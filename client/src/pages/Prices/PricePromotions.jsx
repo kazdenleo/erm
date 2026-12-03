@@ -310,6 +310,9 @@ export function PricePromotions() {
   const [wbNomenclaturesInNotApplicable, setWbNomenclaturesInNotApplicable] = useState(false);
   const [wbNomenclaturesOutNotApplicable, setWbNomenclaturesOutNotApplicable] = useState(false);
   const [promoReload, setPromoReload] = useState(0);
+  const ozonLoadedActionId = React.useRef('');
+  const wbLoadedPromoId = React.useRef('');
+  const ymLoadedPromoId = React.useRef('');
   const [promoBusyKey, setPromoBusyKey] = useState('');
   const [promoNotice, setPromoNotice] = useState(null);
   const [ymPromos, setYmPromos] = useState([]);
@@ -343,14 +346,18 @@ export function PricePromotions() {
       return;
     }
     const actionId = actionModal.action.id;
-    setActionProducts([]);
-    setActionCandidates([]);
-    setActionProductsError(null);
-    setActionCandidatesError(null);
+    const silent = ozonLoadedActionId.current === String(actionId);
+    ozonLoadedActionId.current = String(actionId);
+    if (!silent) {
+      setActionProducts([]);
+      setActionCandidates([]);
+      setActionProductsError(null);
+      setActionCandidatesError(null);
+    }
 
     let cancelled = false;
     (async () => {
-      setActionProductsLoading(true);
+      if (!silent) setActionProductsLoading(true);
       try {
         const res = await pricesApi.getOzonActionProducts(actionId);
         if (cancelled) return;
@@ -367,7 +374,7 @@ export function PricePromotions() {
       }
     })();
 
-    setActionCandidatesLoading(true);
+    if (!silent) setActionCandidatesLoading(true);
     (async () => {
       try {
         const res = await pricesApi.getOzonActionCandidates(actionId);
@@ -426,16 +433,20 @@ export function PricePromotions() {
       return;
     }
     const promotionId = wbActionModal.promotion.id;
+    const silent = wbLoadedPromoId.current === String(promotionId);
+    wbLoadedPromoId.current = String(promotionId);
     let cancelled = false;
-    setWbActionDetails(null);
-    setWbActionDetailsError(null);
-    setWbActionDetailsLoading(true);
-    setWbNomenclaturesIn([]);
-    setWbNomenclaturesOut([]);
-    setWbNomenclaturesInError(null);
-    setWbNomenclaturesOutError(null);
-    setWbNomenclaturesInNotApplicable(false);
-    setWbNomenclaturesOutNotApplicable(false);
+    if (!silent) {
+      setWbActionDetails(null);
+      setWbActionDetailsError(null);
+      setWbActionDetailsLoading(true);
+      setWbNomenclaturesIn([]);
+      setWbNomenclaturesOut([]);
+      setWbNomenclaturesInError(null);
+      setWbNomenclaturesOutError(null);
+      setWbNomenclaturesInNotApplicable(false);
+      setWbNomenclaturesOutNotApplicable(false);
+    }
 
     (async () => {
       try {
@@ -454,7 +465,7 @@ export function PricePromotions() {
       }
     })();
 
-    setWbNomenclaturesInLoading(true);
+    if (!silent) setWbNomenclaturesInLoading(true);
     (async () => {
       try {
         const res = await pricesApi.getWBPromotionNomenclatures(promotionId, true, 1000, 0);
@@ -473,7 +484,7 @@ export function PricePromotions() {
       }
     })();
 
-    setWbNomenclaturesOutLoading(true);
+    if (!silent) setWbNomenclaturesOutLoading(true);
     (async () => {
       try {
         const res = await pricesApi.getWBPromotionNomenclatures(promotionId, false, 1000, 0);
@@ -547,9 +558,11 @@ export function PricePromotions() {
 
   useEffect(() => {
     if (!ymModal.isOpen || !ymModal.promo?.id) return;
+    const silent = ymLoadedPromoId.current === String(ymModal.promo.id);
+    ymLoadedPromoId.current = String(ymModal.promo.id);
     let cancelled = false;
     (async () => {
-      setYmOffersLoading(true);
+      if (!silent) setYmOffersLoading(true);
       setYmOffersError(null);
       try {
         const res = await pricesApi.getYmPromoOffers(ymModal.promo.id);
@@ -580,7 +593,7 @@ export function PricePromotions() {
     setPromoNotice(null);
   }, [detailMp, detailId]);
 
-  const runPromoAction = async (key, fn) => {
+  const runPromoAction = async (key, fn, onSuccess, { reload = true } = {}) => {
     setPromoBusyKey(key);
     setPromoNotice(null);
     try {
@@ -588,9 +601,10 @@ export function PricePromotions() {
       if (res?.ok === false) {
         setPromoNotice({ type: 'error', text: res.error || 'Не удалось выполнить действие' });
       } else {
+        onSuccess?.(res);
         const skipped = Array.isArray(res?.blocked) && res.blocked.length ? ` Не вошли: ${res.blocked.length}.` : '';
         setPromoNotice({ type: 'ok', text: res?.notice || `Готово.${skipped}` });
-        setPromoReload((n) => n + 1);
+        if (reload) setPromoReload((n) => n + 1);
       }
     } catch (err) {
       setPromoNotice({
@@ -984,12 +998,24 @@ export function PricePromotions() {
                             type="button"
                             disabled={Boolean(p.join_block_reason) || promoBusyKey === `ozon-in-${p.id}`}
                             title={joinTitle(p)}
-                            onClick={() => runPromoAction(`ozon-in-${p.id}`, () => pricesApi.joinOzonAction(actionModal.action.id, [{
-                              ozonProductId: p.id,
-                              actionPrice: p.entry_price ?? ozonDisplayActionPrice(p),
-                              ourProductId: p.our_product_id,
-                              stock: p.stock,
-                            }]))}
+                            onClick={(e) => {
+                              e.preventDefault();
+                              const joined = {
+                                ...p,
+                                action_price: p.entry_price ?? ozonDisplayActionPrice(p),
+                              };
+                              runPromoAction(`ozon-in-${p.id}`, () => pricesApi.joinOzonAction(actionModal.action.id, [{
+                                ozonProductId: p.id,
+                                actionPrice: joined.action_price,
+                                ourProductId: p.our_product_id,
+                                stock: p.stock,
+                              }]), () => {
+                                setActionCandidates((list) => list.filter((row) => String(row.id) !== String(p.id)));
+                                setActionProducts((list) => (
+                                  list.some((row) => String(row.id) === String(p.id)) ? list : [joined, ...list]
+                                ));
+                              }, { reload: false });
+                            }}
                             style={{
                               padding: '4px 8px',
                               fontSize: 12,
