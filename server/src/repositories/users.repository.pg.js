@@ -6,7 +6,7 @@ import { query } from '../config/database.js';
 import { looksLikeEmail, normalizePhone } from '../utils/userPhone.js';
 
 const USER_SELECT =
-  'id, email, full_name, last_name, first_name, middle_name, phone, phone_normalized, birth_date::text AS birth_date, base_salary, role, profile_id, is_profile_admin, account_role, must_change_password, COALESCE(session_version, 0) AS session_version, created_at, updated_at';
+  'id, email, full_name, last_name, first_name, middle_name, phone, phone_normalized, birth_date::text AS birth_date, base_salary, role, profile_id, is_profile_admin, account_role, must_change_password, COALESCE(session_version, 0) AS session_version, avatar_path, notification_prefs, created_at, updated_at';
 
 class UsersRepositoryPG {
   async findAll(filters = {}) {
@@ -225,6 +225,15 @@ class UsersRepositoryPG {
     } else if (updates.mustChangePassword !== undefined) {
       fields.push(`must_change_password = $${i++}`);
       params.push(!!updates.mustChangePassword);
+    }
+    if (updates.avatar_path !== undefined) {
+      fields.push(`avatar_path = $${i++}`);
+      params.push(updates.avatar_path == null || updates.avatar_path === '' ? null : String(updates.avatar_path));
+    }
+    if (updates.notification_prefs !== undefined) {
+      fields.push(`notification_prefs = $${i++}::jsonb`);
+      const raw = updates.notification_prefs;
+      params.push(raw == null ? '{}' : typeof raw === 'string' ? raw : JSON.stringify(raw));
     }
     if (fields.length === 0) return await this.findById(id);
     fields.push('updated_at = CURRENT_TIMESTAMP');

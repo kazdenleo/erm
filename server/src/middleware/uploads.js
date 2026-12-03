@@ -252,6 +252,32 @@ export function createInquiryFilesUpload() {
   });
 }
 
+/** Фото профиля пользователя: jpg/png/webp/gif, до 5 МБ. */
+export function createUserAvatarUpload() {
+  const storage = multer.diskStorage({
+    destination: (_req, _file, cb) => {
+      const dir = path.resolve(__dirname, '../../uploads/avatars');
+      ensureDirSync(dir);
+      cb(null, dir);
+    },
+    filename: (req, file, cb) => {
+      const ext = safeExt(file?.originalname || '') || '.jpg';
+      const uid = req.user?.id != null ? String(req.user.id) : 'user';
+      cb(null, `${uid}-${Date.now()}${ext}`);
+    },
+  });
+  return multer({
+    storage,
+    limits: { fileSize: 5 * 1024 * 1024, files: 1 },
+    fileFilter: (_req, file, cb) => {
+      const mime = String(file?.mimetype || '').toLowerCase();
+      const ext = safeExt(file?.originalname || '');
+      const ok = mime.startsWith('image/') && !!ext;
+      cb(ok ? null : new Error('Разрешены только изображения: jpg, png, webp, gif.'), ok);
+    },
+  });
+}
+
 export function createRichContentBackgroundUpload() {
   const storage = multer.diskStorage({
     destination: (_req, _file, cb) => {

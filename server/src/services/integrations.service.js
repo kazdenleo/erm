@@ -39,6 +39,7 @@ import {
 } from '../utils/secretsCrypto.js';
 import {
   isNotificationVisibleToUser,
+  userAllowsNotificationType,
   parseNotificationSettings,
 } from '../utils/notificationSettings.js';
 import {
@@ -912,8 +913,20 @@ class IntegrationsService {
       }
     } catch (_) {}
 
-    const filtered = out.filter((n) =>
-      isNotificationVisibleToUser(notificationSettings, n?.type, userId)
+    let userNotificationPrefs = null;
+    try {
+      if (userId != null && !Number.isNaN(userId) && repositoryFactory.isUsingPostgreSQL()) {
+        const prefRes = await query(`SELECT notification_prefs FROM users WHERE id = $1 LIMIT 1`, [
+          userId,
+        ]);
+        userNotificationPrefs = prefRes.rows?.[0]?.notification_prefs ?? null;
+      }
+    } catch (_) {}
+
+    const filtered = out.filter(
+      (n) =>
+        isNotificationVisibleToUser(notificationSettings, n?.type, userId) &&
+        userAllowsNotificationType(userNotificationPrefs, n?.type)
     );
 
     let dismissed = new Set();

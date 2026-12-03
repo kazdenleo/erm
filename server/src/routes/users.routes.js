@@ -9,6 +9,7 @@ import { homeWidgetsController } from '../controllers/homeWidgets.controller.js'
 import * as demoUxController from '../controllers/demoUx.controller.js';
 import { requireAuth, requireNavSection } from '../middleware/auth.js';
 import { wrapAsync } from '../middleware/errorHandler.js';
+import { createUserAvatarUpload } from '../middleware/uploads.js';
 
 const router = express.Router();
 
@@ -17,6 +18,8 @@ router.use(requireAuth);
 
 router.get('/me', wrapAsync(usersController.getMe));
 router.put('/me', wrapAsync(usersController.updateMe));
+router.post('/me/avatar', createUserAvatarUpload().single('file'), wrapAsync(usersController.uploadAvatar));
+router.delete('/me/avatar', wrapAsync(usersController.deleteAvatar));
 router.get('/me/home-widgets', wrapAsync(homeWidgetsController.get));
 router.put('/me/home-widgets', wrapAsync(homeWidgetsController.update));
 router.get('/me/ux-progress', wrapAsync(demoUxController.getUx));

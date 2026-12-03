@@ -15,6 +15,18 @@ export const usersApi = {
     return response.data;
   },
 
+  async uploadAvatar(file) {
+    const fd = new FormData();
+    fd.append('file', file);
+    const response = await api.post('/users/me/avatar', fd);
+    return response.data;
+  },
+
+  async deleteAvatar() {
+    const response = await api.delete('/users/me/avatar');
+    return response.data;
+  },
+
   async getHomeWidgets() {
     const response = await api.get('/users/me/home-widgets');
     return response.data?.data ?? { items: null };

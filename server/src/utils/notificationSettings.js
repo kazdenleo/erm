@@ -434,3 +434,29 @@ export function isNotificationVisibleToUser(settings, type, userId) {
   if (!Number.isFinite(uid)) return false;
   return (cfg.userIds || []).includes(uid);
 }
+
+/**
+ * Личные предпочтения пользователя поверх настроек аккаунта.
+ * Нет ключа — канал включён. false — не показывать этому пользователю.
+ */
+export function parseUserNotificationPrefs(raw) {
+  const src = parseObject(raw);
+  const channelsIn =
+    src.channels && typeof src.channels === 'object' && !Array.isArray(src.channels) ? src.channels : src;
+  const channels = {};
+  for (const ch of NOTIFICATION_CHANNELS) {
+    if (Object.prototype.hasOwnProperty.call(channelsIn, ch.key)) {
+      channels[ch.key] = channelsIn[ch.key] === true;
+    } else {
+      channels[ch.key] = true;
+    }
+  }
+  return { channels };
+}
+
+export function userAllowsNotificationType(prefs, type) {
+  const channelKey = channelKeyForNotificationType(type);
+  if (!channelKey) return true;
+  const channels = parseUserNotificationPrefs(prefs).channels;
+  return channels[channelKey] !== false;
+}

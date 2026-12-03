@@ -4,7 +4,11 @@
  */
 
 import bcrypt from 'bcrypt';
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
 import repositoryFactory from '../config/repository-factory.js';
+import { parseUserNotificationPrefs } from '../utils/notificationSettings.js';
 import { buildFullName, normalizeUserNameFields } from '../utils/userName.js';
 import {
   loadUserAccessGrants,
@@ -25,6 +29,20 @@ import {
 
 const usersRepo = repositoryFactory.getUsersRepository();
 const profilesRepo = repositoryFactory.getProfilesRepository();
+const AVATARS_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../uploads/avatars');
+
+function avatarPublicUrl(avatarPath) {
+  const name = avatarPath != null ? path.basename(String(avatarPath)) : '';
+  if (!name || name === '.' || name === '..') return null;
+  return `/uploads/avatars/${name}`;
+}
+
+function removeAvatarFile(avatarPath) {
+  const name = avatarPath != null ? path.basename(String(avatarPath)) : '';
+  if (!name) return;
+  const full = path.join(AVATARS_DIR, name);
+  fs.unlink(full, () => {});
+}
 
 function resolveTenantProfileId(req) {
   if (req.user?.role === 'admin') {
@@ -79,7 +97,11 @@ function applyBirthDateToUpdates(updates, birthValue) {
 function safeUserRow(row) {
   if (!row) return null;
   const { password_hash, phone_normalized, ...rest } = row;
-  return rest;
+  return {
+    ...rest,
+    avatar_url: avatarPublicUrl(rest.avatar_path),
+    notification_prefs: parseUserNotificationPrefs(rest.notification_prefs),
+  };
 }
 
 async function withAccess(row) {
@@ -161,6 +183,10 @@ export const usersController = {
       if (birthDate !== undefined || birthDateSnake !== undefined) {
         applyBirthDateToUpdates(updates, birthDate ?? birthDateSnake);
       }
+      const prefsRaw = req.body?.notificationPrefs ?? req.body?.notification_prefs;
+      if (prefsRaw !== undefined) {
+        updates.notification_prefs = parseUserNotificationPrefs(prefsRaw);
+      }
       if (Object.keys(updates).length === 0) {
         const cur = await usersRepo.findById(req.user.id);
         return res.json({ ok: true, data: safeUserRow(cur) });
@@ -174,6 +200,42 @@ export const usersController = {
       if (error?.code === '23505') {
         return res.status(400).json({ ok: false, message: uniqueConstraintMessage(error) });
       }
+      next(error);
+    }
+  },
+
+  async uploadAvatar(req, res, next) {
+    try {
+      const file = req.file;
+      if (!file) {
+        return res.status(400).json({ ok: false, message: 'Выберите изображение' });
+      }
+      const current = await usersRepo.findById(req.user.id);
+      if (!current) {
+        removeAvatarFile(file.filename);
+        return res.status(404).json({ ok: false, message: 'Пользователь не найден' });
+      }
+      if (current.avatar_path && current.avatar_path !== file.filename) {
+        removeAvatarFile(current.avatar_path);
+      }
+      const item = await usersRepo.update(req.user.id, { avatar_path: file.filename });
+      res.json({ ok: true, data: safeUserRow(item) });
+    } catch (error) {
+      if (req.file?.filename) removeAvatarFile(req.file.filename);
+      next(error);
+    }
+  },
+
+  async deleteAvatar(req, res, next) {
+    try {
+      const current = await usersRepo.findById(req.user.id);
+      if (!current) {
+        return res.status(404).json({ ok: false, message: 'Пользователь не найден' });
+      }
+      if (current.avatar_path) removeAvatarFile(current.avatar_path);
+      const item = await usersRepo.update(req.user.id, { avatar_path: null });
+      res.json({ ok: true, data: safeUserRow(item) });
+    } catch (error) {
       next(error);
     }
   },

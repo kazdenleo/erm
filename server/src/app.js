@@ -98,6 +98,7 @@ app.use('/uploads/products', express.static(path.join(uploadsRoot, 'products')))
 app.use('/uploads/categories', express.static(path.join(uploadsRoot, 'categories')));
 app.use('/uploads/rich-content', express.static(path.join(uploadsRoot, 'rich-content')));
 app.use('/uploads/video-covers', express.static(path.join(uploadsRoot, 'video-covers')));
+app.use('/uploads/avatars', express.static(path.join(uploadsRoot, 'avatars')));
 app.use('/uploads', (req, res) => {
   res.status(404).json({ ok: false, message: 'Файл недоступен без авторизации' });
 });

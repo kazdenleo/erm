@@ -10,6 +10,7 @@ import { profilesApi } from '../../services/profiles.api.js';
 import { authApi } from '../../services/auth.api.js';
 import { Button } from '../../components/common/Button/Button';
 import { buildFullName } from '../../utils/userName.js';
+import { NOTIFICATION_CHANNELS, parseUserNotificationPrefs } from '../../utils/notificationSettings.js';
 import './Cabinet.css';
 
 import { appNotify } from '../../utils/uiFeedback.js';
@@ -35,6 +36,10 @@ export function Cabinet() {
   const [pwd, setPwd] = useState({ current: '', next: '', next2: '' });
   const [savingPersonal, setSavingPersonal] = useState(false);
   const [savingPwd, setSavingPwd] = useState(false);
+  const [avatarUrl, setAvatarUrl] = useState('');
+  const [avatarBusy, setAvatarBusy] = useState(false);
+  const [notifChannels, setNotifChannels] = useState(() => parseUserNotificationPrefs(null).channels);
+  const [savingNotif, setSavingNotif] = useState(false);
 
   const profileTitle = user?.profile?.name || 'Кабинет';
 
@@ -57,6 +62,8 @@ export function Cabinet() {
           birthDate: (row.birth_date || '').toString().slice(0, 10),
           email: row.email ?? '',
         });
+        setAvatarUrl(row.avatar_url || '');
+        setNotifChannels(parseUserNotificationPrefs(row.notification_prefs).channels);
       }
       if (isProfileAdmin && profileId != null) {
         try {
@@ -129,6 +136,54 @@ export function Cabinet() {
       setError(err?.response?.data?.message || err?.message || 'Ошибка сохранения');
     } finally {
       setSavingAccount(false);
+    }
+  };
+
+  const applyAvatarFile = async (file) => {
+    if (!file || !String(file.type || '').startsWith('image/')) {
+      setError('Нужно изображение: jpg, png, webp или gif');
+      return;
+    }
+    setAvatarBusy(true);
+    setError('');
+    try {
+      const res = await usersApi.uploadAvatar(file);
+      const url = res?.data?.avatar_url || '';
+      setAvatarUrl(url);
+      await refreshUser();
+      appNotify('Фото профиля обновлено');
+    } catch (err) {
+      setError(err?.response?.data?.message || err?.message || 'Не удалось загрузить фото');
+    } finally {
+      setAvatarBusy(false);
+    }
+  };
+
+  const removeAvatar = async () => {
+    setAvatarBusy(true);
+    setError('');
+    try {
+      await usersApi.deleteAvatar();
+      setAvatarUrl('');
+      await refreshUser();
+      appNotify('Фото профиля удалено');
+    } catch (err) {
+      setError(err?.response?.data?.message || err?.message || 'Не удалось удалить фото');
+    } finally {
+      setAvatarBusy(false);
+    }
+  };
+
+  const saveNotifications = async () => {
+    setSavingNotif(true);
+    setError('');
+    try {
+      await usersApi.updateMe({ notificationPrefs: { channels: notifChannels } });
+      appNotify('Настройки уведомлений сохранены');
+    } catch (err) {
+      setError(err?.response?.data?.message || err?.message || 'Не удалось сохранить уведомления');
+    } finally {
+      setSavingNotif(false);
     }
   };
 
@@ -276,6 +331,52 @@ export function Cabinet() {
 
       <section className="cabinet-section">
         <h2 className="cabinet-section-title">Ваш профиль</h2>
+        <div className="cabinet-avatar">
+          <div className="cabinet-avatar__preview" aria-hidden={!avatarUrl}>
+            {avatarUrl ? (
+              <img src={avatarUrl} alt="" />
+            ) : (
+              <span className="cabinet-avatar__placeholder">Фото</span>
+            )}
+          </div>
+          <div className="cabinet-avatar__actions">
+            <p className="cabinet-hint">
+              Фото видно в шапке. Можно выбрать файл или вставить скриншот из буфера (Ctrl+V), когда курсор в этой
+              области.
+            </p>
+            <div
+              className="cabinet-avatar__paste"
+              tabIndex={0}
+              onPaste={(e) => {
+                const items = Array.from(e.clipboardData?.items || []);
+                const img = items.find((it) => it.kind === 'file' && String(it.type || '').startsWith('image/'));
+                const file = img?.getAsFile?.();
+                if (!file) return;
+                e.preventDefault();
+                void applyAvatarFile(file);
+              }}
+            >
+              <label className="cabinet-avatar__file">
+                {avatarBusy ? 'Загрузка…' : 'Выбрать изображение'}
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp,image/gif"
+                  disabled={avatarBusy}
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = '';
+                    if (file) void applyAvatarFile(file);
+                  }}
+                />
+              </label>
+              {avatarUrl ? (
+                <Button type="button" variant="secondary" size="small" onClick={removeAvatar} disabled={avatarBusy}>
+                  Удалить фото
+                </Button>
+              ) : null}
+            </div>
+          </div>
+        </div>
         <p className="cabinet-hint">
           {buildFullName(personal)
             ? `Текущее отображение: ${buildFullName(personal)}.`
@@ -349,6 +450,38 @@ export function Cabinet() {
         <div className="cabinet-actions">
           <Button type="button" variant="primary" onClick={savePersonal} disabled={savingPersonal}>
             {savingPersonal ? 'Сохранение…' : 'Сохранить'}
+          </Button>
+        </div>
+      </section>
+
+      <section className="cabinet-section">
+        <h2 className="cabinet-section-title">Мои уведомления</h2>
+        <p className="cabinet-hint">
+          Эти переключатели только для вас. Если администратор аккаунта отключил тип для всех, уведомление не придёт,
+          даже если здесь оно включено.
+        </p>
+        <ul className="cabinet-notif-list">
+          {NOTIFICATION_CHANNELS.map((ch) => (
+            <li key={ch.key}>
+              <label className="cabinet-notif-item">
+                <input
+                  type="checkbox"
+                  checked={notifChannels[ch.key] !== false}
+                  onChange={(e) =>
+                    setNotifChannels((prev) => ({ ...prev, [ch.key]: e.target.checked }))
+                  }
+                />
+                <span>
+                  <span className="cabinet-notif-title">{ch.title}</span>
+                  <span className="cabinet-hint">{ch.hint}</span>
+                </span>
+              </label>
+            </li>
+          ))}
+        </ul>
+        <div className="cabinet-actions">
+          <Button type="button" variant="primary" onClick={saveNotifications} disabled={savingNotif}>
+            {savingNotif ? 'Сохранение…' : 'Сохранить уведомления'}
           </Button>
         </div>
       </section>

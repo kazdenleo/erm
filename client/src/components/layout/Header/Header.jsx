@@ -35,6 +35,7 @@ export function Header({
       middleName: user?.middleName ?? user?.middle_name ?? '',
     }) || user?.fullName || user?.email || 'Профиль';
   const userBadge = shortUserName(user) || user?.email || 'Профиль';
+  const avatarUrl = user?.avatarUrl || user?.avatar_url || '';
 
   const handleLogout = () => {
     setProfileOpen(false);
@@ -170,7 +171,11 @@ export function Header({
                 onClick={() => setProfileOpen((v) => !v)}
               >
                 <span className="header-profile__name">{userBadge}</span>
-                <i className="pe-7s-user" aria-hidden />
+                {avatarUrl ? (
+                  <img className="header-profile__avatar" src={avatarUrl} alt="" />
+                ) : (
+                  <i className="pe-7s-user" aria-hidden />
+                )}
                 {isAdmin ? <span className="header-profile__admin-dot" title="Администратор" aria-hidden /> : null}
               </button>
               <div className="header-profile__menu" role="menu">

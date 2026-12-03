@@ -255,6 +255,20 @@ export function parseClientNotificationSettings(raw) {
   return { channels, telegram: parseClientTelegramSettings(src.telegram) };
 }
 
+/** Личные переключатели: нет ключа = включено. */
+export function parseUserNotificationPrefs(raw) {
+  const src = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+  const channelsIn =
+    src.channels && typeof src.channels === 'object' && !Array.isArray(src.channels) ? src.channels : src;
+  const channels = {};
+  for (const ch of NOTIFICATION_CHANNELS) {
+    channels[ch.key] = Object.prototype.hasOwnProperty.call(channelsIn, ch.key)
+      ? channelsIn[ch.key] === true
+      : true;
+  }
+  return { channels };
+}
+
 export function notificationSettingsPayload(settings) {
   const parsed = parseClientNotificationSettings(settings);
   const channels = {};

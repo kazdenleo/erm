@@ -306,6 +306,7 @@ export const authController = {
             isProfileAdmin: !!user.is_profile_admin,
             accountRole: user.account_role ?? null,
             mustChangePassword: userMustChangePassword(user),
+            avatarUrl: user.avatar_path ? `/uploads/avatars/${String(user.avatar_path).split(/[/\\]/).pop()}` : null,
           },
         },
       });
@@ -524,6 +525,7 @@ export const authController = {
           isProfileAdmin: !!user.is_profile_admin,
           accountRole: user.account_role ?? null,
           mustChangePassword: userMustChangePassword(user),
+          avatarUrl: user.avatar_path ? `/uploads/avatars/${String(user.avatar_path).split(/[/\\]/).pop()}` : null,
           dailyLogout,
           profile: profile
             ? {
