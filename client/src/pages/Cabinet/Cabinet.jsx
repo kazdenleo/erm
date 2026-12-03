@@ -1,12 +1,12 @@
 /**
- * Кабинет: данные аккаунта (админ аккаунта) и личный профиль пользователя
+ * Личный профиль пользователя: фото, ФИО, пароль и свои уведомления.
+ * Реквизиты аккаунта — в «Настройки».
  */
 
 import React, { useState, useEffect, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { usersApi } from '../../services/users.api.js';
-import { profilesApi } from '../../services/profiles.api.js';
 import { authApi } from '../../services/auth.api.js';
 import { Button } from '../../components/common/Button/Button';
 import { buildFullName } from '../../utils/userName.js';
@@ -16,15 +16,9 @@ import './Cabinet.css';
 import { appNotify } from '../../utils/uiFeedback.js';
 
 export function Cabinet() {
-  const { user, isAdmin, profileId, isProfileAdmin, refreshUser } = useAuth();
+  const { isAdmin, profileId, refreshUser } = useAuth();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [accountForm, setAccountForm] = useState({
-    name: '',
-    contact_email: '',
-    contact_phone: '',
-  });
-  const [savingAccount, setSavingAccount] = useState(false);
   const [personal, setPersonal] = useState({
     lastName: '',
     firstName: '',
@@ -40,8 +34,6 @@ export function Cabinet() {
   const [avatarBusy, setAvatarBusy] = useState(false);
   const [notifChannels, setNotifChannels] = useState(() => parseUserNotificationPrefs(null).channels);
   const [savingNotif, setSavingNotif] = useState(false);
-
-  const profileTitle = user?.profile?.name || 'Кабинет';
 
   const load = useCallback(async () => {
     if (profileId == null && !isAdmin) {
@@ -65,27 +57,12 @@ export function Cabinet() {
         setAvatarUrl(row.avatar_url || '');
         setNotifChannels(parseUserNotificationPrefs(row.notification_prefs).channels);
       }
-      if (isProfileAdmin && profileId != null) {
-        try {
-          const pRes = await profilesApi.getMe();
-          const p = pRes?.data;
-          setAccountForm({
-            name: p?.name ?? '',
-            contact_email: p?.contact_email ?? '',
-            contact_phone: p?.contact_phone ?? '',
-          });
-        } catch {
-          setAccountForm({ name: '', contact_email: '', contact_phone: '' });
-        }
-      } else {
-        setAccountForm({ name: '', contact_email: '', contact_phone: '' });
-      }
     } catch (err) {
       setError(err?.response?.data?.message || err?.message || 'Ошибка загрузки');
     } finally {
       setLoading(false);
     }
-  }, [profileId, isAdmin, isProfileAdmin]);
+  }, [profileId, isAdmin]);
 
   useEffect(() => {
     load();
@@ -113,29 +90,6 @@ export function Cabinet() {
       setError(err?.response?.data?.message || err?.message || 'Ошибка сохранения');
     } finally {
       setSavingPersonal(false);
-    }
-  };
-
-  const saveAccount = async () => {
-    const name = accountForm.name.trim();
-    if (!name) {
-      appNotify('Укажите название аккаунта');
-      return;
-    }
-    setSavingAccount(true);
-    setError('');
-    try {
-      await profilesApi.updateMe({
-        name,
-        contact_email: accountForm.contact_email.trim() || null,
-        contact_phone: accountForm.contact_phone.trim() || null,
-      });
-      await refreshUser();
-      appNotify('Реквизиты аккаунта сохранены');
-    } catch (err) {
-      setError(err?.response?.data?.message || err?.message || 'Ошибка сохранения');
-    } finally {
-      setSavingAccount(false);
     }
   };
 
@@ -232,102 +186,12 @@ export function Cabinet() {
 
   return (
     <div className="cabinet-page card">
-      <h1 className="title">{profileTitle}</h1>
+      <h1 className="title">Профиль</h1>
+      <p className="cabinet-hint">
+        Название и контакты аккаунта — в <Link to="/settings">Настройках</Link>.
+      </p>
 
       {error && <p className="cabinet-error-msg">{error}</p>}
-
-      {isProfileAdmin && (
-        <section className="cabinet-section cabinet-section--account">
-          <h2 className="cabinet-section-title">Аккаунт</h2>
-          <p className="cabinet-hint">
-            Название и контакты аккаунта (не меняют email входа в систему). Дублируется в{' '}
-            <Link to="/settings">Настройки → Общие</Link>.
-          </p>
-          <div className="cabinet-form-grid">
-            <label className="cabinet-input-label">
-              Название аккаунта
-              <input
-                type="text"
-                className="login-input"
-                value={accountForm.name}
-                onChange={(e) => setAccountForm((f) => ({ ...f, name: e.target.value }))}
-                autoComplete="organization"
-              />
-            </label>
-            <label className="cabinet-input-label">
-              Контактный email аккаунта
-              <input
-                type="email"
-                className="login-input"
-                value={accountForm.contact_email}
-                onChange={(e) => setAccountForm((f) => ({ ...f, contact_email: e.target.value }))}
-                autoComplete="email"
-              />
-            </label>
-            <label className="cabinet-input-label">
-              Контактный телефон аккаунта
-              <input
-                type="tel"
-                className="login-input"
-                value={accountForm.contact_phone}
-                onChange={(e) => setAccountForm((f) => ({ ...f, contact_phone: e.target.value }))}
-                autoComplete="tel"
-              />
-            </label>
-          </div>
-          <div className="cabinet-actions">
-            <Button type="button" variant="primary" onClick={saveAccount} disabled={savingAccount}>
-              {savingAccount ? 'Сохранение…' : 'Сохранить реквизиты аккаунта'}
-            </Button>
-          </div>
-
-          <h3 className="cabinet-subtitle">Пароль входа</h3>
-          <p className="cabinet-hint small">
-            Пароль от вашей учётной записи ({personal.phone || personal.email || 'телефон'}). Забыли пароль вне
-            сессии —{' '}
-            <Link to="/forgot-password">восстановление по email</Link>
-            {personal.email ? '' : ' (нужен email в профиле)'} или{' '}
-            <Link to="/support">техподдержка</Link>.
-          </p>
-          <div className="cabinet-form-grid">
-            <label className="cabinet-input-label">
-              Текущий пароль
-              <input
-                type="password"
-                className="login-input"
-                value={pwd.current}
-                onChange={(e) => setPwd((p) => ({ ...p, current: e.target.value }))}
-                autoComplete="current-password"
-              />
-            </label>
-            <label className="cabinet-input-label">
-              Новый пароль (не менее 8 символов)
-              <input
-                type="password"
-                className="login-input"
-                value={pwd.next}
-                onChange={(e) => setPwd((p) => ({ ...p, next: e.target.value }))}
-                autoComplete="new-password"
-              />
-            </label>
-            <label className="cabinet-input-label">
-              Повтор нового пароля
-              <input
-                type="password"
-                className="login-input"
-                value={pwd.next2}
-                onChange={(e) => setPwd((p) => ({ ...p, next2: e.target.value }))}
-                autoComplete="new-password"
-              />
-            </label>
-          </div>
-          <div className="cabinet-actions">
-            <Button type="button" variant="primary" onClick={savePassword} disabled={savingPwd}>
-              {savingPwd ? 'Сохранение…' : 'Сменить пароль'}
-            </Button>
-          </div>
-        </section>
-      )}
 
       <section className="cabinet-section">
         <h2 className="cabinet-section-title">Ваш профиль</h2>
@@ -450,6 +314,50 @@ export function Cabinet() {
         <div className="cabinet-actions">
           <Button type="button" variant="primary" onClick={savePersonal} disabled={savingPersonal}>
             {savingPersonal ? 'Сохранение…' : 'Сохранить'}
+          </Button>
+        </div>
+
+        <h3 className="cabinet-subtitle">Пароль входа</h3>
+        <p className="cabinet-hint small">
+          Пароль от вашей учётной записи ({personal.phone || personal.email || 'телефон'}). Забыли пароль вне сессии —{' '}
+          <Link to="/forgot-password">восстановление по email</Link>
+          {personal.email ? '' : ' (нужен email в профиле)'} или <Link to="/support">техподдержка</Link>.
+        </p>
+        <div className="cabinet-form-grid">
+          <label className="cabinet-input-label">
+            Текущий пароль
+            <input
+              type="password"
+              className="login-input"
+              value={pwd.current}
+              onChange={(e) => setPwd((p) => ({ ...p, current: e.target.value }))}
+              autoComplete="current-password"
+            />
+          </label>
+          <label className="cabinet-input-label">
+            Новый пароль (не менее 8 символов)
+            <input
+              type="password"
+              className="login-input"
+              value={pwd.next}
+              onChange={(e) => setPwd((p) => ({ ...p, next: e.target.value }))}
+              autoComplete="new-password"
+            />
+          </label>
+          <label className="cabinet-input-label">
+            Повтор нового пароля
+            <input
+              type="password"
+              className="login-input"
+              value={pwd.next2}
+              onChange={(e) => setPwd((p) => ({ ...p, next2: e.target.value }))}
+              autoComplete="new-password"
+            />
+          </label>
+        </div>
+        <div className="cabinet-actions">
+          <Button type="button" variant="primary" onClick={savePassword} disabled={savingPwd}>
+            {savingPwd ? 'Сохранение…' : 'Сменить пароль'}
           </Button>
         </div>
       </section>
