@@ -26,6 +26,7 @@ function productTitle(p) {
 export function PackagingLabelScanField({
   autoFocus = false,
   showIntro = false,
+  side = false,
   idPrefix = 'packaging-label',
   onAccepted = null,
 }) {
@@ -218,13 +219,40 @@ export function PackagingLabelScanField({
     }
   };
 
+  const copiesField = (
+    <label className="packaging-label-scan__copies" htmlFor={`${idPrefix}-copies`}>
+      {side ? 'Копий' : 'Копий за скан'}
+      <input
+        id={`${idPrefix}-copies`}
+        type="number"
+        min={1}
+        max={20}
+        value={copies}
+        disabled={busy}
+        onChange={(e) => {
+          const n = Math.floor(Number(e.target.value) || 1);
+          setCopies(Math.max(1, Math.min(20, n)));
+        }}
+      />
+    </label>
+  );
+
   return (
-    <div className={`packaging-label-scan${showIntro ? '' : ' packaging-label-scan--compact'}`}>
+    <div
+      className={`packaging-label-scan${showIntro ? '' : ' packaging-label-scan--compact'}${
+        side ? ' packaging-label-scan--side' : ''
+      }`}
+    >
       {showIntro ? (
         <p className="subtitle">
           Отсканируйте штрихкод или артикул товара — на принтер уйдёт этикетка с ШК упаковки (коробки).
           Если отсканировать сам ШК коробки — напечатается именно он. Нужен Print Helper.
         </p>
+      ) : side ? (
+        <div className="packaging-label-scan__head">
+          <p className="packaging-label-scan__title">Скан упаковки</p>
+          {copiesField}
+        </div>
       ) : (
         <>
           <p className="packaging-label-scan__title">Печать ШК упаковки</p>
@@ -234,23 +262,7 @@ export function PackagingLabelScanField({
         </>
       )}
 
-      <div className="packaging-label-scan__row">
-        <label className="packaging-label-scan__copies" htmlFor={`${idPrefix}-copies`}>
-          Копий за скан
-          <input
-            id={`${idPrefix}-copies`}
-            type="number"
-            min={1}
-            max={20}
-            value={copies}
-            disabled={busy}
-            onChange={(e) => {
-              const n = Math.floor(Number(e.target.value) || 1);
-              setCopies(Math.max(1, Math.min(20, n)));
-            }}
-          />
-        </label>
-      </div>
+      {showIntro || !side ? <div className="packaging-label-scan__row">{copiesField}</div> : null}
 
       <div className="packaging-label-scan__scan">
         <FastScanInput
@@ -258,7 +270,7 @@ export function PackagingLabelScanField({
           onScan={handleScan}
           disabled={busy}
           autoFocus={autoFocus}
-          placeholder="Скан товара — печать ШК упаковки"
+          placeholder={side ? 'Скан товара или ШК упаковки' : 'Скан товара — печать ШК упаковки'}
           className="warehouse-ops-scan-input packaging-label-scan__input"
         />
         {busy ? <span className="packaging-label-scan__busy">Печать…</span> : null}

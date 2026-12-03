@@ -177,6 +177,21 @@
   max-width: none;
 }
 
+.receipt-scan-split .warehouse-ops-scan-form {
+  margin-bottom: 0;
+  width: 100%;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.receipt-scan-split .warehouse-ops-scan-form-input-wrap {
+  flex: 1 1 auto;
+  width: 100%;
+  max-width: none;
+  min-width: 0;
+}
+
 .warehouse-ops-scan-input {
   flex: 1;
   max-width: 320px;

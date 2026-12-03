@@ -5005,12 +5005,6 @@ export function WarehouseOperations({
                   </option>
                 ))}
               </select>
-              {customerReturnAddresses.enabled ? (
-                <p className="muted-hint" style={{ margin: '6px 0 0' }}>
-                  В списке — закреплённая ячейка; если нет — можно закрепить прямо при приёмке. При оформлении
-                  (если включён учёт по ячейкам) товар попадёт в неё сам — спрашивать «куда» не нужно.
-                </p>
-              ) : null}
             </div>
           </div>
           <p className="warehouse-ops-hint">
@@ -6876,12 +6870,6 @@ export function WarehouseOperations({
               ))}
             </select>
             )}
-            {receiptAddresses.enabled ? (
-              <p className="muted-hint" style={{ margin: '6px 0 0' }}>
-                В списке — закреплённая ячейка; если нет — можно закрепить прямо при приёмке. При оформлении
-                (если включён учёт по ячейкам) товар попадёт в неё сам — спрашивать «куда» не нужно.
-              </p>
-            ) : null}
           </div>
             <div className="warehouse-ops-receipt-supplier-row">
               <label>
@@ -6918,7 +6906,9 @@ export function WarehouseOperations({
               ? 'Сканируйте штрихкод штуки (+1) или ШК коробки (+шт. в упаковке из карточки товара). Удаление — кнопкой «Удалить товар» и сканом.'
               : 'Ручная приёмка: добавьте товары поиском и укажите количество в таблице. Режим можно сменить в настройках аккаунта.'}
           </p>
+          <div className="receipt-scan-split">
               <form onSubmit={(e) => e.preventDefault()} className="warehouse-ops-scan-form warehouse-ops-scan-form--no-btn">
+            <p className="receipt-scan-split__label">Скан товара</p>
             <div className="warehouse-ops-scan-form-input-wrap" style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-start' }}>
               <div style={{ flex: 1, minWidth: 200 }}>
                 <FastScanInput
@@ -6985,9 +6975,11 @@ export function WarehouseOperations({
           </form>
 
           <PackagingLabelScanField
+            side
             idPrefix="warehouse-receipt-packaging-label"
             onAccepted={acceptPrintedPackagingIntoReceipt}
           />
+          </div>
 
           {lookupError && <div className="warehouse-ops-error">{lookupError}</div>}
           {opMessage && <div className="warehouse-ops-msg success">{opMessage}</div>}

@@ -115,3 +115,98 @@
   flex-wrap: wrap;
   gap: 8px;
 }
+
+.packaging-label-scan--side.packaging-label-scan--compact {
+  margin: 0;
+  padding: 8px 10px;
+}
+
+.packaging-label-scan__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.packaging-label-scan--side .packaging-label-scan__title {
+  margin: 0;
+  font-size: 13px;
+}
+
+.packaging-label-scan--side .packaging-label-scan__copies {
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.packaging-label-scan--side .packaging-label-scan__copies input {
+  width: 52px;
+  padding: 4px 6px;
+}
+
+.packaging-label-scan--side .packaging-label-scan__scan {
+  margin-bottom: 0;
+  max-width: none;
+  gap: 8px;
+}
+
+.packaging-label-scan--side .packaging-label-scan__input {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 8px 10px;
+  font-size: 14px;
+}
+
+.packaging-label-scan--side .packaging-label-scan__msg,
+.packaging-label-scan--side .packaging-label-scan__card {
+  margin-top: 8px;
+}
+
+.receipt-scan-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 10px 12px;
+  align-items: start;
+  margin-bottom: 8px;
+}
+
+.receipt-scan-split__product {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.receipt-scan-split__label {
+  margin: 0;
+  min-height: 28px;
+  display: flex;
+  align-items: center;
+  font-weight: 600;
+  font-size: 13px;
+}
+
+.receipt-scan-split__product-row {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  min-width: 0;
+}
+
+.receipt-scan-split__product-row > :first-child {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.receipt-scan-split__product .warehouse-ops-scan-input,
+.receipt-scan-split__product .product-search-input {
+  width: 100%;
+  max-width: none;
+}
+
+@media (max-width: 860px) {
+  .receipt-scan-split {
+    grid-template-columns: 1fr;
+  }
+}

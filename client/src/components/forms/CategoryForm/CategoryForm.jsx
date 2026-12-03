@@ -33,7 +33,6 @@ import {
 } from '../../../utils/productMpFieldLinks.js';
 import '../../../pages/Categories/Categories.css';
 import { Okpd2CodePicker } from '../../common/Okpd2CodePicker/Okpd2CodePicker.jsx';
-import { TnVedCodePicker } from '../../common/TnVedCodePicker/TnVedCodePicker.jsx';
 import { isSystemCardAttr } from '../../../utils/systemMainFieldAttributes.js';
 
 import { appConfirm, appNotify } from '../../../utils/uiFeedback.js';
@@ -231,7 +230,6 @@ export const CategoryForm = forwardRef(function CategoryForm({ category, categor
     description: '',
     parentId: '',
     skip_marketplace_stock_sync: false,
-    tn_ved_code: '',
     okpd2_code: '',
     wbCategoryId: '',
     ozonCategoryId: '',
@@ -252,34 +250,11 @@ export const CategoryForm = forwardRef(function CategoryForm({ category, categor
   const [leavePromptOpen, setLeavePromptOpen] = useState(false);
   const [leavePromptSaving, setLeavePromptSaving] = useState(false);
   const [okpd2Push, setOkpd2Push] = useState({ loading: false, message: '', error: false });
-  const [tnVedPush, setTnVedPush] = useState({ loading: false, message: '', error: false });
   const [imageUrl, setImageUrl] = useState(category?.image_url || '');
   const [imageBusy, setImageBusy] = useState(false);
   const [imageMsg, setImageMsg] = useState('');
   const imageInputRef = useRef(null);
   const savedOkpd2Code = String(category?.okpd2_code || '');
-  const savedTnVedCode = String(category?.tn_ved_code || '').replace(/\D/g, '');
-  const handlePushTnVed = async () => {
-    if (!category?.id) return;
-    setTnVedPush({ loading: true, message: '', error: false });
-    try {
-      const res = await userCategoriesApi.pushTnVed(category.id);
-      const n = Number(res?.data?.products) || 0;
-      setTnVedPush({
-        loading: false,
-        error: false,
-        message: n
-          ? `Отправляем карточки (${n}) — итог придёт уведомлением.`
-          : 'Нет товаров с этим кодом.',
-      });
-    } catch (e) {
-      setTnVedPush({
-        loading: false,
-        error: true,
-        message: e?.response?.data?.message || e?.message || 'Не удалось отправить',
-      });
-    }
-  };
   const handlePushOkpd2 = async () => {
     if (!category?.id) return;
     setOkpd2Push({ loading: true, message: '', error: false });
@@ -338,32 +313,6 @@ export const CategoryForm = forwardRef(function CategoryForm({ category, categor
     () => buildWbCommissionsMap(wbCommissionsReport),
     [wbCommissionsReport]
   );
-
-  const tnVedMarketplaceContext = useMemo(() => {
-    const wbSubjectId = Number(formData.wbCategoryId) || null;
-    const ymCategoryId = Number(formData.ymCategoryId) || null;
-    const ozonDescId =
-      ozonSelectedCategory?.description_category_id != null
-        ? Number(ozonSelectedCategory.description_category_id)
-        : null;
-    const ozonTypeId =
-      ozonSelectedCategory?.type_id != null ? Number(ozonSelectedCategory.type_id) : null;
-    if (!category?.id && !wbSubjectId && !(ozonDescId && ozonTypeId) && !(ymCategoryId > 0)) return null;
-    return {
-      userCategoryId: category?.id || null,
-      wbSubjectId,
-      ozonDescId,
-      ozonTypeId: ozonTypeId > 0 ? ozonTypeId : null,
-      ymCategoryId: ymCategoryId > 0 ? ymCategoryId : null,
-      organizationId: selectedOrganizationId || null,
-    };
-  }, [
-    category?.id,
-    formData.wbCategoryId,
-    formData.ymCategoryId,
-    ozonSelectedCategory,
-    selectedOrganizationId,
-  ]);
 
   useEffect(() => {
     let cancelled = false;
@@ -883,7 +832,6 @@ export const CategoryForm = forwardRef(function CategoryForm({ category, categor
         description: category.description || '',
         parentId: category.parent_id || category.parentId || '',
         skip_marketplace_stock_sync: category.skip_marketplace_stock_sync === true,
-        tn_ved_code: String(category.tn_ved_code || '').replace(/\D/g, ''),
         okpd2_code: category.okpd2_code || '',
         // Не сбрасываем wbCategoryId, ozonCategoryId, ymCategoryId здесь,
         // они устанавливаются в loadExistingMappings после загрузки категорий
@@ -907,7 +855,6 @@ export const CategoryForm = forwardRef(function CategoryForm({ category, categor
         description: '',
         parentId: '',
         skip_marketplace_stock_sync: false,
-        tn_ved_code: '',
         okpd2_code: '',
         wbCategoryId: '',
         ozonCategoryId: '',
@@ -1087,7 +1034,6 @@ export const CategoryForm = forwardRef(function CategoryForm({ category, categor
       attribute_ids: attributeIds.length > 0 ? attributeIds : [],
       mp_field_links: serializeCategoryDedicatedCharcLinks(dedicatedMpLinks, addedDedicatedKeys),
       skip_marketplace_stock_sync: formData.skip_marketplace_stock_sync === true,
-      tn_ved_code: String(formData.tn_ved_code || '').replace(/\D/g, '') || null,
       okpd2_code: formData.okpd2_code || null,
       marketplaceMappings: {
         wb: wbCategoryId && !isNaN(wbCategoryId) && wbCategoryId > 0 ? wbCategoryId : null,
@@ -1270,32 +1216,6 @@ export const CategoryForm = forwardRef(function CategoryForm({ category, categor
           Для дочерних категорий учитывается также настройка родительской категории.
           Импорт остатков с маркетплейсов и другие операции не затрагиваются.
         </p>
-      </div>
-
-      <div className="field">
-        <TnVedCodePicker
-          id="categoryTnVedCode"
-          value={formData.tn_ved_code || ''}
-          onChange={(code) => handleChange('tn_ved_code', code)}
-          marketplaceContext={tnVedMarketplaceContext}
-          hint="Код подставится в карточки товаров категории, где ТН ВЭД не заполнен или стоит прежний код категории, и в новые товары. Другой уже указанный код товара не меняется. После сохранения затронутые карточки уйдут на маркетплейсы."
-        />
-        {savedTnVedCode && formData.tn_ved_code === savedTnVedCode ? (
-          <div className="d-flex align-items-center gap-2 mt-2 flex-wrap">
-            <Button
-              type="button"
-              variant="secondary"
-              size="small"
-              onClick={handlePushTnVed}
-              disabled={tnVedPush.loading}
-            >
-              {tnVedPush.loading ? 'Отправка…' : 'Отправить ТН ВЭД на маркетплейсы'}
-            </Button>
-            {tnVedPush.message ? (
-              <span className={`small ${tnVedPush.error ? 'text-danger' : 'text-muted'}`}>{tnVedPush.message}</span>
-            ) : null}
-          </div>
-        ) : null}
       </div>
 
       <div className="field">

@@ -32,8 +32,7 @@ import {
   schedulePushCardsAfterOkpd2,
   schedulePushCardsAfterTnVed,
 } from '../services/marketplaceProductCardPush.service.js';
-import { normalizeTnVedDigits } from '../utils/tnVedAttribute.js';
-import { isValidTnVedCodeFormat } from '../constants/tnVedCodes.js';
+import { normalizeCategoryTnVedCode, normalizeTnVedDigits } from '../utils/tnVedAttribute.js';
 import { normalizeOkpd2Code, OKPD2_FORMAT_HINT } from '../utils/okpd2.js';
 
 /** Нормализация JSONB marketplace_mappings (иногда приходит строкой). */
@@ -74,17 +73,9 @@ async function filterUsableAttributeIds(ids, profileId) {
   return nums.filter((id) => ok.has(id));
 }
 
-const TN_VED_FORMAT_HINT = 'Код ТН ВЭД — 10 цифр: выберите из списка или введите код полностью';
-
-/** undefined — поле не передано; '' — очистить; null — неверный формат. */
-function readTnVedCodeFromBody(body) {
-  if (!body || typeof body !== 'object') return undefined;
-  if (body.tn_ved_code === undefined && body.tnVedCode === undefined) return undefined;
-  const raw = body.tn_ved_code ?? body.tnVedCode;
-  if (raw == null || String(raw).trim() === '') return '';
-  const digits = normalizeTnVedDigits(raw);
-  if (!isValidTnVedCodeFormat(digits)) return null;
-  return digits;
+/** ТН ВЭД перенесён на товар (products.tn_ved_code) — из тела категории больше не принимаем. */
+function readTnVedCodeFromBody(_body) {
+  return undefined;
 }
 
 /** Товары категории, связанные с офферами Я.Маркета (артикул ЯМ хранится в product_skus). */
@@ -482,10 +473,6 @@ class UserCategoriesController {
         return res.status(400).json({ ok: false, message: OKPD2_FORMAT_HINT });
       }
       await okpd2DirectoryService.assertKnownCode(okpd2Code);
-      if (tnVedCode === null) {
-        return res.status(400).json({ ok: false, message: TN_VED_FORMAT_HINT });
-      }
-      await tnVedDirectoryService.assertActiveCode(tnVedCode || null);
       
       const result = await query(
         `INSERT INTO user_categories (profile_id, name, description, parent_id, certificate_number, certificate_valid_from, certificate_valid_to, skip_marketplace_stock_sync, mp_field_links, tn_ved_code, okpd2_code)
@@ -501,7 +488,7 @@ class UserCategoriesController {
           certificate_valid_to || null,
           skipMpStock === true,
           JSON.stringify(serializeCategoryDedicatedCharcLinks(mp_field_links)),
-          tnVedCode || null,
+          null,
           okpd2Code || null,
         ]
       );
@@ -519,7 +506,6 @@ class UserCategoriesController {
       category.mp_field_links = normalizeCategoryDedicatedCharcLinks(category.mp_field_links);
 
       void applyOkpd2ToCategoryProductsSafe(category.id, okpd2Code, tid, { force: true });
-      void applyTnVedToCategoryProductsSafe(category.id, tnVedCode, tid, null);
       
       return res.status(201).json({ ok: true, data: category });
     } catch (error) {
@@ -552,12 +538,7 @@ class UserCategoriesController {
         return res.status(403).json({ ok: false, message: 'Нет доступа' });
       }
       const prevOkpd2Code = normalizeOkpd2Code(owner.rows[0].okpd2_code) || null;
-      const prevTnVedCode = normalizeTnVedDigits(owner.rows[0].tn_ved_code) || null;
       await okpd2DirectoryService.assertKnownCode(okpd2Code, { allowCode: prevOkpd2Code });
-      if (tnVedCode === null) {
-        return res.status(400).json({ ok: false, message: TN_VED_FORMAT_HINT });
-      }
-      await tnVedDirectoryService.assertActiveCode(tnVedCode || null, { allowCode: prevTnVedCode });
       
       const updateFields = [];
       const params = [];
@@ -620,7 +601,7 @@ class UserCategoriesController {
 
       if (tnVedCode !== undefined) {
         updateFields.push(`tn_ved_code = $${paramIndex++}`);
-        params.push(tnVedCode || null);
+        params.push(tnVedCode);
       }
 
       if (okpd2Code !== undefined) {
@@ -688,11 +669,6 @@ class UserCategoriesController {
           previousCode: okpd2Changed ? prevOkpd2Code : null,
           force: okpd2Changed,
         });
-      }
-      const tnVedToApply = normalizeTnVedDigits(category.tn_ved_code) || '';
-      if (tnVedToApply) {
-        const tnVedChanged = tnVedToApply !== (prevTnVedCode || '');
-        void applyTnVedToCategoryProductsSafe(id, tnVedToApply, tid, tnVedChanged ? prevTnVedCode : null);
       }
       
       return res.status(200).json({ ok: true, data: category });

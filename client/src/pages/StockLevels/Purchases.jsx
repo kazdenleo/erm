@@ -3031,8 +3031,10 @@ export function Purchases() {
             {receiptBodyTab === 'items' ? (
               <>
             {isReceiptScanning && isReceiptScannerMode ? (
-            <div className="warehouse-ops-list-form" style={{ marginBottom: 8, display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-start' }}>
-              <div style={{ flex: 1, minWidth: 220 }}>
+            <div className="receipt-scan-split">
+            <div className="receipt-scan-split__product">
+              <p className="receipt-scan-split__label">Скан товара</p>
+              <div className="receipt-scan-split__product-row">
                 <ProductSearchInput
                   id="purchase-receipt-product-search"
                   inputRef={scanRef}
@@ -3059,7 +3061,6 @@ export function Purchases() {
                     void scan(code);
                   }}
                 />
-              </div>
               <Button
                 type="button"
                 variant={receiptRemoveMode ? 'primary' : 'secondary'}
@@ -3071,9 +3072,15 @@ export function Purchases() {
               >
                 {receiptRemoveMode ? 'Отмена удаления' : 'Удалить товар'}
               </Button>
+              </div>
             </div>
-            ) : null}
-            {isReceiptScanning ? (
+              <PackagingLabelScanField
+                side
+                idPrefix="purchase-receipt-packaging-label"
+                onAccepted={acceptPrintedPackagingIntoPurchase}
+              />
+            </div>
+            ) : isReceiptScanning ? (
               <PackagingLabelScanField
                 idPrefix="purchase-receipt-packaging-label"
                 onAccepted={acceptPrintedPackagingIntoPurchase}
