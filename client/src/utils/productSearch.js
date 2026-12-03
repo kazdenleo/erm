@@ -80,6 +80,15 @@ export function isLikelyLocationScan(raw) {
   return false;
 }
 
+/** Законченный код со сканера: EAN от 8 цифр, КИ или артикул с буквами и цифрами. */
+export function isCompleteScannerCode(raw) {
+  const v = normalizeProductSearchQuery(raw);
+  if (!v || v.length < 2) return false;
+  if (looksLikeCis(v)) return true;
+  if (/^(?=.*[A-Za-z])(?=.*\d)[A-Za-z0-9][A-Za-z0-9._-]{1,48}$/.test(v)) return true;
+  return /^\d{8,}$/.test(v);
+}
+
 export function isLikelyBarcodeScan(raw) {
   const v = normalizeProductSearchQuery(raw);
   if (!v) return false;

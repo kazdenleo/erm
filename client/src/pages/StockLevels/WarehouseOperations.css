@@ -522,6 +522,24 @@
 }
 
 /* Приёмка закупки: числовые колонки (цена, ожидается, было, принято, коробкой) */
+.warehouse-ops-receipt-row--extra td {
+  background: rgba(176, 0, 32, 0.07);
+}
+
+.warehouse-ops-receipt-extra-badge {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.4;
+  color: #b00020;
+  background: rgba(176, 0, 32, 0.12);
+  white-space: nowrap;
+  vertical-align: middle;
+}
+
 .warehouse-ops-receipt-list-table--purchase-scan .warehouse-ops-receipt-num {
   text-align: center;
   vertical-align: middle;

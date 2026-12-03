@@ -8,6 +8,7 @@ import { LinkBarcodeToProductModal } from '../../components/common/LinkBarcodeTo
 import { ProductSearchInput } from '../../components/common/ProductSearchInput/ProductSearchInput';
 import {
   filterSupplyItemsByQuery,
+  isCompleteScannerCode,
   isLikelyBarcodeScan,
   matchProductsLocal,
   mergeProductLists,
@@ -160,6 +161,35 @@ function receiptItemHasDiscrepancy(it, opts) {
   const scanned = Number(it?.scanned_quantity) || 0;
   if (expected == null) return scanned > 0;
   return scanned !== expected;
+}
+
+/** Строка приёмки не из закупки. В черновике «Ожидается» purchase_item_id пустой у всех строк. */
+function receiptItemIsUnplanned(it, { status = '' } = {}) {
+  if (String(status || '').toLowerCase() === 'expected') return false;
+  const id = it?.purchase_item_id ?? it?.purchaseItemId;
+  return id == null || id === '';
+}
+
+/**
+ * Сколько штук сверх плана закупки.
+ * В идущей приёмке received — прошлые приёмки, scanned — текущая.
+ * В завершённой received уже включает эту приёмку.
+ */
+function receiptItemSurplusQty(it, { scanning = false, status = '' } = {}) {
+  const scanned = Math.max(0, Math.floor(Number(it?.scanned_quantity) || 0));
+  if (receiptItemIsUnplanned(it, { status })) return scanned;
+  const plan = Number(it?.expected_quantity);
+  if (!Number.isFinite(plan)) return 0;
+  const received = Math.max(0, Math.floor(Number(it?.received_quantity) || 0));
+  const total = scanning ? received + scanned : Math.max(received, scanned);
+  return Math.max(0, total - plan);
+}
+
+function receiptItemIsExtra(it, opts) {
+  const status = opts?.status ?? '';
+  const scanned = Math.max(0, Math.floor(Number(it?.scanned_quantity) || 0));
+  if (receiptItemIsUnplanned(it, { status }) && scanned > 0) return true;
+  return receiptItemSurplusQty(it, opts) > 0;
 }
 
 function receiptStatusLabel(status) {
@@ -597,17 +627,19 @@ export function Purchases() {
         return sa.localeCompare(sb, 'ru', { numeric: true });
       });
     }
-    // Сверху — недобор/излишек; без расхождений — вниз. Внутри группы — по активности сканера.
+    // Сверху — лишняя приёмка, затем недобор; без расхождений — вниз.
     const byParticipant = sortReceiptItemsByParticipant(items, {
       userId: currentUserId,
       scannerId,
     });
-    const expOpts = { scanning: String(receipt?.receipt?.status) === 'scanning' };
-    return [...byParticipant].sort((a, b) => {
-      const da = receiptItemHasDiscrepancy(a, expOpts) ? 0 : 1;
-      const db = receiptItemHasDiscrepancy(b, expOpts) ? 0 : 1;
-      return da - db;
-    });
+    const status = String(receipt?.receipt?.status || '');
+    const expOpts = { scanning: status === 'scanning', status };
+    const rank = (it) => {
+      if (receiptItemIsExtra(it, expOpts)) return 0;
+      if (receiptItemHasDiscrepancy(it, expOpts)) return 1;
+      return 2;
+    };
+    return [...byParticipant].sort((a, b) => rank(a) - rank(b));
   }, [receipt?.items, receipt?.receipt?.status, receiptScannedQtySort, scannerId, currentUserId]);
 
   useEffect(() => {
@@ -3057,7 +3089,7 @@ export function Purchases() {
                   onNoMatch={(q) => {
                     const code = normalizeScanInput(q);
                     if (!code) return;
-                    if (!isLikelyBarcodeScan(code) && code.length < 8) return;
+                    if (!isCompleteScannerCode(code) && !isLikelyBarcodeScan(code) && code.length < 8) return;
                     void scan(code);
                   }}
                 />
@@ -3158,21 +3190,27 @@ export function Purchases() {
             ) : null}
             {Array.isArray(receipt.items) && receipt.items.length > 0 ? (
               (() => {
-                const overscanTotal = sortedReceiptItems.reduce((sum, it) => {
-                  const expected = receiptItemExpectedQty(it, { scanning: isReceiptScanning });
-                  const scanned = Number(it.scanned_quantity) || 0;
-                  if (expected == null) return sum + (scanned > 0 ? scanned : 0);
-                  return sum + Math.max(0, scanned - expected);
-                }, 0);
+                const extraOpts = { scanning: isReceiptScanning, status: String(receipt?.receipt?.status || '') };
+                const extraItems = sortedReceiptItems.filter((it) => receiptItemIsExtra(it, extraOpts));
+                const extraPieceTotal = extraItems.reduce(
+                  (sum, it) => sum + receiptItemSurplusQty(it, extraOpts),
+                  0
+                );
+                const unplannedCount = extraItems.filter((it) =>
+                  receiptItemIsUnplanned(it, extraOpts)
+                ).length;
                 return (
               <div className="warehouse-ops-receipt-list-wrap">
-                {overscanTotal > 0 ? (
+                {extraPieceTotal > 0 ? (
                   <p
                     className="warehouse-ops-hint"
                     style={{ marginBottom: 8, color: '#b00020', fontWeight: 600 }}
                     role="status"
                   >
-                    Перескан: {overscanTotal} шт. сверх ожидания
+                    Лишняя приёмка: {extraPieceTotal} шт.
+                    {unplannedCount > 0
+                      ? ` · не было в закупке: ${unplannedCount} поз.`
+                      : ' сверх плана закупки'}
                   </p>
                 ) : null}
                 <table className="warehouse-ops-receipt-list-table warehouse-ops-receipt-list-table--purchase-scan table">
@@ -3207,9 +3245,13 @@ export function Purchases() {
                             : 0
                           : Math.max(0, scanned - expected);
                       const diff = expected != null ? scanned - expected : scanned > 0 ? scanned : null;
-                      const isOver = overQty > 0;
-                      const isExact = diff != null && diff === 0 && expected !== 0;
-                      const isUnder = remain != null && remain > 0 && scanned > 0;
+                      const surplus = receiptItemSurplusQty(it, extraOpts);
+                      const unplanned = receiptItemIsUnplanned(it, extraOpts) && scanned > 0;
+                      const isExtra = unplanned || surplus > 0;
+                      const extraQty = unplanned ? Math.max(scanned, surplus) : surplus;
+                      const isOver = isExtra || overQty > 0;
+                      const isExact = !isExtra && diff != null && diff === 0 && expected !== 0;
+                      const isUnder = !isExtra && remain != null && remain > 0 && scanned > 0;
                       const cellStyle = isOver
                         ? { color: '#b00020', fontWeight: 700 }
                         : isExact
@@ -3219,9 +3261,26 @@ export function Purchases() {
                             : {};
                       const isScanning = String(receipt?.receipt?.status) === 'scanning';
                       return (
-                      <tr key={receiptItemRowKey(it)}>
+                      <tr
+                        key={receiptItemRowKey(it)}
+                        className={isExtra ? 'warehouse-ops-receipt-row--extra' : undefined}
+                      >
                         <td className="sku-cell">{it.product_sku || '—'}</td>
-                        <td className="name-cell">{it.product_name || '—'}</td>
+                        <td className="name-cell">
+                          {it.product_name || '—'}
+                          {isExtra ? (
+                            <span
+                              className="warehouse-ops-receipt-extra-badge"
+                              title={
+                                unplanned
+                                  ? 'Этого товара не было в закупке'
+                                  : 'Принято больше, чем в плане закупки'
+                              }
+                            >
+                              {`Лишняя приёмка +${extraQty}`}
+                            </span>
+                          ) : null}
+                        </td>
                         {receiptAddresses.enabled ? (
                           <td>
                             <ReceiptAssignCell
@@ -3289,11 +3348,13 @@ export function Purchases() {
                                 className="warehouse-ops-receipt-num"
                                 style={isOver ? { color: '#b00020', fontWeight: 700 } : undefined}
                               >
-                                {isOver
-                                  ? `+${overQty}`
-                                  : remain != null
-                                    ? remain
-                                    : '—'}
+                                {isExtra
+                                  ? `+${extraQty}`
+                                  : isOver
+                                    ? `+${overQty}`
+                                    : remain != null
+                                      ? remain
+                                      : '—'}
                               </td>
                       </tr>
                       );
