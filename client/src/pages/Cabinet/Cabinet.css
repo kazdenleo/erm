@@ -78,6 +78,7 @@
 
 .cabinet-input-label input:disabled {
   opacity: 0.85;
+  cursor: not-allowed;
 }
 
 .cabinet-avatar {
@@ -176,8 +177,6 @@
 
 .cabinet-notif-item .cabinet-hint {
   margin: 0.15rem 0 0;
-}
-  cursor: not-allowed;
 }
 
 .cabinet-hint.small {
