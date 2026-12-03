@@ -88,6 +88,15 @@ function joinButtonLabel(row, busy) {
   return 'Закрыто';
 }
 
+/** Товары, в которые можно войти, выше закрытых. Порядок внутри группы сохраняется. */
+function joinableFirst(rows) {
+  const list = Array.isArray(rows) ? rows : [];
+  return list
+    .map((row, index) => ({ row, index, blocked: row?.join_block_reason ? 1 : 0 }))
+    .sort((a, b) => a.blocked - b.blocked || a.index - b.index)
+    .map((item) => item.row);
+}
+
 function positivePrice(value) {
   const n = Number(value);
   return Number.isFinite(n) && n > 0 ? n : null;
@@ -968,7 +977,7 @@ export function PricePromotions() {
                     </tr>
                   </thead>
                   <tbody>
-                    {actionCandidates.map((p) => (
+                    {joinableFirst(actionCandidates).map((p) => (
                       <tr key={p.id} style={p.below_floor || p.alert_max_action_price_failed ? { backgroundColor: 'rgba(239,68,68,0.08)' } : undefined}>
                         <td>
                           <button
@@ -1216,7 +1225,7 @@ export function PricePromotions() {
                     </tr>
                   </thead>
                   <tbody>
-                    {wbNomenclaturesOut.map((n) => (
+                    {joinableFirst(wbNomenclaturesOut).map((n) => (
                       <tr key={n.id} style={n.below_floor ? { backgroundColor: 'rgba(239,68,68,0.08)' } : undefined}>
                         <td>
                           <button
@@ -1298,8 +1307,7 @@ export function PricePromotions() {
                 </tr>
               </thead>
               <tbody>
-                {ymOffers
-                  .filter((row) => (ymModalTab === 'participating' ? row.participating : !row.participating))
+                {joinableFirst(ymOffers.filter((row) => (ymModalTab === 'participating' ? row.participating : !row.participating)))
                   .map((row) => (
                     <tr key={row.offer_id} style={row.below_floor ? { backgroundColor: 'rgba(239,68,68,0.08)' } : undefined}>
                       <td>
