@@ -20,12 +20,15 @@ class WarehouseReceiptsController {
       const documentType = req.query.documentType ?? req.query.document_type ?? null;
       const organizationId = req.query.organizationId ?? req.query.organization_id ?? null;
       const warehouseId = req.query.warehouseId ?? req.query.warehouse_id ?? null;
+      const productSearch =
+        req.query.search ?? req.query.productSearch ?? req.query.product_search ?? null;
       const result = await warehouseReceiptsService.getList({
         limit,
         offset,
         documentType,
         organizationId,
         warehouseId,
+        productSearch,
         ...(tid != null ? { profileId: tid } : {})
       });
       return res.status(200).json({ ok: true, data: result.list, total: result.total });

@@ -8,6 +8,7 @@ import { LinkBarcodeToProductModal } from '../../components/common/LinkBarcodeTo
 import { ProductSearchInput } from '../../components/common/ProductSearchInput/ProductSearchInput';
 import {
   filterSupplyItemsByQuery,
+  isIncompleteProductSearchQuery,
   isLikelyBarcodeScan,
   matchProductsLocal,
   mergeProductLists,
@@ -410,6 +411,8 @@ export function Purchases() {
   );
   const [showArchived, setShowArchived] = useState(false);
   const [filterSupplierId, setFilterSupplierId] = useState('');
+  const [listProductSearch, setListProductSearch] = useState('');
+  const [listProductSearchDebounced, setListProductSearchDebounced] = useState('');
   const [list, setList] = useState([]);
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState(null);
@@ -729,6 +732,7 @@ export function Purchases() {
   const reload = async (opts = {}) => {
     const includeArchived = opts.includeArchived ?? showArchived;
     const supplierId = opts.supplierId ?? filterSupplierId;
+    const search = opts.search ?? listProductSearchDebounced;
     setLoading(true);
     setErr(null);
     try {
@@ -736,6 +740,7 @@ export function Purchases() {
         limit: 200,
         ...(includeArchived ? { includeArchived: true } : {}),
         ...(supplierId ? { supplierId } : {}),
+        ...(search ? { search } : {}),
       });
       setList(Array.isArray(data) ? data : []);
     } catch (e) {
@@ -746,9 +751,21 @@ export function Purchases() {
   };
 
   useEffect(() => {
-    reload({ includeArchived: showArchived, supplierId: filterSupplierId });
+    const t = setTimeout(
+      () => setListProductSearchDebounced(normalizeProductSearchQuery(listProductSearch)),
+      400
+    );
+    return () => clearTimeout(t);
+  }, [listProductSearch]);
+
+  useEffect(() => {
+    reload({
+      includeArchived: showArchived,
+      supplierId: filterSupplierId,
+      search: listProductSearchDebounced,
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [showArchived, filterSupplierId]);
+  }, [showArchived, filterSupplierId, listProductSearchDebounced]);
 
   const productOptions = useMemo(() => {
     return (products || []).map((p) => ({
@@ -1003,7 +1020,7 @@ export function Purchases() {
   useEffect(() => {
     if (!createOpen) return undefined;
     const q = normalizeProductSearchQuery(createProductSearch);
-    if (!q) {
+    if (!q || isIncompleteProductSearchQuery(q)) {
       setCreateSearchResults([]);
       setCreateSearchLoading(false);
       return undefined;
@@ -1086,7 +1103,7 @@ export function Purchases() {
   useEffect(() => {
     if (!isDetailEditable) return undefined;
     const q = normalizeProductSearchQuery(editProductSearch);
-    if (!q) {
+    if (!q || isIncompleteProductSearchQuery(q)) {
       setEditSearchResults([]);
       setEditSearchLoading(false);
       return undefined;
@@ -1915,6 +1932,18 @@ export function Purchases() {
           Прогноз закупки
         </Button>
         <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13 }}>
+          <span className="muted">Товар</span>
+          <input
+            type="search"
+            className="warehouse-ops-select warehouse-ops-product-search-input"
+            placeholder="Товар, штрихкод или артикул"
+            value={listProductSearch}
+            onChange={(e) => setListProductSearch(e.target.value)}
+            autoComplete="off"
+            spellCheck={false}
+          />
+        </label>
+        <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13 }}>
           <span className="muted">Поставщик</span>
           <select
             className="warehouse-ops-select"
@@ -1942,7 +1971,11 @@ export function Purchases() {
       {loading ? (
         <div className="loading">Загрузка…</div>
       ) : list.length === 0 ? (
-        <p className="muted">Закупок пока нет.</p>
+        <p className="muted">
+          {listProductSearchDebounced
+            ? 'Нет закупок с таким товаром, штрихкодом или артикулом'
+            : 'Закупок пока нет.'}
+        </p>
       ) : (
         <div className="warehouse-ops-receipts-list-wrap">
           <table className="warehouse-ops-receipt-list-table warehouse-ops-receipt-list-table--documents table">

@@ -69,14 +69,27 @@ export async function fetchProductByScanCode(code) {
   );
 }
 
+/**
+ * Обрыв ввода: слишком коротко или хвост «501-» / «DT.».
+ * Живой поиск по такому запросу срывает набор артикула вроде 501-24.
+ */
+export function isIncompleteProductSearchQuery(value) {
+  const q = normalizeProductSearchQuery(value);
+  if (!q || q.length < 2) return true;
+  return /[-./\\]$/.test(q);
+}
+
 /** Скорее всего ввод со сканера (цифры, без букв) или Data Matrix КИ. */
 /** Адрес ячейки / L{id} с этикетки — тоже считаем сканом, не поиском по названию. */
 export function isLikelyLocationScan(raw) {
   const v = normalizeProductSearchQuery(raw);
   if (!v) return false;
   if (/^L\d+$/i.test(v)) return true;
-  // 7-3-5, 1.2.3, A-01-02 (латиница/цифры и разделители)
-  if (/^[A-Za-z0-9]+([.\-/][A-Za-z0-9]+){1,8}$/.test(v)) return true;
+  // 7-3-5, 1.2.3, A-01-02 — не артикул из двух числовых частей (501-24).
+  if (!/^[A-Za-z0-9]+([.\-/][A-Za-z0-9]+){1,8}$/.test(v)) return false;
+  const parts = v.split(/[.\-/]/).filter(Boolean);
+  if (parts.length >= 3) return true;
+  if (/^[A-Za-z]/.test(v)) return true;
   return false;
 }
 
@@ -87,6 +100,22 @@ export function isLikelyBarcodeScan(raw) {
   if (isLikelyLocationScan(v)) return true;
   if (/[a-zа-я]/i.test(v)) return false;
   return /^\d{4,}$/.test(v);
+}
+
+/**
+ * Готовый скан (ШК / ячейка / вендорный код), а не живой поиск по буквам.
+ * При ручном наборе не забирает ввод на обрыве «501-» и на артикуле «501-24».
+ */
+export function isImmediateScanQuery(raw, { manualTypingMode = false } = {}) {
+  const v = normalizeProductSearchQuery(raw);
+  if (!v) return false;
+  if (isIncompleteProductSearchQuery(v)) return false;
+  if (looksLikeCis(v)) return true;
+  if (isLikelyLocationScan(v)) return true;
+  if (/^(?=.*[A-Za-z])(?=.*\d)[A-Za-z0-9][A-Za-z0-9._-]{1,48}$/.test(v)) return true;
+  if (/[a-zа-я]/i.test(v)) return false;
+  if (!manualTypingMode) return isLikelyBarcodeScan(v);
+  return /^\d{8,}$/.test(v);
 }
 
 /** Варианты EAN для сканера (12↔13↔14 цифр, ведущий ноль) — как на сервере. */
@@ -232,7 +261,7 @@ export async function searchProductsRemote(
   { organizationId = null, warehouseId = null, limit = 40 } = {}
 ) {
   const q = normalizeProductSearchQuery(query);
-  if (!q || q.length < 1) return [];
+  if (!q || isIncompleteProductSearchQuery(q)) return [];
   try {
     const wh = warehouseId != null && String(warehouseId).trim() !== '' ? String(warehouseId).trim() : null;
     // typeahead / привязка ШК: только лёгкий listView=stock (без images, цен МП, supplier_stocks).
@@ -255,7 +284,7 @@ export async function searchProductsCombined(
   { products = [], organizationId = null, warehouseId = null, limit = 40 } = {}
 ) {
   const q = normalizeProductSearchQuery(query);
-  if (!q) return [];
+  if (!q || isIncompleteProductSearchQuery(q)) return [];
 
   let barcodeHit = null;
   if (isLikelyBarcodeScan(q)) {

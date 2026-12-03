@@ -33,6 +33,7 @@ import {
 } from '../../utils/stockDestinationDefaults.js';
 import { usersApi } from '../../services/users.api.js';
 import {
+  isIncompleteProductSearchQuery,
   isLikelyBarcodeScan,
   matchProductsLocal,
   mergeProductLists,
@@ -520,6 +521,10 @@ export function WarehouseOperations({
   const manualSearchDebounceRef = useRef(null);
   const [receiptsList, setReceiptsList] = useState([]);
   const [receiptsLoading, setReceiptsLoading] = useState(false);
+  const [documentsProductSearch, setDocumentsProductSearch] = useState('');
+  const [documentsProductSearchDebounced, setDocumentsProductSearchDebounced] = useState('');
+  const [inventoryProductSearch, setInventoryProductSearch] = useState('');
+  const [inventoryProductSearchDebounced, setInventoryProductSearchDebounced] = useState('');
   const [receiptDetail, setReceiptDetail] = useState(null);
   const [receiptEditOpen, setReceiptEditOpen] = useState(false);
   const [receiptEditSaving, setReceiptEditSaving] = useState(false);
@@ -900,6 +905,7 @@ export function WarehouseOperations({
       if (!documentType) return;
       setReceiptsLoading(true);
       const params = { limit: 100, documentType };
+      if (documentsProductSearchDebounced) params.search = documentsProductSearchDebounced;
       if (forMode === MODE_WRITEOFF) {
         if (writeoffFilterOrgId) params.organizationId = writeoffFilterOrgId;
         if (writeoffFilterWhId) params.warehouseId = writeoffFilterWhId;
@@ -919,7 +925,14 @@ export function WarehouseOperations({
         })
         .finally(() => setReceiptsLoading(false));
     },
-    [mode, writeoffFilterOrgId, writeoffFilterWhId, transferFilterOrgId, transferFilterWhId]
+    [
+      mode,
+      writeoffFilterOrgId,
+      writeoffFilterWhId,
+      transferFilterOrgId,
+      transferFilterWhId,
+      documentsProductSearchDebounced,
+    ]
   );
 
   const receiptRowTotalUnits = (r) => {
@@ -1884,12 +1897,14 @@ export function WarehouseOperations({
 
   const loadInventorySessions = useCallback(() => {
     setInventorySessionsLoading(true);
+    const params = { limit: 200 };
+    if (inventoryProductSearchDebounced) params.search = inventoryProductSearchDebounced;
     inventorySessionsApi
-      .list({ limit: 200 })
+      .list(params)
       .then((data) => setInventorySessionsList(Array.isArray(data) ? data : []))
       .catch(() => setInventorySessionsList([]))
       .finally(() => setInventorySessionsLoading(false));
-  }, []);
+  }, [inventoryProductSearchDebounced]);
 
   useEffect(() => {
     if (mode === MODE_INVENTORY && !inventoryNewSession) {
@@ -2312,6 +2327,22 @@ export function WarehouseOperations({
       cancelled = true;
     };
   }, [addReceiptModalOpen, receiptSessionEnabled, user?.id, user?.userId, user?.email]);
+
+  useEffect(() => {
+    const t = setTimeout(
+      () => setDocumentsProductSearchDebounced(normalizeProductSearchQuery(documentsProductSearch)),
+      400
+    );
+    return () => clearTimeout(t);
+  }, [documentsProductSearch]);
+
+  useEffect(() => {
+    const t = setTimeout(
+      () => setInventoryProductSearchDebounced(normalizeProductSearchQuery(inventoryProductSearch)),
+      400
+    );
+    return () => clearTimeout(t);
+  }, [inventoryProductSearch]);
 
   useEffect(() => {
     if (!RECEIPT_DOCUMENT_TYPE_BY_MODE[mode]) return;
@@ -2788,7 +2819,7 @@ export function WarehouseOperations({
 
   const handleReceiptManualQuery = useCallback(
     async (qq) => {
-      if (qq.length < 2) {
+      if (!qq || isIncompleteProductSearchQuery(qq)) {
         if (suggestContext === 'receipt_modal_scan') closeSuggest();
         return;
       }
@@ -2882,7 +2913,7 @@ export function WarehouseOperations({
 
   const handleWriteoffManualQuery = useCallback(
     async (qq) => {
-      if (qq.length < 2) {
+      if (!qq || isIncompleteProductSearchQuery(qq)) {
         if (suggestContext === 'writeoff_scan') closeSuggest();
         return;
       }
@@ -3324,7 +3355,7 @@ export function WarehouseOperations({
 
   const handleReturnManualQuery = useCallback(
     async (qq) => {
-      if (qq.length < 2) {
+      if (!qq || isIncompleteProductSearchQuery(qq)) {
         if (suggestContext === 'return_scan') closeSuggest();
         return;
       }
@@ -3385,7 +3416,10 @@ export function WarehouseOperations({
 
   const handleTransferManualQuery = useCallback(
     async (qq) => {
-      if (qq.length < 2) return;
+      if (!qq || isIncompleteProductSearchQuery(qq)) {
+        if (suggestContext === 'transfer_scan') closeSuggest();
+        return;
+      }
       const matches = await resolveTransferMatches(qq);
       if (matches.length === 0) {
         if (suggestContext === 'transfer_scan') closeSuggest();
@@ -3609,7 +3643,7 @@ export function WarehouseOperations({
 
   const handleCustomerReturnManualQuery = useCallback(
     async (qq) => {
-      if (qq.length < 2) {
+      if (!qq || isIncompleteProductSearchQuery(qq)) {
         if (suggestContext === 'customer_return_scan') closeSuggest();
         return;
       }
@@ -3934,11 +3968,30 @@ export function WarehouseOperations({
   }) => (
     <div className="warehouse-ops-documents-section">
       {title ? <h4 className="warehouse-ops-receipt-list-title">{title}</h4> : null}
+      <div className="warehouse-ops-return-org-supplier warehouse-ops-documents-product-search">
+        <div className="warehouse-ops-receipt-supplier-row">
+          <label htmlFor="warehouse-docs-product-search">Товар</label>
+          <input
+            id="warehouse-docs-product-search"
+            type="search"
+            className="warehouse-ops-select warehouse-ops-product-search-input"
+            placeholder="Товар, штрихкод или артикул"
+            value={documentsProductSearch}
+            onChange={(e) => setDocumentsProductSearch(e.target.value)}
+            autoComplete="off"
+            spellCheck={false}
+          />
+        </div>
+      </div>
       {filterControls}
       {receiptsLoading ? (
         <div className="loading">Загрузка документов…</div>
       ) : receiptsList.length === 0 ? (
-        <p className="warehouse-ops-receipt-list-empty">{emptyText}</p>
+        <p className="warehouse-ops-receipt-list-empty">
+          {documentsProductSearchDebounced
+            ? 'Нет документов с таким товаром, штрихкодом или артикулом'
+            : emptyText}
+        </p>
       ) : (
         <div className="warehouse-ops-receipts-list-wrap">
           <table className="warehouse-ops-receipt-list-table warehouse-ops-receipt-list-table--documents table">
@@ -4251,7 +4304,7 @@ export function WarehouseOperations({
   const handleInventoryManualQuery = useCallback(
     async (qq) => {
       if (inventoryScanBusyRef.current || inventorySuppressScanRef.current) return;
-      if (qq.length < 2) {
+      if (!qq || isIncompleteProductSearchQuery(qq)) {
         if (suggestContext === 'inventory_scan') closeSuggest();
         return;
       }
@@ -5205,10 +5258,29 @@ export function WarehouseOperations({
                   </div>
                 </div>
               )}
+              <div className="warehouse-ops-return-org-supplier warehouse-ops-documents-product-search">
+                <div className="warehouse-ops-receipt-supplier-row">
+                  <label htmlFor="inventory-docs-product-search">Товар</label>
+                  <input
+                    id="inventory-docs-product-search"
+                    type="search"
+                    className="warehouse-ops-select warehouse-ops-product-search-input"
+                    placeholder="Товар, штрихкод или артикул"
+                    value={inventoryProductSearch}
+                    onChange={(e) => setInventoryProductSearch(e.target.value)}
+                    autoComplete="off"
+                    spellCheck={false}
+                  />
+                </div>
+              </div>
               {inventorySessionsLoading ? (
                 <div className="loading">Загрузка списка…</div>
               ) : inventorySessionsList.length === 0 ? (
-                <p className="warehouse-ops-receipt-list-empty">Пока нет сохранённых инвентаризаций.</p>
+                <p className="warehouse-ops-receipt-list-empty">
+                  {inventoryProductSearchDebounced
+                    ? 'Нет инвентаризаций с таким товаром, штрихкодом или артикулом'
+                    : 'Пока нет сохранённых инвентаризаций.'}
+                </p>
               ) : (
                 <div className="warehouse-ops-receipts-list-wrap">
                   <table className="warehouse-ops-receipt-list-table warehouse-ops-receipt-list-table--documents table">
@@ -5978,7 +6050,7 @@ export function WarehouseOperations({
                 onScan={handleTransferScan}
                 onManualQuery={handleTransferManualQuery}
                 debounceMs={200}
-                manualDebounceMs={400}
+                manualDebounceMs={500}
                 placeholder={
                   transferActiveCell
                     ? 'Товар из ячейки (+1) или следующая ячейка'

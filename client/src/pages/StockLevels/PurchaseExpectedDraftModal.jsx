@@ -7,6 +7,7 @@ import { Modal } from '../../components/common/Modal/Modal';
 import { Button } from '../../components/common/Button/Button';
 import { ProductSearchInput } from '../../components/common/ProductSearchInput/ProductSearchInput';
 import {
+  isIncompleteProductSearchQuery,
   mergeProductLists,
   normalizeProductSearchQuery,
   searchProductsRemote,
@@ -129,7 +130,7 @@ export function PurchaseExpectedDraftModal({
 
   useEffect(() => {
     const q = normalizeProductSearchQuery(productSearch);
-    if (!q || q.length < 2) {
+    if (!q || isIncompleteProductSearchQuery(q)) {
       setSearchResults([]);
       setSearchLoading(false);
       return undefined;

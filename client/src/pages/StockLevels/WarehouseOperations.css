@@ -590,6 +590,16 @@
   max-width: 280px;
 }
 
+.warehouse-ops-documents-product-search {
+  margin-bottom: 12px;
+}
+
+.warehouse-ops-product-search-input {
+  min-width: 220px;
+  max-width: 360px;
+  padding: 6px 10px;
+}
+
 .warehouse-ops-cost-input {
   width: 90px;
   padding: 6px 8px;
