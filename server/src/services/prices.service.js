@@ -1073,7 +1073,11 @@ class PricesService {
       const enriched = await this._enrichActionProductsWithMinPrice(filtered, 'ozon');
       const { attachPromoEconomics } = await import('./marketplacePromotions.service.js');
       const withProfit = await attachPromoEconomics(enriched, 'ozon', options);
-      return { ok: true, products: withProfit, total: withProfit.length };
+      const products = withProfit
+        .map((row, index) => ({ row, index, blocked: row?.join_block_reason ? 1 : 0 }))
+        .sort((a, b) => a.blocked - b.blocked || a.index - b.index)
+        .map((item) => item.row);
+      return { ok: true, products, total: products.length };
     } catch (error) {
       logger.warn('[Prices Service] getOzonActionCandidates error:', error.message);
       return { ok: true, products: [], total: 0, error: error.message };
