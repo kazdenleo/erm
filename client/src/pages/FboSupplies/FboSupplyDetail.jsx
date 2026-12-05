@@ -237,8 +237,26 @@ export function FboSupplyDetail() {
       if (typeof document !== 'undefined' && document.hidden) return;
       loadPacking({ includeOzonMeta: false });
     };
+    tick();
     const timer = setInterval(tick, PACKING_POLL_MS);
-    return () => clearInterval(timer);
+    const onVisible = () => tick();
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', onVisible);
+    }
+    if (typeof window !== 'undefined') {
+      window.addEventListener('focus', onVisible);
+      window.addEventListener('pageshow', onVisible);
+    }
+    return () => {
+      clearInterval(timer);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onVisible);
+      }
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('focus', onVisible);
+        window.removeEventListener('pageshow', onVisible);
+      }
+    };
   }, [activeTab, id, loadPacking]);
 
   useEffect(() => {
