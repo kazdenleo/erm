@@ -634,150 +634,18 @@ export async function previewPulse(options = {}) {
   };
 }
 
-/**
- * Прогон: preview → apply (если не dry-run) → лог + upsert фаз.
- * persistState по умолчанию true (календарь фаз двигается и в dry-run при «Сохранить прогон»).
- */
-export async function runPulse(options = {}) {
-  const preview = await previewPulse(options);
-  if (!preview.ok) return preview;
-
-  const profileId = profileIdOf(options);
-  // Live только если в политике снят dry_run и в запросе явно dryRun=false
-  let dryRun = preview.policy.dry_run !== false;
-  if (options.dryRun === true) dryRun = true;
-  if (options.dryRun === false && preview.policy.dry_run === false) dryRun = false;
-  const persistState = options.persistState !== false;
-  const scope = { integrationScope: options.integrationScope || { profileId } };
-
-  const runIns = await query(
-    `INSERT INTO promo_pulse_runs (profile_id, policy_id, dry_run, marketplaces, status, counts, finished_at)
-     VALUES ($1,$2,$3,$4::jsonb,'running',$5::jsonb, NULL)
-     RETURNING id`,
-    [
-      profileId,
-      preview.policy.id,
-      dryRun,
-      JSON.stringify(preview.marketplaces),
-      JSON.stringify(preview.counts || {}),
-    ]
-  );
-  const runId = runIns.rows[0].id;
-
-  const actionable = preview.commands || [];
-  const applyResults = [];
-  let applyOk = true;
-
-  for (const mp of preview.marketplaces) {
-    let port;
-    try {
-      port = getPromoPort(mp);
-    } catch (e) {
-      applyOk = false;
-      applyResults.push({ marketplace: mp, ok: false, error: e.message });
-      continue;
-    }
-    const batch = actionable.filter((c) => c.marketplace === mp);
-    if (!batch.length) continue;
-    const applied = await port.apply(scope, batch, { dryRun });
-    if (applied.ok === false) applyOk = false;
-    for (const row of applied.results || batch) {
-      applyResults.push(row);
-      await query(
-        `INSERT INTO promo_pulse_run_items (
-          run_id, marketplace, action_external_id, our_product_id, external_product_id,
-          command_type, command, result, ok, error
-        ) VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb,$8::jsonb,$9,$10)`,
-        [
-          runId,
-          mp,
-          row.action_id != null ? String(row.action_id) : null,
-          row.our_product_id ?? null,
-          row.external_product_id != null ? String(row.external_product_id) : null,
-          row.type || null,
-          JSON.stringify(row),
-          JSON.stringify(row),
-          row.ok !== false,
-          row.error || null,
-        ]
-      );
-    }
-  }
-
-  if (persistState && !options.forcePhase) {
-    for (const row of preview.all || []) {
-      if (!row.our_product_id && !row.external_product_id) continue;
-      await upsertPulseState(profileId, {
-        marketplace: row.marketplace,
-        action_external_id: row.action_id,
-        our_product_id: row.our_product_id,
-        external_product_id: row.external_product_id,
-        phase: row.phase,
-        phase_started_at: row.phase_started_at || new Date().toISOString(),
-        target_price: row.target_price,
-        target_level: row.target_level,
-        last_decision: {
-          type: row.decision,
-          reason: row.reason,
-          dryRun,
-          at: new Date().toISOString(),
-        },
-      });
-    }
-  }
-
-  await query(
-    `UPDATE promo_pulse_runs
-     SET status = $2, counts = $3::jsonb, finished_at = CURRENT_TIMESTAMP
-     WHERE id = $1`,
-    [
-      runId,
-      applyOk ? 'completed' : 'completed_with_errors',
-      JSON.stringify(preview.counts || {}),
-    ]
-  );
-
+/** Пульс отключён: прогон не меняет цены и не выводит товары из акций. */
+export async function runPulse() {
   return {
-    ...preview,
-    runId,
-    dryRun,
-    applied: !dryRun,
-    applyOk,
-    applyResults: dryRun ? undefined : applyResults,
-    notice: dryRun
-      ? 'Прогон сохранён (dry-run). В МП ничего не отправляли.'
-      : applyOk
-        ? 'Прогон выполнен: команды отправлены на МП.'
-        : 'Прогон выполнен с ошибками — смотрите детали apply.',
+    ok: false,
+    disabled: true,
+    error: 'Пульс акций отключён',
   };
 }
 
-/** Фоновый прогон по всем профилям с активной политикой. */
-export async function runPulseForAllProfiles(options = {}) {
-  const r = await query(
-    `SELECT DISTINCT profile_id FROM promo_pulse_policies WHERE is_active = true`
-  );
-  const ids = (r.rows || []).map((row) => Number(row.profile_id)).filter((n) => n > 0);
-  const out = [];
-  for (const profileId of ids) {
-    try {
-      const policies = await listPolicies({ profileId });
-      const policy = policies.find((p) => p.is_default && p.is_active) || policies.find((p) => p.is_active);
-      if (!policy) continue;
-      const dryRun = options.forceLive === true ? false : policy.dry_run !== false;
-      const result = await runPulse({
-        profileId,
-        integrationScope: { profileId },
-        policyId: policy.id,
-        dryRun,
-        persistState: true,
-      });
-      out.push({ profileId, ok: result.ok, dryRun, runId: result.runId, counts: result.counts, error: result.error });
-    } catch (e) {
-      out.push({ profileId, ok: false, error: e.message || String(e) });
-    }
-  }
-  return out;
+/** Ночной прогон по кабинетам. Пульс отключён. */
+export async function runPulseForAllProfiles() {
+  return [];
 }
 
 export async function listRuns(options = {}) {

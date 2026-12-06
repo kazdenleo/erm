@@ -14,6 +14,7 @@ import integrationsService from './integrations.service.js';
 import logger from '../utils/logger.js';
 import { getYandexHttpsAgent } from '../utils/yandex-https-agent.js';
 import { ozonApiPostWithRetry } from '../utils/ozonSellerApi.js';
+import { ozonSellerPromotionActive } from '../utils/ozonPromoPriceLock.js';
 import { assertMarketplacePricePushAllowed } from '../utils/organizationMarketplacePricePushPolicy.js';
 import {
   filtersFromPricePushSettings,
@@ -699,6 +700,7 @@ async function pushOzonForProduct(ctx, floor, sellingTarget, orgId, profileId, m
   let mpPrice = null;
   let mpOldPrice = null;
   let mpNetPrice = null;
+  let priceItem = null;
   try {
     const filter = ozonProductId
       ? { product_id: [ozonProductId] }
@@ -710,6 +712,7 @@ async function pushOzonForProduct(ctx, floor, sellingTarget, orgId, profileId, m
     );
     const items = data?.items || data?.result?.items || [];
     const item = items[0];
+    priceItem = item || null;
     const priceBlock = item?.price || item;
     mpMin = priceBlock?.min_price != null ? Number(priceBlock.min_price) : null;
     mpPrice = priceBlock?.price != null ? Number(priceBlock.price) : null;
@@ -717,6 +720,21 @@ async function pushOzonForProduct(ctx, floor, sellingTarget, orgId, profileId, m
     mpNetPrice = priceBlock?.net_price != null ? Number(priceBlock.net_price) : null;
   } catch (e) {
     logger.warn('[MP MinPrice Push] Ozon read failed', { message: e?.message || String(e) });
+  }
+
+  if (ozonSellerPromotionActive(priceItem)) {
+    logger.info('[MP MinPrice Push] Ozon skip, product in promotion', {
+      productId: ctx.product.id,
+      offerId,
+      ozonProductId,
+    });
+    return {
+      marketplace: 'ozon',
+      skipped: true,
+      reason: 'in_promotion',
+      floor,
+      selling: mpPrice,
+    };
   }
 
   if (!priceModes.pushSellingPrice) {
