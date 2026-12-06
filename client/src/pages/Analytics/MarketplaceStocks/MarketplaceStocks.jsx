@@ -69,14 +69,6 @@ function QtyCell({ qty, cost }) {
   );
 }
 
-const PLACE_GROUPS = [
-  ['mp_warehouse', 'На складе'],
-  ['inbound', 'В поставках'],
-  ['to_customer', 'В пути к клиенту'],
-  ['returning', 'От клиента'],
-  ['blocked', 'Проблемные'],
-];
-
 function warehouseLabel(name) {
   const n = String(name || '').trim();
   if (!n || n === 'ozon') return '';
@@ -85,67 +77,22 @@ function warehouseLabel(name) {
   return n;
 }
 
-function groupPlaces(places) {
-  const buckets = new Map();
+function warehouseLines(places) {
+  const map = new Map();
   for (const place of places || []) {
-    const qty = Number(place?.qty) || 0;
+    if (place?.state !== 'mp_warehouse') continue;
+    const qty = Number(place.qty) || 0;
     if (qty <= 0) continue;
-    const state = String(place.state || '');
-    const name = warehouseLabel(place.warehouse);
-    const key = `${state}\0${name}`;
-    const prev = buckets.get(key);
-    if (prev) prev.qty += qty;
-    else buckets.set(key, { state, name, qty });
+    const name = warehouseLabel(place.warehouse) || 'Без названия';
+    map.set(name, (map.get(name) || 0) + qty);
   }
-  return PLACE_GROUPS.map(([state, label]) => {
-    const rows = [...buckets.values()]
-      .filter((row) => row.state === state)
-      .sort((a, b) => b.qty - a.qty || a.name.localeCompare(b.name, 'ru'));
-    const qty = rows.reduce((sum, row) => sum + row.qty, 0);
-    return { state, label, qty, rows };
-  }).filter((group) => group.qty > 0);
+  return [...map.entries()]
+    .map(([name, qty]) => ({ name, qty }))
+    .sort((a, b) => b.qty - a.qty || a.name.localeCompare(b.name, 'ru'));
 }
 
-function PlacesDropdown({ places }) {
-  const groups = groupPlaces(places);
-  if (!groups.length) return null;
-  const onWarehouse = groups.find((g) => g.state === 'mp_warehouse');
-  const toCustomer = groups.find((g) => g.state === 'to_customer');
-  const fromCustomer = groups.find((g) => g.state === 'returning');
-  const namedWarehouses = (onWarehouse?.rows || []).filter((row) => row.name).length;
-  const summary = [
-    namedWarehouses ? `${namedWarehouses} скл.` : null,
-    toCustomer ? `к клиенту ${formatQty(toCustomer.qty, 0)}` : null,
-    fromCustomer ? `от клиента ${formatQty(fromCustomer.qty, 0)}` : null,
-  ]
-    .filter(Boolean)
-    .join(' · ');
-
-  return (
-    <details className="mp-stocks__places">
-      <summary>{summary || 'Где лежит'}</summary>
-      {groups.map((group) => (
-        <div key={group.state} className="mp-stocks__place-group">
-          <div className="mp-stocks__place-title">
-            <span>{group.label}</span>
-            <span>{formatQty(group.qty, 0)}</span>
-          </div>
-          {group.rows.some((row) => row.name) ? (
-            <ul className="mp-stocks__place-list">
-              {group.rows
-                .filter((row) => row.name)
-                .map((row) => (
-                  <li key={`${group.state}|${row.name}`}>
-                    <span>{row.name}</span>
-                    <span>{formatQty(row.qty, 0)}</span>
-                  </li>
-                ))}
-            </ul>
-          ) : null}
-        </div>
-      ))}
-    </details>
-  );
+function rowKey(row) {
+  return `${row.marketplace}|${row.productId || 0}|${row.externalSku}`;
 }
 
 function snapshotLabel(rows) {
@@ -169,7 +116,17 @@ export function MarketplaceStocks() {
   const [syncing, setSyncing] = useState(false);
   const [error, setError] = useState(null);
   const [data, setData] = useState(null);
+  const [openKeys, setOpenKeys] = useState(() => new Set());
   const { sort, toggleSort } = useTableSort('cost', 'desc');
+
+  const toggleWarehouses = (key) => {
+    setOpenKeys((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  };
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -329,19 +286,31 @@ export function MarketplaceStocks() {
                 </td>
               </tr>
             ) : null}
-            {sorted.map((r) => (
-              <tr key={`${r.marketplace}|${r.productId || 0}|${r.externalSku}`} className={r.matched ? '' : 'mp-stocks__unmatched'}>
+            {sorted.map((r) => {
+              const key = rowKey(r);
+              const lines = warehouseLines(r.places);
+              const isOpen = openKeys.has(key) && lines.length > 0;
+              return (
+              <React.Fragment key={key}>
+              <tr className={r.matched ? '' : 'mp-stocks__unmatched'}>
                 <td>
-                  {r.productId ? (
-                    <Link to={`/products/${r.productId}`}>
-                      <strong>{r.erpSku || r.externalSku || '—'}</strong>
-                    </Link>
-                  ) : (
-                    <strong>{r.externalSku || '—'}</strong>
-                  )}
-                  {r.matched && r.externalSku && r.externalSku !== r.erpSku ? (
-                    <div className="text-muted small">{r.externalSku}</div>
-                  ) : null}
+                  <div className="mp-stocks__article">
+                    <div>
+                      {r.productId ? (
+                        <Link to={`/products/${r.productId}`}>
+                          <strong>{r.erpSku || r.externalSku || '—'}</strong>
+                        </Link>
+                      ) : (
+                        <strong>{r.externalSku || '—'}</strong>
+                      )}
+                      {r.matched && r.externalSku && r.externalSku !== r.erpSku ? (
+                        <div className="text-muted small">{r.externalSku}</div>
+                      ) : null}
+                    </div>
+                    <span className="mp-stocks__article-qty" title="Всего штук">
+                      {formatQty(r.qty?.total || 0, 0)}
+                    </span>
+                  </div>
                 </td>
                 <td>
                   {r.productId ? (
@@ -349,11 +318,20 @@ export function MarketplaceStocks() {
                   ) : (
                     r.productName || 'Нет в каталоге'
                   )}
-                  <PlacesDropdown places={r.places} />
+                  {lines.length ? (
+                    <button
+                      type="button"
+                      className="mp-stocks__toggle"
+                      aria-expanded={isOpen}
+                      onClick={() => toggleWarehouses(key)}
+                    >
+                      {isOpen ? 'Скрыть склады' : `${lines.length} скл.`}
+                    </button>
+                  ) : null}
                 </td>
                 <td>{MP_SHORT[r.marketplace] || marketplaceLabel(r.marketplace)}</td>
                 <td className="sales-analytics__num">
-                  <QtyCell qty={r.qty?.mp_warehouse} cost={r.cost?.mp_warehouse} />
+                  {isOpen ? null : <QtyCell qty={r.qty?.mp_warehouse} cost={r.cost?.mp_warehouse} />}
                 </td>
                 <td className="sales-analytics__num">
                   <QtyCell qty={r.qty?.to_customer} cost={r.cost?.to_customer} />
@@ -370,7 +348,25 @@ export function MarketplaceStocks() {
                 <td className="sales-analytics__num">{formatQty(r.qty?.total || 0, 0)}</td>
                 <td className="sales-analytics__num">{r.matched ? formatRub(r.cost?.total || 0) : '—'}</td>
               </tr>
-            ))}
+              {isOpen
+                ? lines.map((line) => (
+                    <tr key={`${key}|${line.name}`} className="mp-stocks__wh">
+                      <td />
+                      <td className="mp-stocks__wh-name">{line.name}</td>
+                      <td />
+                      <td className="sales-analytics__num">{formatQty(line.qty, 0)}</td>
+                      <td />
+                      <td />
+                      <td />
+                      <td />
+                      <td />
+                      <td />
+                    </tr>
+                  ))
+                : null}
+              </React.Fragment>
+              );
+            })}
           </tbody>
           {sorted.length > 0 ? (
             <tfoot>

@@ -20,43 +20,43 @@
   border-top: 2px solid rgba(0, 0, 0, 0.12);
 }
 
-.mp-stocks__places {
-  margin-top: 4px;
-}
-
-.mp-stocks__places summary {
-  cursor: pointer;
-  color: #64748b;
-  font-size: 12px;
-  width: fit-content;
-}
-
-.mp-stocks__place-group {
-  margin-top: 8px;
-  max-width: 460px;
-}
-
-.mp-stocks__place-title,
-.mp-stocks__place-list li {
+.mp-stocks__article {
   display: flex;
+  align-items: baseline;
   justify-content: space-between;
   gap: 16px;
+  min-width: 168px;
 }
 
-.mp-stocks__place-title {
+.mp-stocks__article-qty {
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.mp-stocks__toggle {
+  display: inline-flex;
+  margin-top: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #64748b;
   font-size: 12px;
-  font-weight: 600;
+  cursor: pointer;
 }
 
-.mp-stocks__place-list {
-  margin: 2px 0 0;
-  padding: 0 0 0 10px;
-  list-style: none;
+.mp-stocks__toggle:hover {
+  color: #0f172a;
 }
 
-.mp-stocks__place-list li {
-  font-size: 12px;
-  font-weight: 400;
+.mp-stocks__wh td {
+  background: #f8fafc;
   color: #475569;
-  padding: 1px 0;
+  font-size: 13px;
+  padding-top: 4px;
+  padding-bottom: 4px;
+}
+
+.mp-stocks__wh-name {
+  padding-left: 18px;
 }
