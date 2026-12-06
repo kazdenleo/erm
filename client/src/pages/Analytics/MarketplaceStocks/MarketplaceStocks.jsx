@@ -87,6 +87,7 @@ export function MarketplaceStocks() {
   const [stateFilter, setStateFilter] = useState('all');
   const [q, setQ] = useState('');
   const [loading, setLoading] = useState(true);
+  const [syncing, setSyncing] = useState(false);
   const [error, setError] = useState(null);
   const [data, setData] = useState(null);
   const { sort, toggleSort } = useTableSort('cost', 'desc');
@@ -104,6 +105,20 @@ export function MarketplaceStocks() {
       setLoading(false);
     }
   }, [marketplace, q, match]);
+
+  const refreshFromMarketplaces = useCallback(async () => {
+    setSyncing(true);
+    setError(null);
+    try {
+      await marketplaceInventoryApi.runNow({ force: true });
+      await load();
+    } catch (e) {
+      setError(errorMessage(e, 'Не удалось обновить снимок с маркетплейсов'));
+      setLoading(false);
+    } finally {
+      setSyncing(false);
+    }
+  }, [load]);
 
   useEffect(() => {
     const t = setTimeout(() => {
@@ -148,7 +163,7 @@ export function MarketplaceStocks() {
         iconClass="pe-7s-box2"
         iconBgClass="bg-mean-fruit"
         title="Остатки маркетплейсов"
-        subtitle="Последний снимок API: штуки по статусам и себестоимость по карточкам каталога"
+        subtitle="Ночной снимок. «Обновить» запрашивает остатки у маркетплейсов сейчас"
       />
 
       <div className="sales-analytics__filters erp-filter-bar">
@@ -164,8 +179,8 @@ export function MarketplaceStocks() {
             onChange={(e) => setQ(e.target.value)}
           />
         </label>
-        <Button variant="primary" size="small" onClick={load} disabled={loading}>
-          {loading ? 'Загрузка…' : 'Обновить'}
+        <Button variant="primary" size="small" onClick={refreshFromMarketplaces} disabled={loading || syncing}>
+          {syncing ? 'Обновление…' : 'Обновить'}
         </Button>
       </div>
 
@@ -229,7 +244,7 @@ export function MarketplaceStocks() {
             {!loading && data != null && sorted.length === 0 ? (
               <tr>
                 <td colSpan={10} className="sales-analytics__empty">
-                  Нет строк. Снимок создаётся ночью или кнопкой «Обновить» в блоке остатков на главной.
+                  Нет строк. Снимок создаётся раз в сутки или по кнопке «Обновить».
                 </td>
               </tr>
             ) : null}

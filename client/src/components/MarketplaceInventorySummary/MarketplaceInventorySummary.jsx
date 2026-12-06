@@ -21,6 +21,8 @@ function rowsFromPayload(payload) {
   return [];
 }
 
+const AUTO_REFRESH_MS = 15 * 60 * 1000;
+
 export function MarketplaceInventorySummary({ visible }) {
   const [mpInv, setMpInv] = useState(null);
   const [refreshing, setRefreshing] = useState(false);
@@ -31,22 +33,24 @@ export function MarketplaceInventorySummary({ visible }) {
       setMpInv(null);
       return;
     }
-    marketplaceInventoryApi
-      .getSummary()
-      .then((payload) => {
+    const pull = async () => {
+      setRefreshing(true);
+      try {
+        const payload = await marketplaceInventoryApi.runNow();
         if (!cancelled) setMpInv(rowsFromPayload(payload));
-      })
-      .catch(() => {
-        if (!cancelled) setMpInv([]);
-      });
-    const t = setInterval(() => {
-      marketplaceInventoryApi
-        .getSummary()
-        .then((payload) => {
+      } catch {
+        try {
+          const payload = await marketplaceInventoryApi.getSummary();
           if (!cancelled) setMpInv(rowsFromPayload(payload));
-        })
-        .catch(() => {});
-    }, 5 * 60 * 1000);
+        } catch {
+          if (!cancelled) setMpInv([]);
+        }
+      } finally {
+        if (!cancelled) setRefreshing(false);
+      }
+    };
+    pull();
+    const t = setInterval(pull, AUTO_REFRESH_MS);
     return () => {
       cancelled = true;
       clearInterval(t);
@@ -95,19 +99,6 @@ export function MarketplaceInventorySummary({ visible }) {
     });
   }, [mpInvByMp]);
 
-  const handleRefresh = async () => {
-    if (!visible || refreshing) return;
-    setRefreshing(true);
-    try {
-      const payload = await marketplaceInventoryApi.runNow();
-      setMpInv(rowsFromPayload(payload));
-    } catch {
-      // ignore
-    } finally {
-      setRefreshing(false);
-    }
-  };
-
   if (!visible) return null;
 
   const hasAnySnapshot = tableRows.some((p) => p.qty || p.cost);
@@ -115,22 +106,13 @@ export function MarketplaceInventorySummary({ visible }) {
   const totalCost = tableRows.reduce((sum, p) => sum + p.cost, 0);
 
   return (
-    <div className="card mb-0 mp-inv-block" title="Суммы последнего снимка API. Разбивка по товарам — в аналитике.">
+    <div className="card mb-0 mp-inv-block" title="Суммы обновляются сами, не чаще чем раз в 15 минут. Разбивка по товарам — в аналитике.">
       <div className="card-header d-flex flex-wrap align-items-center justify-content-between gap-2">
         <div className="card-header-title mb-0 d-flex align-items-center flex-wrap gap-2">
           <i className="header-icon pe-7s-box2 icon-gradient bg-mean-fruit me-1" />
           Остатки маркетплейсов
         </div>
-        <button
-          type="button"
-          className="btn btn-sm btn-wide btn-shadow btn-secondary"
-          onClick={() => void handleRefresh()}
-          disabled={refreshing}
-          title="Создать новый снапшот по API маркетплейсов"
-          aria-label="Обновить остатки маркетплейсов сейчас"
-        >
-          {refreshing ? 'Загрузка…' : '↻ Обновить'}
-        </button>
+        {refreshing ? <span className="text-muted small">Обновление…</span> : null}
       </div>
       <div className="card-body pt-0">
         {hasAnySnapshot ? (
@@ -170,7 +152,9 @@ export function MarketplaceInventorySummary({ visible }) {
             </table>
           </div>
         ) : (
-          <div className="text-muted small py-3">Нет снапшотов. Нажмите «Обновить», чтобы создать первый.</div>
+          <div className="text-muted small py-3">
+            {refreshing ? 'Обновляем снимок с маркетплейсов…' : 'Нет снимка остатков.'}
+          </div>
         )}
         <div className="mt-2">
           <Link to="/analytics/mp-stocks" className="small">

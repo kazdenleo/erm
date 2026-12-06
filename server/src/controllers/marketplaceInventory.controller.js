@@ -23,6 +23,23 @@ function stateLabel(state) {
   return s;
 }
 
+const HOME_REFRESH_MAX_AGE_MS = 15 * 60 * 1000;
+const snapshotRefreshInflight = new Map();
+
+async function snapshotsAreFresh({ profileId, organizationId, maxAgeMs }) {
+  const invRepo = repositoryFactory.getMarketplaceInventorySnapshotsRepository();
+  const now = Date.now();
+  let seen = 0;
+  for (const mp of MARKETPLACES) {
+    const snap = await invRepo.getLatestSnapshotByMarketplace(mp, { profileId, organizationId });
+    if (!snap?.created_at) continue;
+    seen += 1;
+    const age = now - new Date(snap.created_at).getTime();
+    if (!Number.isFinite(age) || age > maxAgeMs) return false;
+  }
+  return seen > 0;
+}
+
 const COMPARISON_NOTE =
   'Колонка «В пути к клиенту» в таблице — из последнего снапшота по API МП (WB: сумма inWayToClient по отчёту складов; Ozon: товары в FBS-постингах с логистическими статусами). Поле ermOrdersInDelivery — ваши заказы «В доставке» в ERM; расхождение обычно нормально. Срез ответа МП после «Обновить» — в mpApiDiagnostics.';
 
@@ -172,7 +189,27 @@ export async function runNow(req, res) {
   const profileId = req.user?.profileId ?? null;
   const orgHeader = req.get('x-organization-id') || req.get('X-Organization-Id');
   const organizationId = orgHeader != null && String(orgHeader).trim() !== '' ? Number(orgHeader) : null;
-  const snapResult = await runMarketplaceInventoryDailySnapshot({ profileId, organizationId });
+  const force = req.body?.force === true;
+  const refreshKey = `${profileId || ''}:${organizationId || ''}`;
+  if (!force) {
+    const fresh = await snapshotsAreFresh({
+      profileId,
+      organizationId,
+      maxAgeMs: HOME_REFRESH_MAX_AGE_MS,
+    });
+    if (fresh) {
+      const payload = await buildInventorySummaryPayload(req);
+      return res.json({ ...payload, skipped: true });
+    }
+  }
+  let job = snapshotRefreshInflight.get(refreshKey);
+  if (!job) {
+    job = runMarketplaceInventoryDailySnapshot({ profileId, organizationId }).finally(() => {
+      snapshotRefreshInflight.delete(refreshKey);
+    });
+    snapshotRefreshInflight.set(refreshKey, job);
+  }
+  const snapResult = await job;
   const mpApiDiagnostics = {};
   for (const c of snapResult?.created || []) {
     if (c?.marketplace && c?.diagnostics) mpApiDiagnostics[c.marketplace] = c.diagnostics;

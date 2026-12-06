@@ -7,9 +7,12 @@ export const marketplaceInventoryApi = {
     return r.data && typeof r.data === 'object' ? r.data : { data: r.data };
   },
 
-  /** После обновления в ответе бывает mpApiDiagnostics — срез полей из API МП. */
-  runNow: async () => {
-    const r = await api.post('/marketplace-inventory/run-now', {});
+  /**
+   * Снимок с API. Без force сервер пропускает запрос, если снимок моложе 15 минут.
+   * force — кнопка «Обновить» в отчёте.
+   */
+  runNow: async ({ force = false } = {}) => {
+    const r = await api.post('/marketplace-inventory/run-now', { force: !!force });
     return r.data && typeof r.data === 'object' ? r.data : { data: r.data };
   },
 
