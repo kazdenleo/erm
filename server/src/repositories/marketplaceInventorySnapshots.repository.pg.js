@@ -277,6 +277,38 @@ export class MarketplaceInventorySnapshotsRepositoryPG {
           LIMIT 1
         ) m ON TRUE
         WHERE l.quantity <> 0
+      ),
+      filtered AS (
+        SELECT *
+        FROM lined
+        WHERE ($4::text IS NULL OR (
+            COALESCE(erp_sku, '') ILIKE $4
+            OR COALESCE(product_name, '') ILIKE $4
+            OR COALESCE(external_sku, '') ILIKE $4
+            OR COALESCE(wb_vendor_code, '') ILIKE $4
+          ))
+          AND (
+            $5::text = 'all'
+            OR ($5::text = 'matched' AND product_id IS NOT NULL)
+            OR ($5::text = 'unmatched' AND product_id IS NULL)
+          )
+      ),
+      by_place AS (
+        SELECT
+          marketplace,
+          MAX(snapshot_at) AS snapshot_at,
+          product_id,
+          CASE WHEN product_id IS NULL THEN external_sku ELSE '' END AS sku_key,
+          MAX(erp_sku) AS erp_sku,
+          MAX(product_name) AS product_name,
+          MIN(external_sku) AS external_sku,
+          MAX(wb_vendor_code) AS wb_vendor_code,
+          state,
+          COALESCE(warehouse_name, '') AS warehouse_name,
+          SUM(quantity)::int AS qty,
+          SUM(quantity * cost)::numeric(14,2) AS cost
+        FROM filtered
+        GROUP BY marketplace, product_id, CASE WHEN product_id IS NULL THEN external_sku ELSE '' END, state, COALESCE(warehouse_name, '')
       )
       SELECT
         marketplace,
@@ -286,32 +318,31 @@ export class MarketplaceInventorySnapshotsRepositoryPG {
         MAX(product_name) AS product_name,
         MIN(external_sku) AS external_sku,
         MAX(wb_vendor_code) AS wb_vendor_code,
-        string_agg(DISTINCT warehouse_name, ', ' ORDER BY warehouse_name) AS warehouses,
-        COALESCE(SUM(quantity) FILTER (WHERE state = 'mp_warehouse'), 0)::int AS qty_warehouse,
-        COALESCE(SUM(quantity) FILTER (WHERE state = 'inbound'), 0)::int AS qty_inbound,
-        COALESCE(SUM(quantity) FILTER (WHERE state = 'to_customer'), 0)::int AS qty_to_customer,
-        COALESCE(SUM(quantity) FILTER (WHERE state = 'returning'), 0)::int AS qty_returning,
-        COALESCE(SUM(quantity) FILTER (WHERE state = 'blocked'), 0)::int AS qty_blocked,
-        COALESCE(SUM(quantity * cost) FILTER (WHERE state = 'mp_warehouse'), 0)::numeric(14,2) AS cost_warehouse,
-        COALESCE(SUM(quantity * cost) FILTER (WHERE state = 'inbound'), 0)::numeric(14,2) AS cost_inbound,
-        COALESCE(SUM(quantity * cost) FILTER (WHERE state = 'to_customer'), 0)::numeric(14,2) AS cost_to_customer,
-        COALESCE(SUM(quantity * cost) FILTER (WHERE state = 'returning'), 0)::numeric(14,2) AS cost_returning,
-        COALESCE(SUM(quantity * cost) FILTER (WHERE state = 'blocked'), 0)::numeric(14,2) AS cost_blocked,
-        COALESCE(SUM(quantity), 0)::int AS qty_total,
-        COALESCE(SUM(quantity * cost), 0)::numeric(14,2) AS cost_total
-      FROM lined
-      WHERE ($4::text IS NULL OR (
-          COALESCE(erp_sku, '') ILIKE $4
-          OR COALESCE(product_name, '') ILIKE $4
-          OR COALESCE(external_sku, '') ILIKE $4
-          OR COALESCE(wb_vendor_code, '') ILIKE $4
-        ))
-        AND (
-          $5::text = 'all'
-          OR ($5::text = 'matched' AND product_id IS NOT NULL)
-          OR ($5::text = 'unmatched' AND product_id IS NULL)
-        )
-      GROUP BY marketplace, product_id, CASE WHEN product_id IS NULL THEN external_sku ELSE '' END
+        COALESCE(SUM(qty) FILTER (WHERE state = 'mp_warehouse'), 0)::int AS qty_warehouse,
+        COALESCE(SUM(qty) FILTER (WHERE state = 'inbound'), 0)::int AS qty_inbound,
+        COALESCE(SUM(qty) FILTER (WHERE state = 'to_customer'), 0)::int AS qty_to_customer,
+        COALESCE(SUM(qty) FILTER (WHERE state = 'returning'), 0)::int AS qty_returning,
+        COALESCE(SUM(qty) FILTER (WHERE state = 'blocked'), 0)::int AS qty_blocked,
+        COALESCE(SUM(cost) FILTER (WHERE state = 'mp_warehouse'), 0)::numeric(14,2) AS cost_warehouse,
+        COALESCE(SUM(cost) FILTER (WHERE state = 'inbound'), 0)::numeric(14,2) AS cost_inbound,
+        COALESCE(SUM(cost) FILTER (WHERE state = 'to_customer'), 0)::numeric(14,2) AS cost_to_customer,
+        COALESCE(SUM(cost) FILTER (WHERE state = 'returning'), 0)::numeric(14,2) AS cost_returning,
+        COALESCE(SUM(cost) FILTER (WHERE state = 'blocked'), 0)::numeric(14,2) AS cost_blocked,
+        COALESCE(SUM(qty), 0)::int AS qty_total,
+        COALESCE(SUM(cost), 0)::numeric(14,2) AS cost_total,
+        COALESCE(
+          json_agg(
+            json_build_object(
+              'state', state,
+              'warehouse', NULLIF(warehouse_name, ''),
+              'qty', qty
+            )
+            ORDER BY qty DESC, warehouse_name
+          ) FILTER (WHERE qty > 0),
+          '[]'::json
+        ) AS places
+      FROM by_place
+      GROUP BY marketplace, product_id, sku_key
       ORDER BY cost_total DESC, qty_total DESC
       LIMIT 8000
       `,

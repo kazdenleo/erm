@@ -69,6 +69,85 @@ function QtyCell({ qty, cost }) {
   );
 }
 
+const PLACE_GROUPS = [
+  ['mp_warehouse', 'На складе'],
+  ['inbound', 'В поставках'],
+  ['to_customer', 'В пути к клиенту'],
+  ['returning', 'От клиента'],
+  ['blocked', 'Проблемные'],
+];
+
+function warehouseLabel(name) {
+  const n = String(name || '').trim();
+  if (!n || n === 'ozon') return '';
+  if (n === 'fbs') return 'Заказы FBS';
+  if (n === 'returns') return 'Возвраты';
+  return n;
+}
+
+function groupPlaces(places) {
+  const buckets = new Map();
+  for (const place of places || []) {
+    const qty = Number(place?.qty) || 0;
+    if (qty <= 0) continue;
+    const state = String(place.state || '');
+    const name = warehouseLabel(place.warehouse);
+    const key = `${state}\0${name}`;
+    const prev = buckets.get(key);
+    if (prev) prev.qty += qty;
+    else buckets.set(key, { state, name, qty });
+  }
+  return PLACE_GROUPS.map(([state, label]) => {
+    const rows = [...buckets.values()]
+      .filter((row) => row.state === state)
+      .sort((a, b) => b.qty - a.qty || a.name.localeCompare(b.name, 'ru'));
+    const qty = rows.reduce((sum, row) => sum + row.qty, 0);
+    return { state, label, qty, rows };
+  }).filter((group) => group.qty > 0);
+}
+
+function PlacesDropdown({ places }) {
+  const groups = groupPlaces(places);
+  if (!groups.length) return null;
+  const onWarehouse = groups.find((g) => g.state === 'mp_warehouse');
+  const toCustomer = groups.find((g) => g.state === 'to_customer');
+  const fromCustomer = groups.find((g) => g.state === 'returning');
+  const namedWarehouses = (onWarehouse?.rows || []).filter((row) => row.name).length;
+  const summary = [
+    namedWarehouses ? `${namedWarehouses} скл.` : null,
+    toCustomer ? `к клиенту ${formatQty(toCustomer.qty, 0)}` : null,
+    fromCustomer ? `от клиента ${formatQty(fromCustomer.qty, 0)}` : null,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+
+  return (
+    <details className="mp-stocks__places">
+      <summary>{summary || 'Где лежит'}</summary>
+      {groups.map((group) => (
+        <div key={group.state} className="mp-stocks__place-group">
+          <div className="mp-stocks__place-title">
+            <span>{group.label}</span>
+            <span>{formatQty(group.qty, 0)}</span>
+          </div>
+          {group.rows.some((row) => row.name) ? (
+            <ul className="mp-stocks__place-list">
+              {group.rows
+                .filter((row) => row.name)
+                .map((row) => (
+                  <li key={`${group.state}|${row.name}`}>
+                    <span>{row.name}</span>
+                    <span>{formatQty(row.qty, 0)}</span>
+                  </li>
+                ))}
+            </ul>
+          ) : null}
+        </div>
+      ))}
+    </details>
+  );
+}
+
 function snapshotLabel(rows) {
   const map = new Map();
   for (const row of rows || []) {
@@ -191,6 +270,8 @@ export function MarketplaceStocks() {
           cards={[
             { label: 'Позиций', value: formatQty(rows.length, 0) },
             { label: 'Штук', value: formatQty(footer.total, 0) },
+            { label: 'В пути к клиенту', value: formatQty(footer.to_customer, 0) },
+            { label: 'От клиента', value: formatQty(footer.returning, 0) },
             { label: 'Себестоимость', value: formatRub(footer.cost) },
             stateFilter === 'all' && summary.unmatchedQty
               ? {
@@ -220,14 +301,14 @@ export function MarketplaceStocks() {
               <SortableTh sortKey="warehouse" sort={sort} onSort={toggleSort} className="sales-analytics__num">
                 На складе МП
               </SortableTh>
-              <SortableTh sortKey="inbound" sort={sort} onSort={toggleSort} className="sales-analytics__num">
-                В поставках
-              </SortableTh>
               <SortableTh sortKey="toCustomer" sort={sort} onSort={toggleSort} className="sales-analytics__num">
-                К клиенту
+                В пути к клиенту
               </SortableTh>
               <SortableTh sortKey="returning" sort={sort} onSort={toggleSort} className="sales-analytics__num">
-                Возвраты
+                От клиента
+              </SortableTh>
+              <SortableTh sortKey="inbound" sort={sort} onSort={toggleSort} className="sales-analytics__num">
+                В поставках
               </SortableTh>
               <SortableTh sortKey="blocked" sort={sort} onSort={toggleSort} className="sales-analytics__num">
                 Проблемные
@@ -268,20 +349,20 @@ export function MarketplaceStocks() {
                   ) : (
                     r.productName || 'Нет в каталоге'
                   )}
-                  {r.warehouses ? <div className="text-muted small">{r.warehouses}</div> : null}
+                  <PlacesDropdown places={r.places} />
                 </td>
                 <td>{MP_SHORT[r.marketplace] || marketplaceLabel(r.marketplace)}</td>
                 <td className="sales-analytics__num">
                   <QtyCell qty={r.qty?.mp_warehouse} cost={r.cost?.mp_warehouse} />
                 </td>
                 <td className="sales-analytics__num">
-                  <QtyCell qty={r.qty?.inbound} cost={r.cost?.inbound} />
-                </td>
-                <td className="sales-analytics__num">
                   <QtyCell qty={r.qty?.to_customer} cost={r.cost?.to_customer} />
                 </td>
                 <td className="sales-analytics__num">
                   <QtyCell qty={r.qty?.returning} cost={r.cost?.returning} />
+                </td>
+                <td className="sales-analytics__num">
+                  <QtyCell qty={r.qty?.inbound} cost={r.cost?.inbound} />
                 </td>
                 <td className="sales-analytics__num">
                   <QtyCell qty={r.qty?.blocked} cost={r.cost?.blocked} />
@@ -296,9 +377,9 @@ export function MarketplaceStocks() {
               <tr>
                 <td colSpan={3}>Итого по отбору</td>
                 <td className="sales-analytics__num">{formatQty(footer.mp_warehouse, 0)}</td>
-                <td className="sales-analytics__num">{formatQty(footer.inbound, 0)}</td>
                 <td className="sales-analytics__num">{formatQty(footer.to_customer, 0)}</td>
                 <td className="sales-analytics__num">{formatQty(footer.returning, 0)}</td>
+                <td className="sales-analytics__num">{formatQty(footer.inbound, 0)}</td>
                 <td className="sales-analytics__num">{formatQty(footer.blocked, 0)}</td>
                 <td className="sales-analytics__num">{formatQty(footer.total, 0)}</td>
                 <td className="sales-analytics__num">{formatRub(footer.cost)}</td>

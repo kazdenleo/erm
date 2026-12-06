@@ -83,6 +83,25 @@ async function buildInventorySummaryPayload(req) {
   return { ok: true, data: out, comparisonNote: COMPARISON_NOTE };
 }
 
+function mapPlaces(raw) {
+  let list = raw;
+  if (typeof raw === 'string') {
+    try {
+      list = JSON.parse(raw);
+    } catch {
+      list = [];
+    }
+  }
+  if (!Array.isArray(list)) return [];
+  return list
+    .map((p) => ({
+      state: String(p?.state || ''),
+      warehouse: p?.warehouse != null ? String(p.warehouse) : '',
+      qty: Number(p?.qty) || 0,
+    }))
+    .filter((p) => p.qty > 0 && p.state);
+}
+
 function mapStockRow(row) {
   const num = (v) => Number(v) || 0;
   const productId = row.product_id != null ? Number(row.product_id) : null;
@@ -94,8 +113,8 @@ function mapStockRow(row) {
     productName: row.product_name || '',
     externalSku: row.external_sku || '',
     wbVendorCode: row.wb_vendor_code || '',
-    warehouses: row.warehouses || '',
     snapshotAt: row.snapshot_at || null,
+    places: mapPlaces(row.places),
     qty: {
       mp_warehouse: num(row.qty_warehouse),
       inbound: num(row.qty_inbound),

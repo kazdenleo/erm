@@ -19,3 +19,44 @@
   font-weight: 600;
   border-top: 2px solid rgba(0, 0, 0, 0.12);
 }
+
+.mp-stocks__places {
+  margin-top: 4px;
+}
+
+.mp-stocks__places summary {
+  cursor: pointer;
+  color: #64748b;
+  font-size: 12px;
+  width: fit-content;
+}
+
+.mp-stocks__place-group {
+  margin-top: 8px;
+  max-width: 460px;
+}
+
+.mp-stocks__place-title,
+.mp-stocks__place-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.mp-stocks__place-title {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.mp-stocks__place-list {
+  margin: 2px 0 0;
+  padding: 0 0 0 10px;
+  list-style: none;
+}
+
+.mp-stocks__place-list li {
+  font-size: 12px;
+  font-weight: 400;
+  color: #475569;
+  padding: 1px 0;
+}
