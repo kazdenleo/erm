@@ -123,6 +123,7 @@ describe('navSectionKeyForPath', () => {
     expect(navSectionKeyForPath('/analytics/hypotheses')).toBe('card_work');
     expect(navSectionKeyForPath('/card-work/hypotheses')).toBe('card_work');
     expect(navSectionKeyForPath('/analytics/sales')).toBe('analytics_sales');
+    expect(navSectionKeyForPath('/analytics/mp-stocks')).toBe('analytics_assortment');
     expect(navSectionKeyForPath('/card-work')).toBe('card_work');
   });
 });

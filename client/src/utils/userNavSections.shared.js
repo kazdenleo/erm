@@ -477,6 +477,7 @@ export function navSectionKeyForPath(pathname, search = '') {
   if (path.startsWith('/analytics/hypotheses')) return 'card_work';
   if (path.startsWith('/analytics/unit-economics')) return 'analytics_unit_economics';
   if (
+    path.startsWith('/analytics/mp-stocks') ||
     path.startsWith('/analytics/turnover') ||
     path.startsWith('/analytics/dead-stock') ||
     path.startsWith('/analytics/lost-revenue')

@@ -66,6 +66,87 @@ async function buildInventorySummaryPayload(req) {
   return { ok: true, data: out, comparisonNote: COMPARISON_NOTE };
 }
 
+function mapStockRow(row) {
+  const num = (v) => Number(v) || 0;
+  const productId = row.product_id != null ? Number(row.product_id) : null;
+  return {
+    marketplace: normMp(row.marketplace),
+    productId: Number.isFinite(productId) && productId > 0 ? productId : null,
+    matched: productId != null && productId > 0,
+    erpSku: row.erp_sku || '',
+    productName: row.product_name || '',
+    externalSku: row.external_sku || '',
+    wbVendorCode: row.wb_vendor_code || '',
+    warehouses: row.warehouses || '',
+    snapshotAt: row.snapshot_at || null,
+    qty: {
+      mp_warehouse: num(row.qty_warehouse),
+      inbound: num(row.qty_inbound),
+      to_customer: num(row.qty_to_customer),
+      returning: num(row.qty_returning),
+      blocked: num(row.qty_blocked),
+      total: num(row.qty_total),
+    },
+    cost: {
+      mp_warehouse: num(row.cost_warehouse),
+      inbound: num(row.cost_inbound),
+      to_customer: num(row.cost_to_customer),
+      returning: num(row.cost_returning),
+      blocked: num(row.cost_blocked),
+      total: num(row.cost_total),
+    },
+  };
+}
+
+export async function getStockReport(req, res) {
+  const profileId = req.user?.profileId ?? null;
+  const orgHeader = req.get('x-organization-id') || req.get('X-Organization-Id');
+  const organizationId = orgHeader != null && String(orgHeader).trim() !== '' ? Number(orgHeader) : null;
+  const mpRaw = String(req.query?.marketplace || 'all').trim().toLowerCase();
+  const marketplace = mpRaw === 'all' || mpRaw === '' ? null : normMp(mpRaw);
+  if (marketplace && !MARKETPLACES.includes(marketplace)) {
+    return res.status(400).json({ ok: false, message: 'Неизвестный маркетплейс' });
+  }
+  const q = String(req.query?.q || '').trim().slice(0, 120);
+  const matchRaw = String(req.query?.match || 'all').trim().toLowerCase();
+  const match = matchRaw === 'matched' || matchRaw === 'unmatched' ? matchRaw : 'all';
+
+  const invRepo = repositoryFactory.getMarketplaceInventorySnapshotsRepository();
+  const rowsRaw = await invRepo.listLatestStockByProduct({
+    profileId,
+    organizationId,
+    marketplace,
+    q,
+    match,
+  });
+  const rows = rowsRaw.map(mapStockRow);
+  const summary = rows.reduce(
+    (acc, row) => {
+      acc.qty += row.qty.total;
+      acc.cost += row.cost.total;
+      acc.products += 1;
+      if (!row.matched) acc.unmatchedQty += row.qty.total;
+      return acc;
+    },
+    { qty: 0, cost: 0, products: 0, unmatchedQty: 0 }
+  );
+  const snapshots = [];
+  const seen = new Set();
+  for (const row of rows) {
+    if (seen.has(row.marketplace)) continue;
+    seen.add(row.marketplace);
+    snapshots.push({ marketplace: row.marketplace, createdAt: row.snapshotAt });
+  }
+  return res.json({
+    ok: true,
+    snapshots,
+    summary,
+    rows,
+    note:
+      'Штуки — из последнего снимка API маркетплейса (склад, поставки, путь к клиенту, возвраты, проблемные). Рубли — штуки × себестоимость карточки, только если артикул снимка нашёлся в каталоге.',
+  });
+}
+
 export async function getSummary(req, res) {
   const canManage =
     req.user?.role === 'admin' ||

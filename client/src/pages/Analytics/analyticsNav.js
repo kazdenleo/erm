@@ -60,6 +60,12 @@ export const ANALYTICS_GROUPS = [
         sectionKey: 'analytics_assortment',
       },
       {
+        to: '/analytics/mp-stocks',
+        label: 'Остатки МП',
+        description: 'Склад, поставки, путь к клиенту и себестоимость по товарам',
+        sectionKey: 'analytics_assortment',
+      },
+      {
         to: '/analytics/dead-stock',
         label: 'Неликвиды',
         description: 'Товары без продаж и замороженные деньги',

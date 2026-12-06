@@ -185,6 +185,146 @@ export class MarketplaceInventorySnapshotsRepositoryPG {
     );
     return res.rows?.[0] || null;
   }
+
+  /**
+   * Строки последнего снапшота по каждому МП, сведённые к товару.
+   * Штуки — все строки API. Себестоимость — quantity × products.cost, если SKU сопоставился.
+   */
+  async listLatestStockByProduct({
+    profileId = null,
+    organizationId = null,
+    marketplace = null,
+    q = '',
+    match = 'all',
+  } = {}) {
+    const mp = marketplace != null && String(marketplace).trim() !== '' ? String(marketplace).trim().toLowerCase() : null;
+    const queryText = String(q || '').trim();
+    const like = queryText ? `%${queryText}%` : null;
+    const matchMode = match === 'matched' || match === 'unmatched' ? match : 'all';
+    const res = await query(
+      `
+      WITH latest AS (
+        SELECT DISTINCT ON (marketplace)
+          id, marketplace, created_at
+        FROM marketplace_inventory_snapshots
+        WHERE ($1::bigint IS NULL OR profile_id = $1::bigint)
+          AND ($2::bigint IS NULL OR organization_id = $2::bigint)
+          AND ($3::text IS NULL OR marketplace = $3::text)
+        ORDER BY marketplace, created_at DESC, id DESC
+      ),
+      lined AS (
+        SELECT
+          s.marketplace,
+          s.created_at AS snapshot_at,
+          l.state,
+          TRIM(l.external_sku) AS external_sku,
+          NULLIF(TRIM(l.warehouse_name), '') AS warehouse_name,
+          NULLIF(TRIM(l.wb_vendor_code), '') AS wb_vendor_code,
+          GREATEST(0, l.quantity) AS quantity,
+          m.product_id,
+          m.erp_sku,
+          m.product_name,
+          COALESCE(m.cost, 0)::numeric AS cost
+        FROM marketplace_inventory_snapshot_lines l
+        JOIN latest s ON s.id = l.snapshot_id
+        LEFT JOIN LATERAL (
+          SELECT
+            p.id AS product_id,
+            NULLIF(TRIM(p.sku), '') AS erp_sku,
+            NULLIF(TRIM(p.name), '') AS product_name,
+            COALESCE(p.cost, 0)::numeric AS cost
+          FROM product_skus ps
+          JOIN products p ON p.id = ps.product_id
+          WHERE ps.marketplace = CASE lower(s.marketplace)
+              WHEN 'wildberries' THEN 'wb'
+              WHEN 'yandex' THEN 'ym'
+              ELSE lower(s.marketplace)
+            END
+            AND (
+              TRIM(ps.sku) = TRIM(l.external_sku)
+              OR (
+                lower(s.marketplace) = 'ozon'
+                AND NULLIF(ps.marketplace_product_id, 0) IS NOT NULL
+                AND TRIM(l.external_sku) ~ '^[0-9]+$'
+                AND ps.marketplace_product_id = TRIM(l.external_sku)::bigint
+              )
+              OR (
+                lower(s.marketplace) = 'wildberries'
+                AND (
+                  TRIM(ps.sku) = NULLIF(split_part(TRIM(l.external_sku), ':', 1), '')
+                  OR (
+                    NULLIF(split_part(TRIM(l.external_sku), ':', 2), '') IS NOT NULL
+                    AND TRIM(ps.sku) = NULLIF(split_part(TRIM(l.external_sku), ':', 2), '')
+                  )
+                  OR (
+                    NULLIF(TRIM(REGEXP_REPLACE(TRIM(ps.sku), '^.*?([0-9]+)$', '\\1')), '') IS NOT NULL
+                    AND (
+                      TRIM(REGEXP_REPLACE(TRIM(ps.sku), '^.*?([0-9]+)$', '\\1')) = NULLIF(split_part(TRIM(l.external_sku), ':', 1), '')
+                      OR (
+                        NULLIF(split_part(TRIM(l.external_sku), ':', 2), '') IS NOT NULL
+                        AND TRIM(REGEXP_REPLACE(TRIM(ps.sku), '^.*?([0-9]+)$', '\\1')) = NULLIF(split_part(TRIM(l.external_sku), ':', 2), '')
+                      )
+                    )
+                  )
+                  OR (
+                    NULLIF(TRIM(l.wb_vendor_code), '') IS NOT NULL
+                    AND LOWER(TRIM(ps.sku)) = LOWER(TRIM(l.wb_vendor_code))
+                  )
+                )
+              )
+            )
+          ORDER BY (COALESCE(p.cost, 0) > 0) DESC, p.id
+          LIMIT 1
+        ) m ON TRUE
+        WHERE l.quantity <> 0
+      )
+      SELECT
+        marketplace,
+        MAX(snapshot_at) AS snapshot_at,
+        product_id,
+        MAX(erp_sku) AS erp_sku,
+        MAX(product_name) AS product_name,
+        MIN(external_sku) AS external_sku,
+        MAX(wb_vendor_code) AS wb_vendor_code,
+        string_agg(DISTINCT warehouse_name, ', ' ORDER BY warehouse_name) AS warehouses,
+        COALESCE(SUM(quantity) FILTER (WHERE state = 'mp_warehouse'), 0)::int AS qty_warehouse,
+        COALESCE(SUM(quantity) FILTER (WHERE state = 'inbound'), 0)::int AS qty_inbound,
+        COALESCE(SUM(quantity) FILTER (WHERE state = 'to_customer'), 0)::int AS qty_to_customer,
+        COALESCE(SUM(quantity) FILTER (WHERE state = 'returning'), 0)::int AS qty_returning,
+        COALESCE(SUM(quantity) FILTER (WHERE state = 'blocked'), 0)::int AS qty_blocked,
+        COALESCE(SUM(quantity * cost) FILTER (WHERE state = 'mp_warehouse'), 0)::numeric(14,2) AS cost_warehouse,
+        COALESCE(SUM(quantity * cost) FILTER (WHERE state = 'inbound'), 0)::numeric(14,2) AS cost_inbound,
+        COALESCE(SUM(quantity * cost) FILTER (WHERE state = 'to_customer'), 0)::numeric(14,2) AS cost_to_customer,
+        COALESCE(SUM(quantity * cost) FILTER (WHERE state = 'returning'), 0)::numeric(14,2) AS cost_returning,
+        COALESCE(SUM(quantity * cost) FILTER (WHERE state = 'blocked'), 0)::numeric(14,2) AS cost_blocked,
+        COALESCE(SUM(quantity), 0)::int AS qty_total,
+        COALESCE(SUM(quantity * cost), 0)::numeric(14,2) AS cost_total
+      FROM lined
+      WHERE ($4::text IS NULL OR (
+          COALESCE(erp_sku, '') ILIKE $4
+          OR COALESCE(product_name, '') ILIKE $4
+          OR COALESCE(external_sku, '') ILIKE $4
+          OR COALESCE(wb_vendor_code, '') ILIKE $4
+        ))
+        AND (
+          $5::text = 'all'
+          OR ($5::text = 'matched' AND product_id IS NOT NULL)
+          OR ($5::text = 'unmatched' AND product_id IS NULL)
+        )
+      GROUP BY marketplace, product_id, CASE WHEN product_id IS NULL THEN external_sku ELSE '' END
+      ORDER BY cost_total DESC, qty_total DESC
+      LIMIT 8000
+      `,
+      [
+        profileId != null ? Number(profileId) : null,
+        organizationId != null ? Number(organizationId) : null,
+        mp,
+        like,
+        matchMode,
+      ]
+    );
+    return res.rows || [];
+  }
 }
 
 export default new MarketplaceInventorySnapshotsRepositoryPG();

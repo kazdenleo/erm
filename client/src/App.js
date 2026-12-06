@@ -36,6 +36,7 @@ import { CategorySalesAnalytics } from './pages/Analytics/CategorySalesAnalytics
 import { AbcSalesAnalytics } from './pages/Analytics/AbcSalesAnalytics/AbcSalesAnalytics';
 import { ProductDynamics } from './pages/Analytics/ProductDynamics/ProductDynamics';
 import { ProductTurnover } from './pages/Analytics/ProductTurnover/ProductTurnover';
+import { MarketplaceStocks } from './pages/Analytics/MarketplaceStocks/MarketplaceStocks';
 import { LostRevenue } from './pages/Analytics/LostRevenue/LostRevenue';
 import { ReturnsAnalytics } from './pages/Analytics/ReturnsAnalytics/ReturnsAnalytics';
 import { DeadStock } from './pages/Analytics/DeadStock/DeadStock';
@@ -291,6 +292,7 @@ function App() {
             <Route path="categories" element={<CategorySalesAnalytics />} />
             <Route path="abc" element={<AbcSalesAnalytics />} />
             <Route path="dynamics" element={<ProductDynamics />} />
+            <Route path="mp-stocks" element={<MarketplaceStocks />} />
             <Route path="turnover" element={<ProductTurnover />} />
             <Route path="lost-revenue" element={<LostRevenue />} />
             <Route path="returns" element={<ReturnsAnalytics />} />
