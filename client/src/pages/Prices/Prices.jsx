@@ -1752,8 +1752,8 @@ export function Prices() {
           if (priceModal.marketplace === 'ozon') {
             enriched = enrichOzonCalculatorFromProduct(enriched, priceModal.product);
           }
-          if (priceModal.marketplace === 'wb' && wbLocalizationIndex != null) {
-            enriched = { ...enriched, logistics_localization_index: wbLocalizationIndex };
+          if (priceModal.marketplace === 'wb') {
+            enriched = { ...enriched, logistics_localization_index: 1 };
           }
           return enriched;
         })()}

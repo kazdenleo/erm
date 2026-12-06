@@ -1833,7 +1833,7 @@ class IntegrationsService {
 
   /**
    * Тарифы возвратов WB (GET /api/v1/tariffs/return) — отдельно от box.
-   * Для мин. цены обратной логистики сейчас используем базовый тариф box (см. computeWbReturnAmount).
+   * Мин. цена берёт доставку возврата на ПВЗ (deliveryDumpSupOffice*), не плоский returnExpr.
    */
   async getWildberriesReturnTariffs(date = null, opts = {}) {
     const scope = this._normalizeIntegrationScope(opts);

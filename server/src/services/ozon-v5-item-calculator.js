@@ -163,6 +163,7 @@ export async function applyOzonV5ItemToCalculator(item, offer_id, client_id, api
         commissions.fbo_direct_flow_trans_min_amount,
         commissions.fbo_direct_flow_trans_max_amount
       );
+      const fboFulfillment = parseOzonTariff(commissions.fbo_fulfillment_amount) || 0;
       calculatorData.commissions.FBO = {
         percent: parseFloat(fboPercent || 0),
         value: 0,
@@ -170,6 +171,7 @@ export async function applyOzonV5ItemToCalculator(item, offer_id, client_id, api
         return_amount: parseFloat(commissions.fbo_return_flow_amount || 0),
         direct_flow_trans_amount: fboDirectFlow !== null ? fboDirectFlow : 0,
         direct_flow_trans_amount_max: fboDirectFlowMax !== null ? fboDirectFlowMax : 0,
+        fulfillment_amount: fboFulfillment,
       };
       if (fboDirectFlow != null && fboDirectFlow > 0) {
         calculatorData.logistics_cost_fbo = fboDirectFlow;
@@ -177,6 +179,21 @@ export async function applyOzonV5ItemToCalculator(item, offer_id, client_id, api
       if (fboDirectFlowMax != null && fboDirectFlowMax > 0) {
         calculatorData.logistics_cost_fbo_max = fboDirectFlowMax;
       }
+    }
+
+    const rfbsPercentRaw =
+      commissions.sales_percent_rfbs ?? commissions.rfbs_sales_percent ?? commissions.rfbs_percent;
+    const rfbsPercent = parseOzonTariff(rfbsPercentRaw);
+    if (rfbsPercent != null && rfbsPercent > 0) {
+      const fbs = calculatorData.commissions.FBS || {};
+      calculatorData.commissions.RFBS = {
+        percent: rfbsPercent,
+        value: 0,
+        delivery_amount: Number(fbs.delivery_amount) || parseFloat(commissions.fbs_deliv_to_customer_amount || 0),
+        return_amount: Number(fbs.return_amount) || parseFloat(commissions.fbs_return_flow_amount || 0),
+        first_mile_amount: Number(fbs.first_mile_amount) || 0,
+        direct_flow_trans_amount: Number(fbs.direct_flow_trans_amount) || 0,
+      };
     }
 
     if (!calculatorData.commissions.FBS && !calculatorData.commissions.FBO && Object.keys(commissions).length > 0) {

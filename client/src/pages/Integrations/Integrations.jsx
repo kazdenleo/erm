@@ -1082,14 +1082,12 @@ function MarketplacesTab({
             <input
               type="number"
               className="input"
-              value={formData.localization_index ?? ''}
-              onChange={(e) => handleChange('localization_index', e.target.value)}
-              placeholder="1"
-              min="0.01"
-              step="0.01"
+              value={1}
+              disabled
+              readOnly
             />
             <small style={{color: 'var(--muted)', fontSize: '12px', marginTop: '4px', display: 'block'}}>
-              Множитель логистики WB в мин. цене: (база + литр × доп.) × ИЛ. Пусто = 1. Из API тарифов не приходит — задаётся вручную.
+              С 16 ноября 2026 у Wildberries индекс равен 1,00 для всех поставок. В мин. цене логистика больше не умножается.
             </small>
           </div>
           <div className="field">

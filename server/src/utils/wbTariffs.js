@@ -156,16 +156,16 @@ export function computeWbVolumeBaseTariff(base, liter, volumeLiters = 0) {
 }
 
 /**
- * Прямая логистика WB для мин. цены:
- * (база + литр × доп.) × индекс_локализации.
- * Коэффициент склада уже входит в boxDelivery* выбранного склада. ИЛ — из настроек.
- * @param {number} [localizationIndex=1] — ИЛ; в /tariffs/box нет, по умолчанию 1
+ * Прямая логистика WB для мин. цены: база + литр × доп. литры.
+ * Коэффициент склада уже входит в boxDelivery* выбранного склада.
+ * Индекс локализации с 16.11.2026 равен 1,00 для всех поставок FBW — не умножаем.
+ * @param {number} [_localizationIndex] — игнорируется, оставлен для старых вызовов
  */
 export function computeWbLogisticsCost(
   boxTariffRow,
   volumeLiters = 0,
   scheme = 'fbo',
-  localizationIndex = 1
+  _localizationIndex = 1
 ) {
   const requested = String(scheme).toLowerCase() === 'fbs' ? 'fbs' : 'fbo';
   let picked = pickWbSchemeTariff(boxTariffRow, requested);
@@ -184,8 +184,6 @@ export function computeWbLogisticsCost(
       source: null,
     };
   }
-  const il = Number(localizationIndex);
-  const loc = Number.isFinite(il) && il > 0 ? il : 1;
   const volumeCost = computeWbVolumeBaseTariff(picked.rawBase, picked.rawLiter, volumeLiters);
   return {
     base: picked.rawBase,
@@ -193,9 +191,9 @@ export function computeWbLogisticsCost(
     coef: picked.coef,
     rawBase: picked.rawBase,
     rawLiter: picked.rawLiter,
-    localizationIndex: loc,
+    localizationIndex: 1,
     source: picked.source,
-    cost: Math.round(volumeCost * loc * 100) / 100,
+    cost: volumeCost,
   };
 }
 
@@ -228,10 +226,17 @@ export function pickWbDefaultBoxWarehouse(warehouseList) {
 }
 
 /**
- * Обратная доставка WB для мин. цены (отказ/невыкуп):
- * только базовый тариф box по объёму — без коэффициента склада и без ИЛ.
+ * Обратная доставка WB (отказ/невыкуп) из /tariffs/return:
+ * deliveryDumpSupOfficeBase + литр (доставка на ПВЗ).
+ * Плоская deliveryDumpSupReturnExpr (невостребованный возврат на склад) не используется.
+ * Если строки возврата нет — запасной вариант: прямой тариф box по объёму.
  */
 export function computeWbReturnAmount(boxTariffRow, volumeLiters = 0, fallback = null, preferredScheme = null) {
+  const officeBase = parseWbTariffAmount(boxTariffRow?.deliveryDumpSupOfficeBase);
+  const officeLiter = parseWbTariffAmount(boxTariffRow?.deliveryDumpSupOfficeLiter);
+  if (officeBase > 0) {
+    return computeWbVolumeBaseTariff(officeBase, officeLiter, volumeLiters);
+  }
   const schemes = preferredScheme
     ? [String(preferredScheme).toLowerCase() === 'fbs' ? 'fbs' : 'fbo']
     : ['fbo', 'fbs'];

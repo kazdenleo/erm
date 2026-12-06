@@ -127,8 +127,8 @@ export function calculateMinPrice(
       precomputedRaw != null && precomputedRaw !== '' && Number.isFinite(Number(precomputedRaw))
         ? Number(precomputedRaw)
         : null;
-    let il = Number(calculator.logistics_localization_index);
-    if (!(Number.isFinite(il) && il > 0)) il = 1;
+    // ИЛ WB с 16.11.2026 = 1 для всех поставок. Старый кэш с индексом > 1 не умножаем.
+    const il = 1;
     if (base != null) {
       const volume = resolveEffectiveVolumeLiters(calculator, product, marketplace) || 0;
       let volumeCost;
@@ -150,11 +150,13 @@ export function calculateMinPrice(
     }
   } else if (marketplace === 'ozon' && priceScheme === 'FBO') {
     // FBO: логистика склада Ozon — из FBO direct_flow, иначе 0 (доставка покупателю уже в commission.delivery_amount)
-    const fboLog =
+    const fboDirect =
       commission.direct_flow_trans_amount != null
         ? Number(commission.direct_flow_trans_amount)
         : (calculator.logistics_cost_fbo != null ? Number(calculator.logistics_cost_fbo) : 0);
-    logisticsCost = Number.isFinite(fboLog) ? fboLog : 0;
+    const fboFulfillment = Number(commission.fulfillment_amount) || 0;
+    const fboLog = (Number.isFinite(fboDirect) ? fboDirect : 0) + fboFulfillment;
+    logisticsCost = fboLog;
     if (logisticsCost > 0) logisticsCost = Math.round(logisticsCost);
   } else {
     logisticsCost = (calculator.logistics_cost != null) ? Number(calculator.logistics_cost) : 0;

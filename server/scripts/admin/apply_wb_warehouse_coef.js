@@ -35,7 +35,7 @@ function usesSgtRate(calc, suffix) {
 function applyRates(calc, suffix, rates) {
   if (!usesSgtRate(calc, suffix)) return false;
   const vol = Number(calc.volume_weight) || 0;
-  const il = Number(calc.logistics_localization_index) > 0 ? Number(calc.logistics_localization_index) : 1;
+  const il = 1;
   calc[`logistics_base${suffix}`] = rates.base;
   calc[`logistics_liter${suffix}`] = rates.liter;
   calc[`logistics_raw_base${suffix}`] = rates.base;

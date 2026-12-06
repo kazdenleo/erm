@@ -5,7 +5,7 @@
  * node scripts/admin/recalc_wb_min_after_il.js
  */
 import { query, closePool } from '../../src/config/database.js';
-import { computeWbVolumeBaseTariff, resolveWbLocalizationIndex } from '../../src/utils/wbTariffs.js';
+import { computeWbVolumeBaseTariff } from '../../src/utils/wbTariffs.js';
 import pricesService from '../../src/services/prices.service.js';
 import { pushForProduct } from '../../src/services/marketplaceMinPricePush.service.js';
 import integrationsService from '../../src/services/integrations.service.js';
@@ -38,7 +38,8 @@ function recomputeLogistics(calc, il) {
 
 async function main() {
   const wbCfg = await integrationsService.getMarketplaceConfig('wildberries', { profileId: 1 });
-  const il = resolveWbLocalizationIndex(wbCfg?.localization_index);
+  // С 16.11.2026 индекс локализации WB = 1 для всех поставок.
+  const il = 1;
   console.log('IL', il, 'raw', wbCfg?.localization_index);
 
   const res = await query(

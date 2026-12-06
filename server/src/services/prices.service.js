@@ -38,7 +38,6 @@ import {
   computeWbLogisticsCost,
   pickWbDefaultBoxWarehouse,
   parseWbTariffAmount,
-  resolveWbLocalizationIndex,
 } from '../utils/wbTariffs.js';
 import { normalizeMarketplaceSku } from '../utils/marketplaceSku.js';
 import {
@@ -2093,13 +2092,8 @@ class PricesService {
 
     const boxRow = await this._resolveWbBoxTariffRow(integrationScope, calculator);
 
-    let localizationIndex = resolveWbLocalizationIndex(calculator.logistics_localization_index);
-    try {
-      const wbCfg = await integrationsService.getMarketplaceConfig('wildberries', integrationScope || {});
-      localizationIndex = resolveWbLocalizationIndex(wbCfg?.localization_index);
-    } catch {
-      /* keep calculator / default */
-    }
+    // С 16.11.2026 индекс локализации WB = 1 для всех поставок FBW.
+    const localizationIndex = 1;
 
     const vol = Number(volumeLiters) || Number(calculator.volume_weight) || 0;
     const fboLog = computeWbLogisticsCost(boxRow, vol, 'fbo', localizationIndex);
@@ -2128,13 +2122,25 @@ class PricesService {
                   }
                 : null;
 
-    const returnFbo = computeWbReturnAmount(boxRow, vol, fallbackBase, 'fbo');
-    const returnFbs = computeWbReturnAmount(boxRow, vol, fallbackBase, 'fbs');
+    let returnRow = calculator.returnTariffs || null;
+    try {
+      const returnData = await integrationsService.ensureWildberriesReturnTariffs(integrationScope || {});
+      const returnList = extractWbWarehouseList(returnData);
+      const label = wbTariffWarehouseLabel(boxRow);
+      const matched = label ? findWbTariffWarehouse(returnList, label) : null;
+      returnRow = matched || returnList[0] || returnRow;
+    } catch {
+      /* оставляем box-тариф как запасной вариант */
+    }
+    const returnSource = returnRow || boxRow;
+    const returnFbo = computeWbReturnAmount(returnSource, vol, fallbackBase, 'fbo');
+    const returnFbs = computeWbReturnAmount(returnSource, vol, fallbackBase, 'fbs');
     const returnAmount = returnFbo > 0 ? returnFbo : returnFbs;
 
     const next = {
       ...calculator,
       boxTariffs: boxRow || calculator.boxTariffs,
+      returnTariffs: returnRow || calculator.returnTariffs,
       logistics_localization_index: localizationIndex,
       logistics_cost: fboLog.cost,
       logistics_base: fboLog.base,
@@ -3419,8 +3425,9 @@ class PricesService {
         console.error(`[Prices Service] Error stack:`, dbError.stack);
       }
       
-      // FBO/FBS: (база + литр × доп.) × ИЛ. База склада из API уже с коэффициентом.
-      const localizationIndex = resolveWbLocalizationIndex(wbConfig?.localization_index);
+      // FBO/FBS: база + литр × доп. Коэффициент склада уже в суммах API.
+      // Индекс локализации с 16.11.2026 = 1, настройка localization_index больше не умножается.
+      const localizationIndex = 1;
       const box = selectedBoxTariffs || {};
       const fboLog = computeWbLogisticsCost(box, productVolume, 'fbo', localizationIndex);
       const fbsLog = computeWbLogisticsCost(box, productVolume, 'fbs', localizationIndex);
@@ -3599,9 +3606,11 @@ class PricesService {
       console.log(`[Prices Service]   FBO/FBW (Склад WB, paidStorageKgvp) ← used in min-price: ${fboPercent}%`);
       console.log(`[Prices Service]   FBS (Маркетплейс, kgvpMarketplace) reference: ${fbsPercent}%`);
       
-      // Обратная доставка (отказ/невыкуп) = базовый тариф box по объёму, не returnExpr 250₽
-      const wbReturnAmountFbo = computeWbReturnAmount(selectedBoxTariffs, productVolume, null, 'fbo');
-      const wbReturnAmountFbs = computeWbReturnAmount(selectedBoxTariffs, productVolume, null, 'fbs');
+      // Обратная доставка (отказ/невыкуп) — /tariffs/return, доставка на ПВЗ.
+      // Если тарифа возврата нет, считаем по прямому box-тарифу того же объёма.
+      const returnSource = selectedReturnTariffs || selectedBoxTariffs;
+      const wbReturnAmountFbo = computeWbReturnAmount(returnSource, productVolume, null, 'fbo');
+      const wbReturnAmountFbs = computeWbReturnAmount(returnSource, productVolume, null, 'fbs');
       const wbReturnAmount = wbReturnAmountFbo > 0 ? wbReturnAmountFbo : wbReturnAmountFbs;
 
       const calculatorData = {
@@ -4016,8 +4025,26 @@ class PricesService {
       const ymProgram = String(options.sellingProgram || 'FBS').toUpperCase() === 'FBY' ? 'FBY' : 'FBS';
       // Предпочитаем официальный FEE категории (как в калькуляторе Яндекса / чипах),
       // а не относительный % с конкретного товара (часто совпадает с FBY / ниже).
-      const categoryFeePercent = await this._resolveYmCategoryFeePercent(ymCategoryId, ymProgram);
-      if (categoryFeePercent != null) {
+      const volumeLiters = resolveMarketplaceVolumeLiters(productRow, 'ym');
+      const apiFeePercent = feePercent;
+      // Спецтариф до конца 2026: цена ≤300 ₽ и объём ≤5 л — пакет ~42% уже включает
+      // размещение, доставку покупателю и среднюю милю. Категорийный FEE его не заменяет.
+      const specialPackage =
+        calcPrice > 0 &&
+        calcPrice <= 300 &&
+        volumeLiters != null &&
+        volumeLiters > 0 &&
+        volumeLiters <= 5 &&
+        apiFeePercent >= 40 &&
+        apiFeePercent <= 44;
+      const categoryFeePercent = specialPackage
+        ? null
+        : await this._resolveYmCategoryFeePercent(ymCategoryId, ymProgram);
+      if (specialPackage) {
+        logger.info(
+          `[Prices Service] YM special package ≤300₽/≤5л: FEE ${apiFeePercent}% includes delivery and middle mile`
+        );
+      } else if (categoryFeePercent != null) {
         if (Math.abs(categoryFeePercent - feePercent) > 0.05) {
           logger.info(
             `[Prices Service] YM FEE override: product=${feePercent}% → category ${ymProgram}=${categoryFeePercent}% (cat ${ymCategoryId})`
@@ -4045,16 +4072,20 @@ class PricesService {
 
       const agencyValueType = getValueType(agencyTariff);
       const agencyValueNum = getValueNum(agencyTariff);
-      const deliveryAmount = (deliveryTariff?.amount ?? 0) + (crossRegionalTariff?.amount ?? 0) + (expressDeliveryTariff?.amount ?? 0);
-      const processingCost = sortingTariff?.amount ?? 0;
-      const logisticsCost = middleMileTariff?.amount ?? 0;
+      const bookingTariff = byType('ITEM_BOOKING');
+      const bookingAmount = Number(bookingTariff?.amount) || 0;
+      const deliveryAmount = specialPackage
+        ? 0
+        : (deliveryTariff?.amount ?? 0) + (crossRegionalTariff?.amount ?? 0) + (expressDeliveryTariff?.amount ?? 0);
+      const processingCost = (sortingTariff?.amount ?? 0) + bookingAmount;
+      const logisticsCost = specialPackage ? 0 : (middleMileTariff?.amount ?? 0);
 
-      const deliveryValueType = getValueType(deliveryTariff);
-      const deliveryValueNum = getValueNum(deliveryTariff);
-      const crossRegionalValueType = getValueType(crossRegionalTariff);
-      const crossRegionalValueNum = getValueNum(crossRegionalTariff);
-      const expressValueType = getValueType(expressDeliveryTariff);
-      const expressValueNum = getValueNum(expressDeliveryTariff);
+      const deliveryValueType = specialPackage ? 'absolute' : getValueType(deliveryTariff);
+      const deliveryValueNum = specialPackage ? 0 : getValueNum(deliveryTariff);
+      const crossRegionalValueType = specialPackage ? 'absolute' : getValueType(crossRegionalTariff);
+      const crossRegionalValueNum = specialPackage ? 0 : getValueNum(crossRegionalTariff);
+      const expressValueType = specialPackage ? 'absolute' : getValueType(expressDeliveryTariff);
+      const expressValueNum = specialPackage ? 0 : getValueNum(expressDeliveryTariff);
 
       const feeAmountFromPercent =
         categoryFeePercent != null && calcPrice > 0
@@ -4081,7 +4112,7 @@ class PricesService {
         acquiring_amount_rub: agencyAmount,
         processing_cost: processingCost,
         logistics_cost: logisticsCost,
-        volume_weight: resolveMarketplaceVolumeLiters(productRow, 'ym'),
+        volume_weight: volumeLiters,
         marketplace: 'ym',
         ...(categoryFeePercent != null ? { fee_source: 'ym_category_tariff' } : {}),
         ymTariffs: {
@@ -4099,11 +4130,14 @@ class PricesService {
             value: paymentTransferValueNum,
             ...(paymentTransferPercentOverride != null ? { fromSettings: true } : {}),
           },
-          DELIVERY_TO_CUSTOMER: { name: 'Доставка покупателю', amount: Number(deliveryTariff?.amount) || 0, valueType: deliveryValueType, value: deliveryValueNum },
-          CROSSREGIONAL_DELIVERY: { name: 'Доставка в регион/город/населённый пункт', amount: Number(crossRegionalTariff?.amount) || 0, valueType: crossRegionalValueType, value: crossRegionalValueNum },
-          EXPRESS_DELIVERY: { name: 'Экспресс-доставка покупателю', amount: Number(expressDeliveryTariff?.amount) || 0, valueType: expressValueType, value: expressValueNum },
+          DELIVERY_TO_CUSTOMER: { name: 'Доставка покупателю', amount: specialPackage ? 0 : Number(deliveryTariff?.amount) || 0, valueType: deliveryValueType, value: deliveryValueNum },
+          CROSSREGIONAL_DELIVERY: { name: 'Доставка в регион/город/населённый пункт', amount: specialPackage ? 0 : Number(crossRegionalTariff?.amount) || 0, valueType: crossRegionalValueType, value: crossRegionalValueNum },
+          EXPRESS_DELIVERY: { name: 'Экспресс-доставка покупателю', amount: specialPackage ? 0 : Number(expressDeliveryTariff?.amount) || 0, valueType: expressValueType, value: expressValueNum },
           SORTING: { name: 'Обработка заказа', amount: sortingTariff?.amount ?? 0 },
-          MIDDLE_MILE: { name: 'Средняя миля', amount: middleMileTariff?.amount ?? 0 }
+          MIDDLE_MILE: { name: 'Средняя миля', amount: specialPackage ? 0 : (middleMileTariff?.amount ?? 0) },
+          ...(bookingAmount > 0
+            ? { ITEM_BOOKING: { name: 'Бронирование товара', amount: bookingAmount } }
+            : {}),
         },
         rawTariffs: tariffs.map(t => ({ type: t.type, amount: t.amount, currency: t.currency, parameters: t.parameters }))
       };

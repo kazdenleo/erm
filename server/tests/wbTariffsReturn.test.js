@@ -78,16 +78,28 @@ describe('WB reverse delivery (return_amount)', () => {
     expect(picked.warehouseName).toBe('Свой склад РФ');
   });
 
-  test('localization index multiplies volume tariff when set', () => {
+  test('localization index is not applied (WB IL = 1 since 16 Nov 2026)', () => {
     const row = {
       boxDeliveryMarketplaceBase: '46',
       boxDeliveryMarketplaceLiter: '14',
       boxDeliveryMarketplaceCoefExpr: '100',
     };
     const log = computeWbLogisticsCost(row, 1.8, 'fbs', 1.2);
-    // ceil(0.8)=1 → (46+14)×1.2 = 72
-    expect(log.cost).toBe(72);
-    expect(log.localizationIndex).toBe(1.2);
+    // ceil(0.8)=1 → 46+14 = 60, индекс из аргумента игнорируется
+    expect(log.cost).toBe(60);
+    expect(log.localizationIndex).toBe(1);
+  });
+
+  test('return tariff uses office base+liter, not flat returnExpr', () => {
+    const row = {
+      deliveryDumpSupOfficeBase: '33',
+      deliveryDumpSupOfficeLiter: '8',
+      deliveryDumpSupReturnExpr: '250',
+      boxDeliveryMarketplaceBase: '46',
+      boxDeliveryMarketplaceLiter: '14',
+    };
+    // 33 + 8×ceil(1.7) = 49
+    expect(computeWbReturnAmount(row, 2.7)).toBe(49);
   });
 
   test('coef "-" defaults to 100%', () => {

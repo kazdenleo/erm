@@ -228,7 +228,6 @@ function PriceDetailsModalInner({
   priceScheme = null,
   wbAcquiringPercent = null,
   wbGemServicesPercent = null,
-  wbLocalizationIndex = null,
   wbSppPercent = null,
   ozonSppPercent = null,
   ymSppPercent = null,
@@ -610,15 +609,8 @@ function PriceDetailsModalInner({
     ?? toFiniteNumber(resolvedCalculatorData.logistics_liter);
   const wbLogisticsPrecomputed = toFiniteNumber(resolvedCalculatorData[`logistics_cost_${wbSchemeKey}`])
     ?? toFiniteNumber(resolvedCalculatorData.logistics_cost);
-  const wbLocalizationFromSettings = wbLocalizationIndex != null && wbLocalizationIndex !== '';
-  let wbLogisticsLocalizationIndex = 1;
-  if (wbLocalizationFromSettings) {
-    const n = Number(wbLocalizationIndex);
-    wbLogisticsLocalizationIndex = Number.isFinite(n) && n > 0 ? n : 1;
-  } else {
-    const n = Number(resolvedCalculatorData.logistics_localization_index);
-    wbLogisticsLocalizationIndex = Number.isFinite(n) && n > 0 ? n : 1;
-  }
+  // ИЛ WB с 16.11.2026 = 1. Настройка и старый кэш больше не умножают логистику.
+  const wbLogisticsLocalizationIndex = 1;
   if (marketplace === 'wb' && wbLogisticsBase != null) {
     const volume = resolveEffectiveVolumeLiters(resolvedCalculatorData, product, marketplace) || 0;
     const liter = wbLogisticsLiter ?? 0;
@@ -642,7 +634,8 @@ function PriceDetailsModalInner({
       const fboMin = toFiniteNumber(commission.direct_flow_trans_amount)
         ?? toFiniteNumber(resolvedCalculatorData.logistics_cost_fbo)
         ?? 0;
-      logisticsCost = fboMin > 0 ? Math.round(fboMin) : 0;
+      const fboFulfillment = toFiniteNumber(commission.fulfillment_amount) ?? 0;
+      logisticsCost = fboMin + fboFulfillment > 0 ? Math.round(fboMin + fboFulfillment) : 0;
       logisticsCostMax = toFiniteNumber(commission.direct_flow_trans_amount_max)
         ?? toFiniteNumber(resolvedCalculatorData.logistics_cost_fbo_max)
         ?? toFiniteNumber(ozonRaw.fbo_direct_flow_trans_max_amount);
@@ -1115,21 +1108,15 @@ function PriceDetailsModalInner({
                         const volume = productVolume;
                         const base = wbLogisticsBase;
                         const liter = wbLogisticsLiter ?? 0;
-                        const il = wbLogisticsLocalizationIndex;
                         if (!(base > 0) && !(liter > 0)) {
                           return '= 0 ₽ (в тарифах склада нет базовой ставки)';
                         }
-                        const ilSuffix = wbLocalizationFromSettings
-                          ? `ИЛ ${il} (настройки интеграции)`
-                          : `ИЛ ${il}`;
                         if (!volume || volume <= 1) {
-                          const withIl = Math.round(base * il * 100) / 100;
-                          return `= ${base.toFixed(2)} × ${ilSuffix} = ${withIl.toFixed(2)} ₽`;
+                          return `= ${base.toFixed(2)} ₽`;
                         }
                         const additionalLiters = Math.ceil(volume - 1);
-                        const volumeCost = base + liter * additionalLiters;
-                        const withIl = Math.round(volumeCost * il * 100) / 100;
-                        return `= (${base.toFixed(2)} + ${liter.toFixed(2)} × ${additionalLiters} л) × ${ilSuffix} = ${withIl.toFixed(2)} ₽`;
+                        const volumeCost = Math.round((base + liter * additionalLiters) * 100) / 100;
+                        return `= ${base.toFixed(2)} + ${liter.toFixed(2)} × ${additionalLiters} л = ${volumeCost.toFixed(2)} ₽`;
                       })()
                     : marketplace === 'ozon'
                       ? (() => {

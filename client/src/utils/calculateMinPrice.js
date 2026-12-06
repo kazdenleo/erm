@@ -103,7 +103,6 @@ export function wbLogisticsCostFromCalculator(calculator, product, priceScheme) 
   const precomputed =
     finiteOrNull(calculator?.[`logistics_cost_${scheme}`]) ??
     finiteOrNull(calculator?.logistics_cost);
-  const localizationIndex = resolveWbLocalizationIndex(calculator?.logistics_localization_index);
   const volume = resolveEffectiveVolumeLiters(calculator, product, 'wb') || 0;
   if (base != null) {
     let volumeCost;
@@ -111,7 +110,8 @@ export function wbLogisticsCostFromCalculator(calculator, product, priceScheme) 
     else if (volume > 0) volumeCost = base;
     else if (precomputed != null && precomputed > 0) return precomputed;
     else volumeCost = base;
-    return Math.round(volumeCost * localizationIndex * 100) / 100;
+    // ИЛ с 16.11.2026 = 1, даже если в кэше калькулятора лежит старый индекс.
+    return Math.round(volumeCost * 100) / 100;
   }
   return precomputed || 0;
 }
@@ -213,11 +213,13 @@ export function calculateMinPrice(
   if (marketplace === 'wb') {
     logisticsCost = wbLogisticsCostFromCalculator(calculator, product, priceScheme);
   } else if (marketplace === 'ozon' && priceScheme === 'FBO') {
-    const fboLog =
+    const fboDirect =
       commission.direct_flow_trans_amount != null
         ? Number(commission.direct_flow_trans_amount)
         : (calculator.logistics_cost_fbo != null ? Number(calculator.logistics_cost_fbo) : 0);
-    logisticsCost = Number.isFinite(fboLog) ? fboLog : 0;
+    const fboFulfillment = Number(commission.fulfillment_amount) || 0;
+    const fboLog = (Number.isFinite(fboDirect) ? fboDirect : 0) + fboFulfillment;
+    logisticsCost = fboLog;
     if (logisticsCost > 0) logisticsCost = Math.round(logisticsCost);
   } else {
     logisticsCost = (calculator.logistics_cost != null) ? Number(calculator.logistics_cost) : 0;
@@ -469,11 +471,8 @@ export function liveMinPriceForProduct(product, marketplace, scheme, opts = {}) 
       calculator = { ...calculator, acquiring: Number(opts.ozonAcquiringPercent) || 0 };
     }
   }
-  if (mp === 'wb' && opts.wbLocalizationIndex != null && opts.wbLocalizationIndex !== '') {
-    calculator = {
-      ...calculator,
-      logistics_localization_index: resolveWbLocalizationIndex(opts.wbLocalizationIndex),
-    };
+  if (mp === 'wb') {
+    calculator = { ...calculator, logistics_localization_index: 1 };
   }
 
   const cost = Number(product?.cost ?? product?.price ?? product?.base_price ?? 0) || 0;
@@ -518,11 +517,8 @@ export function liveNetProfitForProduct(product, marketplace, scheme, salePrice,
       calculator = { ...calculator, acquiring: Number(opts.ozonAcquiringPercent) || 0 };
     }
   }
-  if (mp === 'wb' && opts.wbLocalizationIndex != null && opts.wbLocalizationIndex !== '') {
-    calculator = {
-      ...calculator,
-      logistics_localization_index: resolveWbLocalizationIndex(opts.wbLocalizationIndex),
-    };
+  if (mp === 'wb') {
+    calculator = { ...calculator, logistics_localization_index: 1 };
   }
 
   const cost = Number(product?.cost ?? product?.price ?? product?.base_price ?? 0) || 0;
