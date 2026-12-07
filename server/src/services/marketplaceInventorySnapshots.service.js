@@ -37,6 +37,10 @@ function toInt(v) {
   return Math.trunc(n);
 }
 
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 async function fetchWbWarehousesInventory(apiKey) {
   const token = String(apiKey || '').trim();
   if (!token) return [];
@@ -391,17 +395,12 @@ async function fetchOzonProductIdSkus({ clientId, apiKey }) {
  * Аналитика остатков (актуальный метод; заменяет v2/analytics/stock_on_warehouses).
  * @see https://api-seller.ozon.ru/v1/analytics/stocks — до 100 SKU за запрос.
  */
-async function fetchOzonV1AnalyticsStocksAll({ clientId, apiKey, skus }) {
+async function ozonSellerPost({ clientId, apiKey, path, body }) {
   const cid = String(clientId || '').trim();
   const key = String(apiKey || '').trim();
-  const list = Array.isArray(skus) ? skus.map((s) => String(s).trim()).filter(Boolean) : [];
-  if (!cid || !key || list.length === 0) return [];
-
-  const allItems = [];
-  const chunk = 100;
-  for (let i = 0; i < list.length; i += chunk) {
-    const part = list.slice(i, i + chunk);
-    const r = await fetch('https://api-seller.ozon.ru/v1/analytics/stocks', {
+  let lastErr = null;
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    const r = await fetch(`https://api-seller.ozon.ru${path}`, {
       method: 'POST',
       headers: {
         'Client-Id': cid,
@@ -409,13 +408,80 @@ async function fetchOzonV1AnalyticsStocksAll({ clientId, apiKey, skus }) {
         'Content-Type': 'application/json',
         Accept: 'application/json',
       },
-      body: JSON.stringify({ skus: part }),
+      body: JSON.stringify(body),
     });
-    if (!r.ok) {
-      const t = await r.text().catch(() => '');
-      throw new Error(`Ozon v1/analytics/stocks failed: ${r.status} ${t.substring(0, 300)}`);
+    if (r.ok) return r.json();
+    const t = await r.text().catch(() => '');
+    lastErr = new Error(`Ozon ${path} failed: ${r.status} ${t.substring(0, 300)}`);
+    if (r.status !== 429 && r.status < 500) throw lastErr;
+    /* eslint-disable no-await-in-loop */
+    await sleep(600 * (attempt + 1));
+    /* eslint-enable no-await-in-loop */
+  }
+  throw lastErr;
+}
+
+function ozonAnalyticsSku(item) {
+  const direct = item?.sku ?? item?.SKU;
+  if (direct != null && String(direct).trim() !== '' && String(direct).trim() !== '0') {
+    return String(direct).trim();
+  }
+  const sources = Array.isArray(item?.sources) ? item.sources : [];
+  const preferred =
+    sources.find((s) => ['sds', 'fbo'].includes(String(s?.source || '').toLowerCase())) || sources[0];
+  const sku = preferred?.sku;
+  if (sku != null && String(sku).trim() !== '' && String(sku).trim() !== '0') return String(sku).trim();
+  return '';
+}
+
+/**
+ * /v1/analytics/stocks принимает SKU из карточки, не product_id из /v3/product/list.
+ * Чужой идентификатор отвечает 200 и пустым items — снимок тогда затирает реальные остатки.
+ */
+async function fetchOzonSkusForAnalytics({ clientId, apiKey, productIds }) {
+  const ids = (Array.isArray(productIds) ? productIds : [])
+    .map((id) => Number(id))
+    .filter((id) => Number.isFinite(id) && id > 0);
+  const skus = [];
+  const chunk = 1000;
+  for (let i = 0; i < ids.length; i += chunk) {
+    const part = ids.slice(i, i + chunk);
+    const data = await ozonSellerPost({
+      clientId,
+      apiKey,
+      path: '/v3/product/info/list',
+      body: { product_id: part },
+    });
+    const items = Array.isArray(data?.items)
+      ? data.items
+      : Array.isArray(data?.result?.items)
+        ? data.result.items
+        : [];
+    for (const item of items) {
+      const sku = ozonAnalyticsSku(item);
+      if (sku) skus.push(sku);
     }
-    const data = await r.json();
+    /* eslint-disable no-await-in-loop */
+    if (i + chunk < ids.length) await sleep(200);
+    /* eslint-enable no-await-in-loop */
+  }
+  return [...new Set(skus)];
+}
+
+async function fetchOzonV1AnalyticsStocksAll({ clientId, apiKey, skus }) {
+  const list = Array.isArray(skus) ? skus.map((s) => String(s).trim()).filter(Boolean) : [];
+  if (!String(clientId || '').trim() || !String(apiKey || '').trim() || list.length === 0) return [];
+
+  const allItems = [];
+  const chunk = 100;
+  for (let i = 0; i < list.length; i += chunk) {
+    const part = list.slice(i, i + chunk);
+    const data = await ozonSellerPost({
+      clientId,
+      apiKey,
+      path: '/v1/analytics/stocks',
+      body: { skus: part },
+    });
     const items = Array.isArray(data?.result?.items)
       ? data.result.items
       : Array.isArray(data?.items)
@@ -423,85 +489,74 @@ async function fetchOzonV1AnalyticsStocksAll({ clientId, apiKey, skus }) {
         : [];
     allItems.push(...items);
     /* eslint-disable no-await-in-loop */
-    if (i + chunk < list.length) await new Promise((res) => setTimeout(res, 150));
+    if (i + chunk < list.length) await sleep(400);
     /* eslint-enable no-await-in-loop */
   }
   return allItems;
 }
 
-/** Fallback: старый отчёт (может не совпадать с аналитикой ЛК) */
+/** Запасной отчёт, если analytics/stocks не отдал строки (лимит или пустой ответ на неверные id). */
 async function fetchOzonStockOnWarehouses({ clientId, apiKey }) {
-  const cid = String(clientId || '').trim();
-  const key = String(apiKey || '').trim();
-  if (!cid || !key) return [];
-
   const acc = [];
   const limit = 1000;
   let offset = 0;
-  for (let safety = 0; safety < 200; safety++) {
-    const r = await fetch('https://api-seller.ozon.ru/v2/analytics/stock_on_warehouses', {
-      method: 'POST',
-      headers: {
-        'Client-Id': cid,
-        'Api-Key': key,
-        'Content-Type': 'application/json',
-        Accept: 'application/json',
-      },
-      body: JSON.stringify({
-        limit,
-        offset,
-        warehouse_type: 'ALL',
-      }),
+  for (let safety = 0; safety < 200; safety += 1) {
+    const data = await ozonSellerPost({
+      clientId,
+      apiKey,
+      path: '/v2/analytics/stock_on_warehouses',
+      body: { limit, offset, warehouse_type: 'ALL' },
     });
-    if (!r.ok) {
-      const t = await r.text().catch(() => '');
-      throw new Error(`Ozon stock_on_warehouses failed: ${r.status} ${t.substring(0, 300)}`);
-    }
-    const data = await r.json();
-    const rows = data?.result?.rows;
-    const list = Array.isArray(rows) ? rows : [];
+    const list = Array.isArray(data?.result?.rows) ? data.result.rows : [];
     acc.push(...list);
     if (list.length < limit) break;
     offset += limit;
+    /* eslint-disable no-await-in-loop */
+    await sleep(200);
+    /* eslint-enable no-await-in-loop */
   }
   return acc;
 }
 
-async function fetchOzonReturnsList({ clientId, apiKey, status }) {
-  const cid = String(clientId || '').trim();
-  const key = String(apiKey || '').trim();
-  const st = String(status || '').trim();
-  if (!cid || !key || !st) return [];
-
-  const limit = 1000;
-  let offset = 0;
-  const acc = [];
-  for (let safety = 0; safety < 200; safety++) {
-    const r = await fetch('https://api-seller.ozon.ru/v1/returns/list', {
-      method: 'POST',
-      headers: {
-        'Client-Id': cid,
-        'Api-Key': key,
-        'Content-Type': 'application/json',
-        Accept: 'application/json',
-      },
-      body: JSON.stringify({
-        filter: { status: st },
-        limit,
-        offset,
-      }),
+async function keepPreviousOzonOnHand(lines, { profileId, organizationId, exceptSnapshotId }) {
+  const res = await query(
+    `
+    SELECT l.state, l.external_sku, l.warehouse_name, l.quantity
+    FROM marketplace_inventory_snapshot_lines l
+    WHERE l.snapshot_id = (
+      SELECT s.id
+      FROM marketplace_inventory_snapshots s
+      WHERE s.marketplace = 'ozon'
+        AND ($1::bigint IS NULL OR s.profile_id = $1::bigint)
+        AND ($2::bigint IS NULL OR s.organization_id = $2::bigint)
+        AND s.id <> $3::bigint
+        AND EXISTS (
+          SELECT 1 FROM marketplace_inventory_snapshot_lines x
+          WHERE x.snapshot_id = s.id AND x.state = 'mp_warehouse' AND x.quantity > 0
+        )
+      ORDER BY s.created_at DESC, s.id DESC
+      LIMIT 1
+    )
+      AND l.state IN ('mp_warehouse', 'inbound', 'blocked')
+      AND l.quantity > 0
+    `,
+    [
+      profileId != null ? Number(profileId) : null,
+      organizationId != null ? Number(organizationId) : null,
+      Number(exceptSnapshotId),
+    ]
+  );
+  let n = 0;
+  for (const row of res.rows || []) {
+    lines.push({
+      state: row.state,
+      externalSku: row.external_sku,
+      warehouseName: row.warehouse_name,
+      quantity: Number(row.quantity) || 0,
     });
-    if (!r.ok) {
-      const t = await r.text().catch(() => '');
-      throw new Error(`Ozon returns/list failed: ${r.status} ${t.substring(0, 300)}`);
-    }
-    const data = await r.json();
-    const rows = Array.isArray(data?.returns) ? data.returns : [];
-    acc.push(...rows);
-    if (rows.length < limit) break;
-    offset += limit;
+    n += 1;
   }
-  return acc;
+  return n;
 }
 
 /**
@@ -797,13 +852,24 @@ export async function runMarketplaceInventoryDailySnapshot({
         const clientId = ocfg.client_id ?? ocfg.clientId;
         const apiKey = ocfg.api_key ?? ocfg.apiKey;
 
-        // 1) Остатки и «от клиента» — POST /v1/analytics/stocks (как в разделе аналитики ЛК).
-        let usedV1 = false;
+        // Остатки на складе Ozon — SKU карточки в POST /v1/analytics/stocks.
+        // product_id из списка товаров Ozon не принимает: ответ 200 и пустой список, снимок обнуляется.
+        let analyticsFailed = false;
+        let analyticsRows = 0;
         try {
-          const idSkus = await fetchOzonProductIdSkus({ clientId, apiKey });
-          if (idSkus.length > 0) {
-            const analyticsItems = await fetchOzonV1AnalyticsStocksAll({ clientId, apiKey, skus: idSkus });
-            usedV1 = true;
+          const productIds = await fetchOzonProductIdSkus({ clientId, apiKey });
+          let skus = [];
+          if (productIds.length > 0) {
+            try {
+              skus = await fetchOzonSkusForAnalytics({ clientId, apiKey, productIds });
+            } catch (e) {
+              logger.warn(`[MP Inventory] Ozon product/info/list sku: ${e?.message || e}`);
+            }
+          }
+          const stockIds = skus.length > 0 ? skus : productIds;
+          if (stockIds.length > 0) {
+            const analyticsItems = await fetchOzonV1AnalyticsStocksAll({ clientId, apiKey, skus: stockIds });
+            analyticsRows = analyticsItems.length;
             for (const row of analyticsItems || []) {
               const externalSku = String(row?.offer_id ?? row?.offerId ?? '').trim();
               if (!externalSku) continue;
@@ -813,41 +879,60 @@ export async function runMarketplaceInventoryDailySnapshot({
                 [whName, clName].filter(Boolean).join(' · ') ||
                 String(row?.warehouse_id ?? row?.cluster_id ?? '').trim() ||
                 'ozon';
-              // available / inbound / returning / blocked — realtime-статусы analytics/stocks
               appendOzonAnalyticsStockLines(row, lines, { externalSku, warehouseName: wh });
             }
-            logger.info(`[MP Inventory] Ozon v1/analytics/stocks: product_ids=${idSkus.length} rows=${analyticsItems.length}`);
+            logger.info(
+              `[MP Inventory] Ozon v1/analytics/stocks: product_ids=${productIds.length} skus=${skus.length} rows=${analyticsItems.length}`
+            );
+          } else {
+            logger.warn('[MP Inventory] Ozon v1/analytics/stocks: нет товаров, складские остатки не загружены');
           }
         } catch (e) {
+          analyticsFailed = true;
           logger.warn(`[MP Inventory] Ozon v1 analytics stocks: ${e?.message || e}`);
         }
 
-        if (!usedV1) {
-          // Фоллбек: старый v2-отчёт (может расходиться с «Отчётом» в ЛК)
-          const rows = await fetchOzonStockOnWarehouses({ clientId, apiKey });
-          for (const row of rows || []) {
-            const externalSku = String(row?.offer_id ?? row?.offerId ?? row?.item_code ?? row?.itemCode ?? '').trim();
-            if (!externalSku) continue;
-            const wh = String(row?.warehouse_name ?? row?.warehouseName ?? '').trim() || null;
-            const free = toInt(row?.free_to_sell_amount ?? row?.freeToSellAmount);
-            const reserved = toInt(row?.reserved_amount ?? row?.reservedAmount);
-            const onMp = free + reserved;
-            if (onMp) lines.push({ state: 'mp_warehouse', externalSku, warehouseName: wh, quantity: onMp });
-          }
-          const returns = await fetchOzonReturnsList({ clientId, apiKey, status: 'returned_to_ozon' }).catch(() => []);
-          for (const ret of returns || []) {
-            const prods = Array.isArray(ret?.products) ? ret.products : [];
-            for (const p of prods) {
-              const externalSku = String(p?.offer_id ?? p?.offerId ?? '').trim();
+        const hasOnHand = lines.some(
+          (line) =>
+            (line.state === 'mp_warehouse' || line.state === 'inbound' || line.state === 'blocked') &&
+            Number(line.quantity) > 0
+        );
+        if (!hasOnHand && (analyticsFailed || analyticsRows === 0)) {
+          try {
+            const rows = await fetchOzonStockOnWarehouses({ clientId, apiKey });
+            let v2Qty = 0;
+            for (const row of rows || []) {
+              const externalSku = String(row?.item_code ?? row?.itemCode ?? row?.offer_id ?? row?.offerId ?? '').trim();
               if (!externalSku) continue;
-              const qty = toInt(p?.quantity ?? 1);
-              if (qty) lines.push({ state: 'returning', externalSku, warehouseName: 'returns', quantity: qty });
+              const wh = String(row?.warehouse_name ?? row?.warehouseName ?? '').trim() || null;
+              const onMp = toInt(row?.free_to_sell_amount ?? row?.freeToSellAmount) + toInt(row?.reserved_amount ?? row?.reservedAmount);
+              if (!onMp) continue;
+              v2Qty += onMp;
+              lines.push({ state: 'mp_warehouse', externalSku, warehouseName: wh, quantity: onMp });
             }
+            logger.info(`[MP Inventory] Ozon v2 stock_on_warehouses fallback: rows=${rows.length} qty=${v2Qty}`);
+          } catch (e) {
+            logger.warn(`[MP Inventory] Ozon v2 stock_on_warehouses: ${e?.message || e}`);
+          }
+        }
+        const stillEmpty = !lines.some(
+          (line) => line.state === 'mp_warehouse' && Number(line.quantity) > 0
+        );
+        if (stillEmpty && analyticsFailed) {
+          const kept = await keepPreviousOzonOnHand(lines, {
+            profileId,
+            organizationId,
+            exceptSnapshotId: snap.id,
+          }).catch((e) => {
+            logger.warn(`[MP Inventory] Ozon keep previous on-hand: ${e?.message || e}`);
+            return 0;
+          });
+          if (kept > 0) {
+            logger.warn(`[MP Inventory] Ozon warehouse fetch failed, kept ${kept} lines from the previous snapshot`);
           }
         }
 
-        // 2) В пути к клиенту (Ozon FBS): считаем по posting/fbs/list статусам доставки.
-        // API остатков stock_on_warehouses часто отдаёт in_transit=0 или другую семантику, поэтому берём из постингов.
+        // В пути к клиенту (Ozon FBS): считаем по posting/fbs/list, analytics/stocks эти статусы не покрывает.
         const toCustomerPostings = await fetchOzonFbsPostingsByStatuses({
           clientId,
           apiKey,
