@@ -352,7 +352,10 @@ export const fboSuppliesApi = {
     };
     const response = await api.get(`/fbo-supplies/${id}/packing`, {
       params,
-      headers: { 'Cache-Control': 'no-cache', Pragma: 'no-cache' },
+      headers: {
+        'Cache-Control': 'no-store, no-cache, must-revalidate',
+        Pragma: 'no-cache',
+      },
     });
     return response.data?.data ?? response.data;
   },
