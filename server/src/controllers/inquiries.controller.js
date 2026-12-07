@@ -272,6 +272,11 @@ export const inquiriesController = {
         inquiriesRepo.listMessages(existing.id),
       ]);
       const preview = replyText.length > 240 ? `${replyText.slice(0, 237)}…` : replyText;
+      const authorId = Number(existing.author_user_id);
+      const meta = { inquiry_id: existing.id };
+      if (Number.isFinite(authorId) && authorId > 0) {
+        meta.target_user_id = authorId;
+      }
       await addRuntimeNotification({
         type: 'support_inquiry_reply',
         severity: 'info',
@@ -280,7 +285,7 @@ export const inquiriesController = {
         message: `По обращению #${existing.id}: ${preview}`,
         profileId: existing.profile_id,
         dedupeKey: `support_inquiry_reply:${existing.id}:${messages?.[messages.length - 1]?.id || Date.now()}`,
-        meta: { inquiry_id: existing.id },
+        meta,
       }).catch(() => {});
 
       res.json({ ok: true, data: { ...full, attachments, messages } });
