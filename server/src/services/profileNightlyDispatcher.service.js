@@ -69,7 +69,7 @@ async function loadProfilesWithTimezone() {
 }
 
 async function syncReportsForProfile(service, label, profileId, timeZone) {
-  const { dateFrom, dateTo } = reportsDailyDateRangeYmd(7, timeZone);
+  const { dateFrom, dateTo } = reportsDailyDateRangeYmd(28, timeZone);
   const out = await service.sync({ profileId, dateFrom, dateTo, marketplace: 'all' });
   const imported = (out?.results || []).reduce((s, r) => s + (Number(r.rowsImported) || 0), 0);
   logger.info(`[NightlyTZ] ${label} done`, { profileId, dateFrom, dateTo, imported });
@@ -133,6 +133,30 @@ function buildNightlyJobs() {
       run: async ({ profileId }) => {
         const result = await runOrdersArchiveBlocking({ profileId });
         logger.info('[NightlyTZ] Orders archive', { profileId, ...result });
+      },
+    });
+  }
+
+  if (envFlagEnabled('ORDERS_STALE_SHIPMENT_SYNC_ENABLED', true)) {
+    jobs.push({
+      key: 'orders-stale-shipment-sync',
+      enabled: true,
+      cron: envCron('ORDERS_STALE_SHIPMENT_SYNC_CRON', '20 4 * * *'),
+      fallbackHm: { hour: 4, minute: 20 },
+      scope: 'profile',
+      run: async ({ profileId }) => {
+        const ordersSyncService = (await import('./orders.sync.service.js')).default;
+        const result = await ordersSyncService.syncFbs({
+          profileId,
+          force: true,
+          refreshStatuses: true,
+          logisticsCatchUp: true,
+        });
+        logger.info('[NightlyTZ] Stale shipment statuses', {
+          profileId,
+          skipped: Boolean(result?.skipped),
+          rateLimited: Boolean(result?.rateLimited),
+        });
       },
     });
   }

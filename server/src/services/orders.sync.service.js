@@ -840,7 +840,8 @@ class OrdersSyncService {
     const profileId = options.profileId ?? null;
     const organizationId = options.organizationId ?? null;
     // Фоновый cron: короткий catch-up — иначе Ozon/YM get и WB status надолго блокируют upsert.
-    const catchUpLimit = refreshStatuses ? 500 : fromScheduler ? 10 : 40;
+    const logisticsCatchUp = options.logisticsCatchUp === true;
+    const catchUpLimit = logisticsCatchUp ? 400 : refreshStatuses ? 500 : fromScheduler ? 10 : 40;
     const oneMinute = 60 * 1000;
     this.resetStaleSyncLockIfNeeded();
 
@@ -919,6 +920,8 @@ class OrdersSyncService {
     let syncDaysBack;
     if (fromScheduler) {
       syncDaysBack = schedulerDays;
+    } else if (logisticsCatchUp) {
+      syncDaysBack = 7;
     } else if (manualDays != null) {
       syncDaysBack = manualDays;
     } else if (refreshStatuses) {
@@ -1152,7 +1155,12 @@ class OrdersSyncService {
           existingOrders,
           results.ozon.orders,
           ozonConfig,
-          { maxCatchUp: catchUpLimit }
+          {
+            maxCatchUp: catchUpLimit,
+            onlyStatuses: logisticsCatchUp
+              ? new Set(['in_transit', 'shipped', 'out_for_delivery'])
+              : null,
+          }
         );
         if (extraOzon.length) {
           newOrders = [...newOrders, ...extraOzon];
@@ -1320,7 +1328,16 @@ class OrdersSyncService {
     const wbExistingIdsAll = existingOrders
       .filter(o => {
         const mp = (o.marketplace || '').toLowerCase();
-        return (mp === 'wb' || mp === 'wildberries') && o.status && !finalStatuses.includes(o.status);
+        if (!(mp === 'wb' || mp === 'wildberries') || !o.status || finalStatuses.includes(o.status)) {
+          return false;
+        }
+        if (
+          logisticsCatchUp &&
+          !['in_transit', 'shipped', 'out_for_delivery'].includes(String(o.status).toLowerCase())
+        ) {
+          return false;
+        }
+        return true;
       })
       .map(o => o.orderId ?? o.order_id)
       .filter(Boolean);
@@ -1393,7 +1410,12 @@ class OrdersSyncService {
           existingOrders,
           results.yandex.orders,
           ymConfig,
-          { maxCatchUp: catchUpLimit }
+          {
+            maxCatchUp: catchUpLimit,
+            onlyStatuses: logisticsCatchUp
+              ? new Set(['in_transit', 'shipped', 'out_for_delivery'])
+              : null,
+          }
         );
         if (extraYm.length) {
           for (const order of extraYm) {
@@ -2419,8 +2441,9 @@ async function fetchOzonExtraPostingsFromExisting(existingOrders, alreadySyncedO
   const queued = new Set();
   for (const o of existingOrders || []) {
     if (String(o.marketplace || '').toLowerCase() !== 'ozon') continue;
-    const st = o.status;
+    const st = String(o.status || '').toLowerCase();
     if (!st || terminal.has(st)) continue;
+    if (options.onlyStatuses && !options.onlyStatuses.has(st)) continue;
     const base = ozonPostingNumberFromOrderId(o.orderId ?? o.order_id);
     if (!base || seenBases.has(base) || queued.has(base)) continue;
     queued.add(base);
@@ -2473,8 +2496,9 @@ async function fetchYandexExtraOrdersFromExisting(existingOrders, alreadySyncedY
   const queued = new Set();
   for (const o of existingOrders || []) {
     if (!isYandexMarketplace(o.marketplace)) continue;
-    const st = o.status;
+    const st = String(o.status || '').toLowerCase();
     if (!st || terminal.has(st)) continue;
+    if (options.onlyStatuses && !options.onlyStatuses.has(st)) continue;
     const base = yandexOrderIdForApi(o.orderGroupId ?? o.order_group_id ?? o.orderId ?? o.order_id);
     if (!base || seenBases.has(base) || queued.has(base)) continue;
     queued.add(base);

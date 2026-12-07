@@ -233,6 +233,8 @@ export function MarketplaceStocks() {
         </Button>
       </div>
 
+      {snaps ? <p className="sales-analytics__hint">Загружено с маркетплейсов: {snaps}</p> : null}
+
       {error ? <div className="sales-analytics__error">{error}</div> : null}
 
       {data ? (

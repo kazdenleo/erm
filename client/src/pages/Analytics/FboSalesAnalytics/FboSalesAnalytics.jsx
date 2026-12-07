@@ -12,6 +12,7 @@ import { AnalyticsPeriodFilters } from '../shared/AnalyticsPeriodFilters';
 import { OrderEconomicsOrderTable } from '../shared/OrderEconomicsOrderTable';
 import { ProductEconomicsTable } from '../shared/ProductEconomicsTable';
 import { DEFAULT_ANALYTICS_PERIOD, defaultAnalyticsRange } from '../shared/analyticsPeriod';
+import { formatReportLoadedAt, formatSyncMoment } from '../shared/reportLoadedAt';
 
 function formatQty(n) {
   if (!Number.isFinite(n)) return '0';
@@ -104,6 +105,7 @@ export function FboSalesAnalytics() {
   const summary = data?.summary || {};
   const items = Array.isArray(data?.items) ? data.items : [];
   const recentSyncs = Array.isArray(data?.recentSyncs) ? data.recentSyncs : [];
+  const loadedAt = formatReportLoadedAt(recentSyncs);
   const taxMeta = data?.taxMeta || null;
 
   return (
@@ -141,6 +143,10 @@ export function FboSalesAnalytics() {
           <span className="sales-analytics__filter-hint">Обновление…</span>
         ) : null}
       </div>
+
+      {loadedAt ? (
+        <p className="sales-analytics__hint">Загружено с маркетплейсов: {loadedAt}</p>
+      ) : null}
 
       {error && <div className="sales-analytics__error">{error}</div>}
       {syncMessage && <div className="fbo-sales-analytics__sync-msg">{syncMessage}</div>}
@@ -230,6 +236,7 @@ export function FboSalesAnalytics() {
             {recentSyncs.map((s, i) => (
               <li key={`${s.marketplace}-${s.finishedAt || i}`}>
                 {s.marketplace}: {s.status}
+                {formatSyncMoment(s.finishedAt) ? `, ${formatSyncMoment(s.finishedAt)}` : ''}
                 {s.rowsImported != null ? `, ${s.rowsImported} строк` : ''}
                 {s.errorMessage ? ` — ${s.errorMessage}` : ''}
               </li>

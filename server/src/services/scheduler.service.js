@@ -539,7 +539,7 @@ async function loadSchedulerProfileIds() {
 }
 
 async function syncMarketplaceReportsForAllProfiles(service, label) {
-  const { dateFrom, dateTo } = reportsDailyDateRangeYmd(7);
+  const { dateFrom, dateTo } = reportsDailyDateRangeYmd(28);
   let profiles = [];
   try {
     profiles = await loadSchedulerProfileIds();

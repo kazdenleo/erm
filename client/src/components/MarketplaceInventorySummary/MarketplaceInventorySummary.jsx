@@ -87,6 +87,7 @@ export function MarketplaceInventorySummary({ visible }) {
         toCustomer: toCustomer.qty,
         fromCustomer: fromCustomer.qty,
         cost: onHand.cost + toCustomer.cost + fromCustomer.cost,
+        loadedAt: row?.snapshot?.created_at || null,
       };
     });
   }, [mpInvByMp]);
@@ -98,6 +99,16 @@ export function MarketplaceInventorySummary({ visible }) {
   const totalToCustomer = tableRows.reduce((sum, p) => sum + p.toCustomer, 0);
   const totalFromCustomer = tableRows.reduce((sum, p) => sum + p.fromCustomer, 0);
   const totalCost = tableRows.reduce((sum, p) => sum + p.cost, 0);
+  const loadedAt = tableRows
+    .map((p) => {
+      const raw = p.loadedAt;
+      if (!raw) return '';
+      const d = new Date(raw);
+      if (Number.isNaN(d.getTime())) return '';
+      return `${p.label} — ${d.toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}`;
+    })
+    .filter(Boolean)
+    .join(' · ');
 
   return (
     <div className="card mb-0 mp-inv-block" title="На складе — остаток маркетплейса. К клиенту по Ozon и Яндексу — заказы FBS, которые уже ушли со склада. От клиента — возвраты в пути. Себестоимость включает эти штуки.">
@@ -152,6 +163,9 @@ export function MarketplaceInventorySummary({ visible }) {
             {mpInv == null ? 'Загрузка…' : 'Нет снимка остатков.'}
           </div>
         )}
+        {loadedAt ? (
+          <div className="text-muted small mt-2">Склад загружен: {loadedAt}</div>
+        ) : null}
         <div className="mt-2">
           <Link to="/analytics/mp-stocks" className="small">
             Подробно по товарам
