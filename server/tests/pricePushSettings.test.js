@@ -174,6 +174,16 @@ describe('pricePushSettings', () => {
     expect(resolvePushFloorForMarketplace(row, 'ozon', { pushFbs: true, pushFbo: true })).toBe(1200);
   });
 
+  it('resolvePushFloorForMarketplace follows the product scheme when both are enabled', () => {
+    const row = { min_price: 1000, min_price_fbs: 1100, min_price_fbo: 900, active_price_scheme: 'fbo' };
+    expect(resolvePushFloorForMarketplace(row, 'ozon', { pushFbs: true, pushFbo: true })).toBe(900);
+    expect(resolvePushFloorForMarketplace(
+      { ...row, active_price_scheme: 'fbs' },
+      'ozon',
+      { pushFbs: true, pushFbo: true }
+    )).toBe(1100);
+  });
+
   it('resolvePushFloorForMarketplace uses FBO on WB with legacy fallback', () => {
     const row = { min_price: 900, min_price_fbs: 800, min_price_fbo: null };
     expect(resolvePushFloorForMarketplace(row, 'wb', { pushFbs: false, pushFbo: true })).toBe(900);

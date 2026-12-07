@@ -578,8 +578,17 @@ export function describePricePushMarketplaces(settings) {
   return list.map((mp) => labels[mp] || mp).join(', ');
 }
 
+/** fbs | fbo | null. Пустое значение — схема не задана на товаре. */
+export function normalizeActivePriceScheme(value) {
+  const s = String(value || '').trim().toLowerCase();
+  if (s === 'fbs' || s === 'fbo') return s;
+  return null;
+}
+
 /**
  * Какую мин. цену отправлять на МП по выбранным схемам (на карточке одна цена).
+ * Если у товара задана active_price_scheme — только она (и только если схема включена в аккаунте).
+ * Иначе при двух включённых схемах берётся максимум.
  * legacy min_price: Ozon/YM ≈ FBS, WB ≈ FBO.
  */
 export function resolvePushFloorForMarketplace(row, marketplace, schemes) {
@@ -591,13 +600,26 @@ export function resolvePushFloorForMarketplace(row, marketplace, schemes) {
   const fbs = floorRub(row?.min_price_fbs);
   const fbo = floorRub(row?.min_price_fbo);
   const legacy = floorRub(row?.min_price);
+  const override = normalizeActivePriceScheme(
+    row?.active_price_scheme ?? row?.activePriceScheme
+  );
+
+  let useFbs = pushFbs;
+  let useFbo = pushFbo;
+  if (override === 'fbs') {
+    useFbs = pushFbs;
+    useFbo = false;
+  } else if (override === 'fbo') {
+    useFbs = false;
+    useFbo = pushFbo;
+  }
 
   const candidates = [];
-  if (pushFbs) {
+  if (useFbs) {
     if (fbs != null) candidates.push(fbs);
     else if (legacy != null && mp !== 'wb') candidates.push(legacy);
   }
-  if (pushFbo) {
+  if (useFbo) {
     if (fbo != null) candidates.push(fbo);
     else if (legacy != null && mp === 'wb') candidates.push(legacy);
   }

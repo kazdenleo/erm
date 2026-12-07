@@ -12,6 +12,7 @@
 
 import { query } from '../config/database.js';
 import {
+  normalizeActivePriceScheme,
   parsePricePushSettings,
   resolvePushFloorForMarketplace,
 } from '../utils/pricePushSettings.js';
@@ -907,6 +908,7 @@ export async function recalculateSellingPricesForProduct(productId, { marketplac
     floorsRes = await query(
       `SELECT marketplace, min_price, min_price_fbs, min_price_fbo, selling_price, max_price,
               price_before_discount, COALESCE(selling_price_manual, false) AS selling_price_manual,
+              active_price_scheme,
               calculation_details, calculation_details_fbs, calculation_details_fbo
        FROM product_marketplace_prices
        WHERE product_id = $1
@@ -926,6 +928,7 @@ export async function recalculateSellingPricesForProduct(productId, { marketplac
       !msg.includes('min_price_fbs') &&
       !msg.includes('min_price_fbo') &&
       !msg.includes('selling_price_manual') &&
+      !msg.includes('active_price_scheme') &&
       !msg.includes('calculation_details')
     ) {
       throw colErr;
@@ -1120,13 +1123,20 @@ export async function recalculateSellingPricesForProduct(productId, { marketplac
     if (mode === 'target_margin' || mode === 'hybrid') {
       const pushFbs = pushSchemes?.pushFbs !== false;
       const pushFbo = pushSchemes?.pushFbo !== false;
+      const productScheme = normalizeActivePriceScheme(row.active_price_scheme);
       let scheme = mp === 'wb' ? 'FBO' : 'FBS';
       let calculator =
         row.calculation_details ||
         row.calculation_details_fbs ||
         row.calculation_details_fbo ||
         null;
-      if (mp === 'wb') {
+      if (productScheme === 'fbo' && row.calculation_details_fbo) {
+        scheme = 'FBO';
+        calculator = row.calculation_details_fbo;
+      } else if (productScheme === 'fbs' && row.calculation_details_fbs) {
+        scheme = 'FBS';
+        calculator = row.calculation_details_fbs;
+      } else if (mp === 'wb') {
         if (pushFbo && row.calculation_details_fbo) {
           scheme = 'FBO';
           calculator = row.calculation_details_fbo;

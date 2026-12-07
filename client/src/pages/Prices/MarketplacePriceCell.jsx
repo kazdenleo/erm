@@ -123,6 +123,13 @@ export function MarketplacePriceCells({
   const bg = MP_BG[marketplace];
   const color = MP_COLORS[marketplace] || 'var(--text)';
   const bothSchemes = showFbs && showFbo;
+  const storedScheme =
+    pack.activePriceScheme === 'fbs' || pack.activePriceScheme === 'fbo'
+      ? pack.activePriceScheme
+      : null;
+  const [activeScheme, setActiveScheme] = useState(storedScheme);
+  const sellingSchemeKey =
+    activeScheme === 'fbo' ? 'FBO' : activeScheme === 'fbs' ? 'FBS' : 'selling';
 
   useEffect(() => {
     const next = getMarketplacePricePack(product, marketplace);
@@ -138,6 +145,15 @@ export function MarketplacePriceCells({
   useEffect(() => {
     setStrategyUnlocked(false);
   }, [productId, strategyLocked]);
+
+  useEffect(() => {
+    setActiveScheme(storedScheme);
+  }, [productId, marketplace, storedScheme]);
+
+  const pickActiveScheme = (next) => {
+    setActiveScheme(next);
+    scheduleSave({ activePriceScheme: next });
+  };
 
   const commercialLocked = strategyLocked && !strategyUnlocked;
 
@@ -294,7 +310,10 @@ export function MarketplacePriceCells({
   return (
     <>
       {showFbs && (
-        <td className="mp-col mp-col-min" style={{ background: bg }}>
+        <td
+          className={`mp-col mp-col-min${bothSchemes && activeScheme === 'fbs' ? ' mp-col-min--active' : ''}`}
+          style={{ background: bg }}
+        >
           {renderMinBtn(
             bothSchemes || showFbs ? fbsMin ?? (showFbo ? null : primaryMin) : primaryMin,
             onOpenMinDetailsFbs || onOpenMinDetails,
@@ -325,7 +344,10 @@ export function MarketplacePriceCells({
         </td>
       )}
       {showFbo && (
-        <td className="mp-col mp-col-min" style={{ background: bg }}>
+        <td
+          className={`mp-col mp-col-min${bothSchemes && activeScheme === 'fbo' ? ' mp-col-min--active' : ''}`}
+          style={{ background: bg }}
+        >
           {renderMinBtn(
             bothSchemes || showFbo ? fboMin ?? (showFbs ? null : primaryMin) : primaryMin,
             onOpenMinDetailsFbo || onOpenMinDetails,
@@ -372,6 +394,37 @@ export function MarketplacePriceCells({
             <span className="mp-price-muted">...</span>
           ) : (
             <div className="mp-price-field">
+              {bothSchemes ? (
+                <div
+                  className="mp-scheme-switch"
+                  title="Какая мин. цена уходит на маркетплейс и в стратегию. «Макс» — как в настройках отправки: большая из FBS и FBO."
+                >
+                  <button
+                    type="button"
+                    className={activeScheme == null ? 'is-on' : ''}
+                    disabled={disabled || saving}
+                    onClick={() => pickActiveScheme(null)}
+                  >
+                    макс
+                  </button>
+                  <button
+                    type="button"
+                    className={activeScheme === 'fbs' ? 'is-on' : ''}
+                    disabled={disabled || saving}
+                    onClick={() => pickActiveScheme('fbs')}
+                  >
+                    FBS
+                  </button>
+                  <button
+                    type="button"
+                    className={activeScheme === 'fbo' ? 'is-on' : ''}
+                    disabled={disabled || saving}
+                    onClick={() => pickActiveScheme('fbo')}
+                  >
+                    FBO
+                  </button>
+                </div>
+              ) : null}
               <div className="mp-price-stack">
                 <input
                   type="text"
@@ -395,7 +448,8 @@ export function MarketplacePriceCells({
               <MarginHint
                 price={parseMoneyInput(actualStr)}
                 costBase={costBase}
-                netProfitForPrice={netFor('selling')}
+                netProfitForPrice={netFor(sellingSchemeKey)}
+                schemeLabel={sellingSchemeKey === 'selling' ? '' : sellingSchemeKey}
               />
             </div>
           )}
@@ -443,7 +497,8 @@ export function MarketplacePriceCells({
               <MarginHint
                 price={parseMoneyInput(beforeStr)}
                 costBase={costBase}
-                netProfitForPrice={netFor('selling')}
+                netProfitForPrice={netFor(sellingSchemeKey)}
+                schemeLabel={sellingSchemeKey === 'selling' ? '' : sellingSchemeKey}
               />
             </div>
           )}

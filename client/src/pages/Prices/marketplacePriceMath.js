@@ -60,6 +60,12 @@ export function getMarketplacePricePack(product, marketplace) {
     discountPercent: mp.discountPercent ?? mp.discount_percent ?? null,
     sellingPriceManual: mp.sellingPriceManual === true || mp.selling_price_manual === true,
     maxPrice: mp.maxPrice ?? mp.max_price ?? null,
+    activePriceScheme:
+      mp.activePriceScheme === 'fbs' || mp.activePriceScheme === 'fbo'
+        ? mp.activePriceScheme
+        : topPack?.activePriceScheme === 'fbs' || topPack?.activePriceScheme === 'fbo'
+          ? topPack.activePriceScheme
+          : null,
     schemeMinPrices:
       schemeMinPrices && typeof schemeMinPrices === 'object' ? schemeMinPrices : {},
   };

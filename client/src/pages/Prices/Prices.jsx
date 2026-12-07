@@ -784,6 +784,7 @@ export function Prices() {
     sellingPrice,
     priceBeforeDiscount,
     discountPercent,
+    activePriceScheme,
     clearProductStrategy,
   }) => {
     const item = { productId, marketplace };
@@ -791,6 +792,7 @@ export function Prices() {
     if (sellingPrice !== undefined) item.sellingPrice = sellingPrice;
     if (priceBeforeDiscount !== undefined) item.priceBeforeDiscount = priceBeforeDiscount;
     if (discountPercent !== undefined) item.discountPercent = discountPercent;
+    if (activePriceScheme !== undefined) item.activePriceScheme = activePriceScheme;
     // clearProductStrategy: только снять правило на этот МП, не всю привязку товара
     if (clearProductStrategy) item.clearProductStrategy = false;
     await pricesApi.saveCommercial([item]);

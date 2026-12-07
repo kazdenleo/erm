@@ -4394,7 +4394,9 @@ class PricesService {
       const hasDiscount =
         item.discountPercent !== undefined || item.discount_percent !== undefined;
       const hasMax = item.maxPrice !== undefined || item.max_price !== undefined;
-      if (!hasSelling && !hasBefore && !hasDiscount && !hasMax) continue;
+      const hasActiveScheme =
+        item.activePriceScheme !== undefined || item.active_price_scheme !== undefined;
+      if (!hasSelling && !hasBefore && !hasDiscount && !hasMax && !hasActiveScheme) continue;
 
       const parseOpt = (v) => {
         if (v === null || v === '') return null;
@@ -4493,6 +4495,21 @@ class PricesService {
       if (hasMax && maxRaw !== undefined) {
         sets.push(`max_price = $${i++}`);
         params.push(maxRaw == null ? null : Number(maxRaw).toFixed(2));
+      }
+      if (hasActiveScheme) {
+        const raw = item.activePriceScheme ?? item.active_price_scheme;
+        const scheme =
+          raw == null || raw === ''
+            ? null
+            : String(raw).trim().toLowerCase() === 'fbs'
+              ? 'fbs'
+              : String(raw).trim().toLowerCase() === 'fbo'
+                ? 'fbo'
+                : undefined;
+        if (scheme !== undefined) {
+          sets.push(`active_price_scheme = $${i++}`);
+          params.push(scheme);
+        }
       }
       if (!sets.length) continue;
       sets.push('updated_at = CURRENT_TIMESTAMP');

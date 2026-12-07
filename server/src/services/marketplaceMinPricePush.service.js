@@ -543,20 +543,39 @@ async function loadProductPushContext(productId, pushSchemes = null) {
   const product = prodRes.rows?.[0];
   if (!product) return null;
 
-  const pricesRes = await query(
-    `SELECT marketplace, min_price, min_price_fbs, min_price_fbo, selling_price,
-            price_before_discount, discount_percent,
-            COALESCE(selling_price_manual, false) AS selling_price_manual,
-            pricing_strategy_id
-     FROM product_marketplace_prices
-     WHERE product_id = $1
-       AND (
-         (min_price IS NOT NULL AND min_price > 0)
-         OR (min_price_fbs IS NOT NULL AND min_price_fbs > 0)
-         OR (min_price_fbo IS NOT NULL AND min_price_fbo > 0)
-       )`,
-    [pid]
-  );
+  let pricesRes;
+  try {
+    pricesRes = await query(
+      `SELECT marketplace, min_price, min_price_fbs, min_price_fbo, selling_price,
+              price_before_discount, discount_percent,
+              COALESCE(selling_price_manual, false) AS selling_price_manual,
+              pricing_strategy_id, active_price_scheme
+       FROM product_marketplace_prices
+       WHERE product_id = $1
+         AND (
+           (min_price IS NOT NULL AND min_price > 0)
+           OR (min_price_fbs IS NOT NULL AND min_price_fbs > 0)
+           OR (min_price_fbo IS NOT NULL AND min_price_fbo > 0)
+         )`,
+      [pid]
+    );
+  } catch (colErr) {
+    if (!String(colErr?.message || '').includes('active_price_scheme')) throw colErr;
+    pricesRes = await query(
+      `SELECT marketplace, min_price, min_price_fbs, min_price_fbo, selling_price,
+              price_before_discount, discount_percent,
+              COALESCE(selling_price_manual, false) AS selling_price_manual,
+              pricing_strategy_id
+       FROM product_marketplace_prices
+       WHERE product_id = $1
+         AND (
+           (min_price IS NOT NULL AND min_price > 0)
+           OR (min_price_fbs IS NOT NULL AND min_price_fbs > 0)
+           OR (min_price_fbo IS NOT NULL AND min_price_fbo > 0)
+         )`,
+      [pid]
+    );
+  }
   const floors = {};
   const selling = {};
   const floorSelling = {};

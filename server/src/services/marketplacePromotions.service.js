@@ -42,7 +42,7 @@ async function loadFloors(productIds, marketplace) {
   const map = new Map();
   if (!ids.length) return map;
   const sqlWithSchemes = `
-    SELECT product_id, min_price, min_price_fbs, min_price_fbo, selling_price
+    SELECT product_id, min_price, min_price_fbs, min_price_fbo, selling_price, active_price_scheme
     FROM product_marketplace_prices
     WHERE product_id = ANY($1::bigint[]) AND marketplace = $2`;
   const sqlPlain = `
@@ -53,8 +53,23 @@ async function loadFloors(productIds, marketplace) {
   try {
     rows = (await query(sqlWithSchemes, [ids, marketplace])).rows || [];
   } catch (e) {
-    if (!String(e?.message || '').includes('min_price_fbs')) throw e;
-    rows = (await query(sqlPlain, [ids, marketplace])).rows || [];
+    const msg = String(e?.message || '');
+    if (!msg.includes('min_price_fbs') && !msg.includes('active_price_scheme')) throw e;
+    if (msg.includes('active_price_scheme') && !msg.includes('min_price_fbs')) {
+      try {
+        rows = (await query(
+          `SELECT product_id, min_price, min_price_fbs, min_price_fbo, selling_price
+           FROM product_marketplace_prices
+           WHERE product_id = ANY($1::bigint[]) AND marketplace = $2`,
+          [ids, marketplace]
+        )).rows || [];
+      } catch (e2) {
+        if (!String(e2?.message || '').includes('min_price_fbs')) throw e2;
+        rows = (await query(sqlPlain, [ids, marketplace])).rows || [];
+      }
+    } else {
+      rows = (await query(sqlPlain, [ids, marketplace])).rows || [];
+    }
   }
   for (const row of rows) {
     const fbs = num(row.min_price_fbs);
@@ -64,11 +79,19 @@ async function loadFloors(productIds, marketplace) {
     const fbsOk = fbs != null && fbs > 0 ? fbs : null;
     const fboOk = fbo != null && fbo > 0 ? fbo : null;
     const parts = [fbsOk, fboOk, plainOk].filter((n) => n != null);
-    const floor = parts.length ? Math.max(...parts) : null;
+    const productScheme = String(row.active_price_scheme || '').trim().toLowerCase();
+    let floor = parts.length ? Math.max(...parts) : null;
+    if (productScheme === 'fbs') {
+      floor = fbsOk ?? (marketplace === 'wb' ? null : plainOk);
+    } else if (productScheme === 'fbo') {
+      floor = fboOk ?? (marketplace === 'wb' ? plainOk : null);
+    }
     const sellingRaw = num(row.selling_price);
     const selling_price = sellingRaw != null && sellingRaw > 0 ? sellingRaw : null;
     let scheme = marketplace === 'wb' ? 'FBO' : 'FBS';
-    if (fboOk != null && (fbsOk == null || fboOk >= fbsOk)) scheme = 'FBO';
+    if (productScheme === 'fbs' || productScheme === 'fbo') {
+      scheme = productScheme.toUpperCase();
+    } else if (fboOk != null && (fbsOk == null || fboOk >= fbsOk)) scheme = 'FBO';
     else if (fbsOk != null) scheme = 'FBS';
     // Как в карточке: для Ozon/ЯМ пустой FBS подменяется общей мин. ценой, для WB — пустой FBO.
     const cardFbs = marketplace === 'wb' ? fbsOk : (fbsOk ?? plainOk);

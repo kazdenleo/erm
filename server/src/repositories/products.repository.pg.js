@@ -1871,12 +1871,12 @@ class ProductsRepositoryPG {
                     pricing_strategy_id, COALESCE(selling_price_manual, false) AS selling_price_manual,
                     min_price_fbs, min_price_fbo,
                     calculation_details_fbs, calculation_details_fbo,
-                    max_price, scheme_min_prices
+                    max_price, scheme_min_prices, active_price_scheme
              FROM product_marketplace_prices WHERE product_id = ANY($1)`,
             [productIds]
           );
         } catch (colErr) {
-          if (colErr.message && (colErr.message.includes('calculation_details') || colErr.message.includes('selling_price') || colErr.message.includes('price_before_discount') || colErr.message.includes('selling_price_manual') || colErr.message.includes('min_price_fbs') || colErr.message.includes('min_price_fbo') || colErr.message.includes('max_price') || colErr.message.includes('scheme_min_prices'))) {
+          if (colErr.message && (colErr.message.includes('calculation_details') || colErr.message.includes('selling_price') || colErr.message.includes('price_before_discount') || colErr.message.includes('selling_price_manual') || colErr.message.includes('min_price_fbs') || colErr.message.includes('min_price_fbo') || colErr.message.includes('max_price') || colErr.message.includes('scheme_min_prices') || colErr.message.includes('active_price_scheme'))) {
             try {
               pricesResult = await query(
                 `SELECT product_id, marketplace, min_price, calculation_details, updated_at,
@@ -1935,6 +1935,10 @@ class ProductsRepositoryPG {
           const mpStrategyId = row.pricing_strategy_id != null ? Number(row.pricing_strategy_id) : null;
           const sellingManual = row.selling_price_manual === true;
           const maxPrice = row.max_price != null ? parseFloat(row.max_price) : null;
+          const activePriceScheme =
+            row.active_price_scheme === 'fbs' || row.active_price_scheme === 'fbo'
+              ? row.active_price_scheme
+              : null;
           let schemeMinPrices = row.scheme_min_prices;
           if (typeof schemeMinPrices === 'string') {
             try {
@@ -1958,6 +1962,7 @@ class ProductsRepositoryPG {
             strategyId: mpStrategyId,
             sellingManual,
             maxPrice: maxPrice != null && Number.isFinite(maxPrice) ? maxPrice : null,
+            activePriceScheme,
           };
           if (row.marketplace === 'ozon') {
             pricesByProduct[key].ozon = price;
@@ -2145,6 +2150,9 @@ class ProductsRepositoryPG {
             strategyId: pack.strategyId ?? null,
             sellingPriceManual: pack.sellingManual === true,
             maxPrice: pack.maxPrice != null && Number.isFinite(pack.maxPrice) ? pack.maxPrice : null,
+            activePriceScheme: pack.activePriceScheme === 'fbs' || pack.activePriceScheme === 'fbo'
+              ? pack.activePriceScheme
+              : null,
           };
         };
         product.marketplacePrices = {
