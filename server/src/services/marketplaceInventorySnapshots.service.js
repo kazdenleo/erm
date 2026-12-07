@@ -4,6 +4,7 @@ import repositoryFactory from '../config/repository-factory.js';
 import { findAll as findAllMarketplaceCabinets } from '../repositories/marketplace_cabinets.repository.pg.js';
 import { ozonListTotal } from '../utils/ozonSellerApi.js';
 import { appendOzonAnalyticsStockLines } from '../utils/ozonAnalyticsStocks.js';
+import { getYandexHttpsAgent } from '../utils/yandex-https-agent.js';
 
 /**
  * Ежедневный импорт:
@@ -74,32 +75,75 @@ async function fetchWbWarehousesInventory(apiKey) {
   throw new Error(`WB inventory fetch failed: ${lastErr || 'unknown error'}`);
 }
 
-async function fetchYandexStocks({ apiKey, campaignId }) {
-  // В проекте YM исторически использует заголовок Api-Key (не OAuth).
-  // Также чистим BOM/переносы, т.к. ключи часто копируют с пробелами.
-  const token = String(apiKey || '')
+const YM_FBO_PLACEMENTS = new Set(['FBY', 'LAAS']);
+
+function yandexToken(apiKey) {
+  return String(apiKey || '')
     .replace(/^\uFEFF/, '')
     .replace(/[\r\n\t]+/g, '')
     .trim();
-  const cid = String(campaignId || '').trim();
-  if (!token || !cid) return [];
+}
 
-  const r = await fetch(`https://api.partner.market.yandex.ru/v2/campaigns/${encodeURIComponent(cid)}/offers/stocks`, {
-    method: 'POST',
+async function yandexApi(url, { token, method = 'GET', body = null } = {}) {
+  const agent = getYandexHttpsAgent();
+  const r = await fetch(url, {
+    method,
     headers: {
       'Api-Key': token,
-      'Content-Type': 'application/json',
       Accept: 'application/json',
+      ...(body ? { 'Content-Type': 'application/json' } : {}),
     },
-    body: JSON.stringify({}),
+    ...(body ? { body: JSON.stringify(body) } : {}),
+    ...(agent ? { agent } : {}),
   });
   if (!r.ok) {
     const t = await r.text().catch(() => '');
-    throw new Error(`YM stocks fetch failed: ${r.status} ${t.substring(0, 300)}`);
+    throw new Error(`YM ${method} ${r.status} ${t.substring(0, 300)}`);
   }
-  const data = await r.json();
-  const warehouses = data?.result?.warehouses;
-  return Array.isArray(warehouses) ? warehouses : [];
+  return r.json();
+}
+
+async function listYandexCampaigns(token) {
+  const data = await yandexApi('https://api.partner.market.yandex.ru/v2/campaigns', { token });
+  const list = data?.campaigns ?? data?.result?.campaigns ?? [];
+  return Array.isArray(list) ? list : [];
+}
+
+async function fetchYandexWarehouseNames(token) {
+  try {
+    const data = await yandexApi('https://api.partner.market.yandex.ru/v2/warehouses', { token });
+    const list = data?.result?.warehouses ?? data?.warehouses ?? [];
+    const map = new Map();
+    for (const w of Array.isArray(list) ? list : []) {
+      const id = w?.id ?? w?.warehouseId;
+      const name = String(w?.name ?? '').trim();
+      if (id != null && name) map.set(String(id), name);
+    }
+    return map;
+  } catch (e) {
+    logger.warn(`[MP Inventory] YM warehouse names: ${e?.message || e}`);
+    return new Map();
+  }
+}
+
+/** Остатки магазинов FBY/LAAS. Кабинет FBS — это остаток нашего склада, его не берём. */
+async function fetchYandexFboStocks(token, campaignId) {
+  const warehouses = [];
+  let pageToken = '';
+  for (let page = 0; page < 200; page += 1) {
+    const qs = new URLSearchParams({ limit: '100' });
+    if (pageToken) qs.set('pageToken', pageToken);
+    const data = await yandexApi(
+      `https://api.partner.market.yandex.ru/v2/campaigns/${encodeURIComponent(campaignId)}/offers/stocks?${qs}`,
+      { token, method: 'POST', body: {} }
+    );
+    const chunk = data?.result?.warehouses;
+    if (Array.isArray(chunk)) warehouses.push(...chunk);
+    const next = String(data?.result?.paging?.nextPageToken || '').trim();
+    if (!next || next === pageToken) break;
+    pageToken = next;
+  }
+  return warehouses;
 }
 
 /**
@@ -517,32 +561,45 @@ export async function runMarketplaceInventoryDailySnapshot({
         }
       } else if (marketplace === 'yandex') {
         const ycfg = marketplaces?.yandex || {};
-        const warehouses = await fetchYandexStocks({ apiKey: ycfg.api_key, campaignId: ycfg.campaign_id ?? ycfg.campaignId });
-        for (const w of warehouses || []) {
-          const whId = w?.warehouseId ?? w?.warehouseID;
-          const wh = whId != null ? `warehouseId:${String(whId)}` : null;
-          const offers = Array.isArray(w?.offers) ? w.offers : [];
-          for (const o of offers) {
-            const externalSku = String(o?.offerId ?? '').trim();
-            if (!externalSku) continue;
-            const stocks = Array.isArray(o?.stocks) ? o.stocks : [];
-            // YM даёт типы FIT/DEFECT/etc. Для суммы себестоимости берём FIT как основной "на складе".
-            const fit = stocks.find((s) => String(s?.type || '').toUpperCase() === 'FIT');
-            // Чтобы не раздувать цифры (DEFECT/EXPIRED/etc), берём только FIT.
-            const qty = fit ? toInt(fit.count) : 0;
-            if (qty) lines.push({ state: 'mp_warehouse', externalSku, warehouseName: wh, quantity: qty });
+        const token = yandexToken(ycfg.api_key);
+        const campaigns = token ? await listYandexCampaigns(token) : [];
+        const fboCampaigns = campaigns.filter((c) =>
+          YM_FBO_PLACEMENTS.has(String(c?.placementType ?? c?.placement_type ?? '').trim().toUpperCase())
+        );
+        const warehouseNames = token && fboCampaigns.length ? await fetchYandexWarehouseNames(token) : new Map();
+        let offerRows = 0;
+        for (const camp of fboCampaigns) {
+          const cid = camp?.id ?? camp?.campaignId;
+          if (cid == null || String(cid).trim() === '') continue;
+          const warehouses = await fetchYandexFboStocks(token, cid);
+          for (const w of warehouses) {
+            const whId = w?.warehouseId ?? w?.warehouseID;
+            const wh =
+              whId != null
+                ? warehouseNames.get(String(whId)) || `Склад ${whId}`
+                : null;
+            const offers = Array.isArray(w?.offers) ? w.offers : [];
+            offerRows += offers.length;
+            for (const o of offers) {
+              const externalSku = String(o?.offerId ?? '').trim();
+              if (!externalSku) continue;
+              const stocks = Array.isArray(o?.stocks) ? o.stocks : [];
+              const fit = stocks.find((s) => String(s?.type || '').toUpperCase() === 'FIT');
+              const qty = fit ? toInt(fit.count) : 0;
+              if (qty) lines.push({ state: 'mp_warehouse', externalSku, warehouseName: wh, quantity: qty });
+            }
           }
         }
-        const whList = Array.isArray(warehouses) ? warehouses : [];
-        let offerRows = 0;
-        for (const w of whList) {
-          const offers = Array.isArray(w?.offers) ? w.offers : [];
-          offerRows += offers.length;
-        }
         mpDiagnostics = {
-          endpoint: 'POST .../campaigns/{id}/offers/stocks',
-          hint: 'Яндекс Маркет в этом методе не отдаёт «в пути к клиенту»; в таблице только склад FIT.',
-          warehouses: whList.length,
+          endpoint: 'POST /v2/campaigns/{fbyCampaignId}/offers/stocks',
+          hint: fboCampaigns.length
+            ? 'Остатки магазина FBO (FBY): тип «Годный» на складах Маркета. Кабинет FBS не используется.'
+            : 'Магазин FBO (FBY) по этому ключу не найден. Остатки FBS своего склада в отчёт не пишем.',
+          campaigns: campaigns.map((c) => ({
+            id: c?.id ?? c?.campaignId ?? null,
+            placementType: c?.placementType ?? c?.placement_type ?? null,
+            domain: c?.domain || null,
+          })),
           offerRows,
         };
       } else if (marketplace === 'ozon') {
