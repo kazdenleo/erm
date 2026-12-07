@@ -83,20 +83,6 @@ function cargoPlacementSummary(contents) {
   return labels.size ? [...labels].join(', ') : null;
 }
 
-function downloadExcelBuffer(buffer, filename) {
-  const blob = new Blob([buffer], {
-    type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-  });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  URL.revokeObjectURL(url);
-}
-
 function resolveCargoPrintKind(cargoUnits, cargoIds, marketplace = 'ozon') {
   const idSet = new Set((cargoIds || []).map(String));
   const matched = (cargoUnits || []).filter(
@@ -136,7 +122,6 @@ export function FboSupplyPacking({
   const [scanMsg, setScanMsg] = useState(null);
   const [activeCargoUnitId, setActiveCargoUnitId] = useState(null);
   const [removeModalOpen, setRemoveModalOpen] = useState(false);
-  const [exporting, setExporting] = useState(false);
   const [creatingOnOzon, setCreatingOnOzon] = useState(null);
   const [ozonCreateCount, setOzonCreateCount] = useState('1');
   const [ozonCreatePrint, setOzonCreatePrint] = useState(true);
@@ -538,20 +523,6 @@ export function FboSupplyPacking({
   const handleSelectCargo = (cargoId) => {
     setNewCargoMode(false);
     setActiveCargoUnitId(cargoId);
-  };
-
-  const handleExportExcel = async () => {
-    setExporting(true);
-    setScanError(null);
-    try {
-      const { buffer, filename } = await fboSuppliesApi.downloadPackingExcel(supplyId);
-      downloadExcelBuffer(buffer, filename);
-      setScanMsg('Файл Excel сформирован');
-    } catch (e) {
-      setScanError(e.response?.data?.message || e.message || 'Не удалось выгрузить Excel');
-    } finally {
-      setExporting(false);
-    }
   };
 
   const handleCreateOnOzon = async (cargoKind = 'box') => {
@@ -1084,14 +1055,6 @@ export function FboSupplyPacking({
             {expressCargoListOpen ? 'Скрыть номера' : `Номера ГМ (${cargoUnits.length})`}
           </Button>
         ) : null}
-        <Button
-          variant="secondary"
-          size="small"
-          disabled={exporting || !(cargoUnits.length > 0)}
-          onClick={handleExportExcel}
-        >
-          {exporting ? 'Выгрузка…' : 'Excel по грузоместам'}
-        </Button>
       </div>
 
       {isExpress ? (
