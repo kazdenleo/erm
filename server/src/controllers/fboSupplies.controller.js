@@ -228,7 +228,7 @@ class FboSuppliesController {
         ordersDaysRaw != null && String(ordersDaysRaw).trim() !== '' ? Number(ordersDaysRaw) : null;
       const zeroStockBoostPercent =
         boostRaw != null && String(boostRaw).trim() !== '' ? Number(boostRaw) : 0;
-      const data = await fboSupplyForecastService.getWbForecast({
+      const forecastArgs = {
         profileId: tid,
         organizationId,
         cluster,
@@ -239,7 +239,15 @@ class FboSuppliesController {
         ordersStart,
         ordersEnd,
         zeroStockBoostPercent,
-      });
+      };
+      const mp = String(req.query?.marketplace || 'wb').trim().toLowerCase();
+      const data =
+        mp === 'ozon' || mp === 'ym' || mp === 'yandex' || mp === 'yandexmarket'
+          ? await fboSupplyForecastService.getMarketplaceForecast({
+              ...forecastArgs,
+              marketplace: mp,
+            })
+          : await fboSupplyForecastService.getWbForecast(forecastArgs);
       return res.status(200).json({ ok: true, data });
     } catch (e) {
       next(e);
@@ -272,6 +280,40 @@ class FboSuppliesController {
       if (e.statusCode === 502) {
         return res.status(502).json({ ok: false, message: e.message });
       }
+      next(e);
+    }
+  }
+
+  async syncMarketplaceForecast(req, res, next) {
+    const mp = String(req.body?.marketplace || req.query?.marketplace || '').trim().toLowerCase();
+    if (mp === '' || mp === 'wb' || mp === 'wildberries') {
+      return this.syncWbForecast(req, res, next);
+    }
+    if (mp !== 'ozon' && mp !== 'ym' && mp !== 'yandex' && mp !== 'yandexmarket') {
+      return res.status(400).json({ ok: false, message: 'Неизвестная площадка' });
+    }
+    try {
+      const tid = resolveFboProfileId(req);
+      if (tid === TENANT_LIST_EMPTY) {
+        return res.status(400).json({ ok: false, message: 'Не выбран профиль' });
+      }
+      const organizationId = resolveOrganizationIdFromRequest(req);
+      const { runMarketplaceInventoryDailySnapshot } = await import(
+        '../services/marketplaceInventorySnapshots.service.js'
+      );
+      const data = await runMarketplaceInventoryDailySnapshot({
+        profileId: tid,
+        organizationId,
+        onlyMarketplace: mp === 'ozon' ? 'ozon' : 'yandex',
+      });
+      if (data?.reason === 'no_credentials') {
+        return res.status(400).json({
+          ok: false,
+          message: 'Нет ключей API этой площадки у выбранной организации',
+        });
+      }
+      return res.status(200).json({ ok: true, data });
+    } catch (e) {
       next(e);
     }
   }

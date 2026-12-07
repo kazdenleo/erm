@@ -353,6 +353,33 @@ function clusterLabelFromKey(key) {
   return key === UNKNOWN_CLUSTER ? 'Без региона' : key;
 }
 
+export function normalizeForecastMarketplace(value) {
+  const s = String(value || 'wb').trim().toLowerCase();
+  if (s === 'ozon') return 'ozon';
+  if (s === 'ym' || s === 'yandex' || s === 'yandexmarket') return 'ym';
+  return 'wb';
+}
+
+/** Кластер из строки снимка остатков. Ozon хранит «склад · кластер», Яндекс — warehouseId. */
+export function clusterFromInventoryWarehouse(marketplace, warehouseName) {
+  const raw = String(warehouseName || '').trim();
+  const mp = normalizeForecastMarketplace(marketplace);
+  if (!raw) return { warehouse: '', cluster: 'Без кластера' };
+  if (mp === 'ozon') {
+    const parts = raw.split(' · ').map((s) => s.trim()).filter(Boolean);
+    if (parts.length >= 2) {
+      return { warehouse: parts[0], cluster: parts.slice(1).join(' · ') };
+    }
+    return { warehouse: raw, cluster: raw };
+  }
+  if (mp === 'ym') {
+    const m = raw.match(/^warehouseId:(.+)$/i);
+    if (m) return { warehouse: raw, cluster: `Склад ${m[1]}` };
+    return { warehouse: raw, cluster: raw };
+  }
+  return { warehouse: raw, cluster: raw };
+}
+
 function productRowKey(row) {
   const nm = row.nmId != null ? String(row.nmId) : '';
   const chrt = row.chrtId != null ? String(row.chrtId) : '';
@@ -517,7 +544,8 @@ async function buildPendingFboSupplyByProductCluster(
   profileId,
   organizationId,
   knownClusterKeys = null,
-  warehouseToMacro = null
+  warehouseToMacro = null,
+  marketplaceCodes = ['wb']
 ) {
   const pid = normalizeProfileId(profileId);
   const orgId = normalizeOrgId(organizationId);
@@ -540,7 +568,7 @@ async function buildPendingFboSupplyByProductCluster(
     FROM fbo_supply_items i
     INNER JOIN fbo_supplies s ON s.id = i.fbo_supply_id
     LEFT JOIN products p ON p.id = i.product_id
-    WHERE s.marketplace = 'wb'
+    WHERE LOWER(TRIM(s.marketplace)) = ANY($4::text[])
       AND s.status = ANY($3::text[])
       AND (
         ($1::bigint IS NULL AND $2::bigint IS NULL)
@@ -548,7 +576,7 @@ async function buildPendingFboSupplyByProductCluster(
         OR ($2::bigint IS NOT NULL AND s.organization_id = $2)
       )
     `,
-    [pid, orgId, FBO_FORECAST_PENDING_SUPPLY_STATUSES]
+    [pid, orgId, FBO_FORECAST_PENDING_SUPPLY_STATUSES, marketplaceCodes]
   );
 
   /** @type {Map<string, Array<{productId:number|null, qty:number, label:string, nmId:string, chrtId:string, vendorCode:string}>>} */
@@ -1289,6 +1317,323 @@ class FboSupplyForecastService {
         `Остатки, резерв и возврат — на момент последней синхронизации с WB. Заказы — за период ${ordersPeriod.start} — ${ordersPeriod.end} (${ordersPeriod.days} дн.). «К поставке» = ср. заказов/день × ${planningDays} дн. планирования − наличие − непринятые поставки.${pendingNote}${boostNote}`,
     };
   }
+
+  async getMarketplaceForecast({
+    profileId = null,
+    organizationId = null,
+    marketplace = 'ozon',
+    cluster = null,
+    search = null,
+    unlinkedOnly = false,
+    planDays = 30,
+    ordersDays = null,
+    ordersStart = null,
+    ordersEnd = null,
+    zeroStockBoostPercent = 0,
+  } = {}) {
+    const mp = normalizeForecastMarketplace(marketplace);
+    const pid = normalizeProfileId(profileId);
+    const orgId = normalizeOrgId(organizationId);
+    const planningDays = normalizePlanDays(planDays);
+    const stockBoost = normalizeZeroStockBoostPercent(zeroStockBoostPercent);
+    const ordersPeriod = resolveOrdersPeriod({ ordersDays, ordersStart, ordersEnd });
+    const clusterFilter = cluster != null && String(cluster).trim() !== '' ? String(cluster).trim() : null;
+    const q = search != null ? String(search).trim().toLowerCase() : '';
+    const snapshotMarketplaces = mp === 'ym' ? ['yandex', 'ym'] : ['ozon'];
+    const supplyMarketplaces = mp === 'ym' ? ['ym', 'yandex', 'yandexmarket'] : ['ozon'];
+    const skuMarketplaces = mp === 'ym' ? ['ym', 'yandex', 'yandexmarket'] : ['ozon'];
+    const mpTitle = mp === 'ym' ? 'Яндекс Маркета' : 'Ozon';
+
+    const snapR = await query(
+      `
+      SELECT id, created_at
+      FROM marketplace_inventory_snapshots
+      WHERE LOWER(TRIM(marketplace)) = ANY($1::text[])
+        AND ($2::bigint IS NULL OR profile_id = $2)
+        AND (
+          $3::bigint IS NULL
+          OR organization_id IS NULL
+          OR organization_id = $3
+        )
+      ORDER BY
+        CASE WHEN $3::bigint IS NOT NULL AND organization_id = $3 THEN 0 ELSE 1 END,
+        created_at DESC,
+        id DESC
+      LIMIT 1
+      `,
+      [snapshotMarketplaces, pid, orgId]
+    );
+    const snap = snapR.rows?.[0] || null;
+    if (!snap) {
+      return {
+        marketplace: mp,
+        syncedAt: null,
+        snapshotId: null,
+        planDays: planningDays,
+        ordersDays: ordersPeriod.days,
+        ordersStart: ordersPeriod.start,
+        ordersEnd: ordersPeriod.end,
+        zeroStockBoostPercent: stockBoost,
+        includePendingSupply: true,
+        rows: [],
+        clusters: [],
+        displayClusters: [],
+        totals: {
+          quantity: 0,
+          inWayToClient: 0,
+          inWayFromClient: 0,
+          ordersCount: 0,
+          toSupply: 0,
+          rowCount: 0,
+        },
+        apiNote: `Нет снимка остатков ${mpTitle}. Нажмите «Загрузить отчёт», чтобы запросить склады и продажи.`,
+      };
+    }
+
+    const linesR = await query(
+      `
+      SELECT
+        NULLIF(TRIM(external_sku), '') AS external_sku,
+        NULLIF(TRIM(warehouse_name), '') AS warehouse_name,
+        state,
+        SUM(quantity)::int AS quantity
+      FROM marketplace_inventory_snapshot_lines
+      WHERE snapshot_id = $1
+        AND state = ANY($2::text[])
+      GROUP BY 1, 2, 3
+      `,
+      [snap.id, ['mp_warehouse', 'inbound', 'returning']]
+    );
+
+    const skuR = await query(
+      `
+      SELECT
+        p.id AS product_id,
+        p.sku AS article,
+        p.name AS product_name,
+        LOWER(TRIM(ps.sku)) AS offer,
+        NULLIF(TRIM(CAST(ps.marketplace_product_id AS TEXT)), '') AS mp_id
+      FROM product_skus ps
+      INNER JOIN products p ON p.id = ps.product_id
+      WHERE LOWER(TRIM(ps.marketplace)) = ANY($2::text[])
+        AND ($1::bigint IS NULL OR p.profile_id = $1)
+      `,
+      [pid, skuMarketplaces]
+    );
+
+    const byOffer = new Map();
+    const byMpId = new Map();
+    const productById = new Map();
+    for (const row of skuR.rows || []) {
+      const info = {
+        productId: Number(row.product_id),
+        article: row.article != null ? String(row.article) : null,
+        name: row.product_name != null ? String(row.product_name) : null,
+        offer: row.offer != null ? String(row.offer) : null,
+      };
+      if (!productById.has(info.productId)) productById.set(info.productId, info);
+      if (info.offer && !byOffer.has(info.offer)) byOffer.set(info.offer, info);
+      const mpId = row.mp_id != null ? String(row.mp_id).trim().toLowerCase() : '';
+      if (mpId && !byMpId.has(mpId)) byMpId.set(mpId, info);
+    }
+
+    const buckets = new Map();
+    for (const line of linesR.rows || []) {
+      const sku = line.external_sku != null ? String(line.external_sku).trim() : '';
+      if (!sku) continue;
+      const warehouseRaw = line.warehouse_name != null ? String(line.warehouse_name).trim().toLowerCase() : '';
+      if (warehouseRaw === 'fbs' || warehouseRaw === 'returns') continue;
+      const parsed = clusterFromInventoryWarehouse(mp, line.warehouse_name);
+      const key = `${sku.toLowerCase()}||${parsed.cluster}`;
+      let bucket = buckets.get(key);
+      if (!bucket) {
+        bucket = {
+          sku,
+          cluster: parsed.cluster,
+          warehouse: parsed.warehouse,
+          quantity: 0,
+          reserve: 0,
+          returnQty: 0,
+        };
+        buckets.set(key, bucket);
+      }
+      const qty = toInt(line.quantity);
+      if (line.state === 'returning') bucket.returnQty += qty;
+      else bucket.quantity += qty;
+    }
+
+    const flatRows = [];
+    const seenProductIds = new Set();
+    for (const bucket of buckets.values()) {
+      const info = byOffer.get(bucket.sku.toLowerCase()) || byMpId.get(bucket.sku.toLowerCase()) || null;
+      if (info?.productId) seenProductIds.add(info.productId);
+      flatRows.push({
+        id: `${bucket.sku}:${bucket.cluster}`,
+        nmId: null,
+        chrtId: null,
+        regionName: bucket.cluster,
+        warehouseId: bucket.warehouse || bucket.cluster,
+        warehouseName: bucket.warehouse || bucket.cluster,
+        quantity: bucket.quantity,
+        inWayToClient: bucket.reserve,
+        inWayFromClient: bucket.returnQty,
+        externalSku: bucket.sku,
+        wbVendorCode: info?.offer || bucket.sku,
+        productId: info?.productId ?? null,
+        productName: info?.name ?? null,
+        productArticle: info?.article ?? null,
+      });
+    }
+
+    const erm = await buildFboReportOrderCounts({
+      profileId: pid,
+      ordersPeriod,
+      marketplace: mp,
+      byOffer,
+      byMpId,
+      productById,
+    });
+
+    for (const productId of erm.byProduct.keys()) {
+      if (seenProductIds.has(productId)) continue;
+      const info = productById.get(productId);
+      flatRows.push({
+        id: `ord:${productId}`,
+        nmId: null,
+        chrtId: null,
+        regionName: 'Без кластера',
+        warehouseId: '',
+        warehouseName: '',
+        quantity: 0,
+        inWayToClient: 0,
+        inWayFromClient: 0,
+        externalSku: info?.offer || null,
+        wbVendorCode: info?.offer || info?.article || null,
+        productId,
+        productName: info?.name || null,
+        productArticle: info?.article || null,
+      });
+      seenProductIds.add(productId);
+    }
+
+    let rows = flatRows;
+    if (q) rows = rows.filter((row) => rowMatchesSearch(row, q));
+    if (unlinkedOnly) rows = rows.filter((row) => !row.productId);
+
+    const clusterKeys = new Set(rows.map((row) => clusterKeyFromRegion(row.regionName)));
+    const pending = await buildPendingFboSupplyByProductCluster(
+      pid,
+      orgId,
+      clusterKeys,
+      null,
+      supplyMarketplaces
+    );
+
+    const pivoted = pivotForecastByCluster(rows, {
+      wbByNm: new Map(),
+      erm,
+      clusterFilter,
+      planDays: planningDays,
+      ordersDays: ordersPeriod.days,
+      zeroStockBoostPercent: stockBoost,
+      pendingByCluster: pending.pendingByCluster,
+      extraClusterKeys: pending.clusterKeys,
+      includePendingSupply: true,
+    });
+
+    const clusterDedup = [];
+    const seenCluster = new Set();
+    for (const c of pivoted.clusters) {
+      if (clusterFilter && c.key !== clusterFilter) continue;
+      if (seenCluster.has(c.key)) continue;
+      seenCluster.add(c.key);
+      clusterDedup.push(c);
+    }
+
+    const clusterNote =
+      mp === 'ozon'
+        ? 'Кластер — из аналитики остатков Ozon.'
+        : 'Яндекс отдаёт остаток по складам кампании, без названия региона.';
+    const salesNote =
+      'Продажи — из отчёта FBO за выбранный период; по кластерам они распределяются пропорционально остатку. Товар с продажами и без остатка попадает в «Без кластера».';
+
+    return {
+      marketplace: mp,
+      syncedAt: snap.created_at,
+      snapshotId: snap.id,
+      planDays: planningDays,
+      ordersDays: ordersPeriod.days,
+      ordersStart: ordersPeriod.start,
+      ordersEnd: ordersPeriod.end,
+      zeroStockBoostPercent: stockBoost,
+      includePendingSupply: true,
+      rows: pivoted.rows,
+      clusters: clusterDedup,
+      displayClusters: pivoted.clusters,
+      totals: pivoted.totals,
+      apiNote: `Остатки ${mpTitle} на момент снимка. ${clusterNote} ${salesNote} «К поставке» = ср. продаж/день × ${planningDays} дн. − наличие − непринятые поставки.`,
+    };
+  }
+}
+
+const FBO_SALE_SQL = `(
+  (LOWER(TRIM(l.marketplace)) = 'ozon' AND l.operation_type = 'OperationAgentDeliveredToCustomer')
+  OR (LOWER(TRIM(l.marketplace)) IN ('ym', 'yandex', 'yandexmarket') AND (
+    l.operation_type ILIKE '%Плат%покупателя%'
+    OR l.operation_type ILIKE '%платеж покупателя%'
+  ))
+)`;
+
+async function buildFboReportOrderCounts({
+  profileId,
+  ordersPeriod,
+  marketplace,
+  byOffer,
+  byMpId,
+  productById,
+}) {
+  const mpCodes = marketplace === 'ym' ? ['ym', 'yandex', 'yandexmarket'] : ['ozon'];
+  const period = resolveOrdersPeriod(ordersPeriod);
+  const r = await query(
+    `
+    SELECT
+      l.product_id,
+      LOWER(TRIM(COALESCE(l.sku, ''))) AS sku,
+      SUM(GREATEST(COALESCE(l.quantity, 0), 0))::int AS qty
+    FROM marketplace_fbo_report_lines l
+    WHERE LOWER(TRIM(l.marketplace)) = ANY($1::text[])
+      AND ($2::bigint IS NULL OR l.profile_id = $2)
+      AND l.operation_date >= $3::date
+      AND l.operation_date <= $4::date
+      AND ${FBO_SALE_SQL}
+    GROUP BY 1, 2
+    `,
+    [mpCodes, profileId, period.start, period.end]
+  );
+
+  const byProduct = new Map();
+  const byOfferQty = new Map();
+  for (const row of r.rows || []) {
+    const qty = toInt(row.qty);
+    if (qty <= 0) continue;
+    const sku = row.sku != null ? String(row.sku).trim() : '';
+    let productId = row.product_id != null ? Number(row.product_id) : NaN;
+    if (!Number.isFinite(productId)) {
+      const info = (sku && byOffer.get(sku)) || (sku && byMpId.get(sku)) || null;
+      productId = info?.productId ?? NaN;
+    }
+    if (Number.isFinite(productId)) {
+      byProduct.set(productId, (byProduct.get(productId) || 0) + qty);
+      const info = productById.get(productId);
+      const offer = normalizeWbLinkKey(info?.offer || info?.article);
+      if (offer) byOfferQty.set(offer, (byOfferQty.get(offer) || 0) + qty);
+    } else if (sku) {
+      const offer = normalizeWbLinkKey(sku);
+      if (offer) byOfferQty.set(offer, (byOfferQty.get(offer) || 0) + qty);
+    }
+  }
+
+  return { byNm: new Map(), byNmWh: new Map(), byProduct, byOffer: byOfferQty };
 }
 
 export default new FboSupplyForecastService();

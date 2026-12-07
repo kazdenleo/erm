@@ -65,6 +65,10 @@ router.post(
   wrapAsync(fboSuppliesController.syncWbForecast.bind(fboSuppliesController))
 );
 router.post(
+  '/forecast/sync',
+  wrapAsync(fboSuppliesController.syncMarketplaceForecast.bind(fboSuppliesController))
+);
+router.post(
   '/forecast/wb/export/excel',
   wrapAsync(fboSuppliesController.exportWbForecastClusterExcel.bind(fboSuppliesController))
 );

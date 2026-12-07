@@ -1,8 +1,8 @@
 /**
- * Прогнозирование поставок FBO — остатки WB по кластерам (регионам отгрузки)
+ * Прогнозирование поставок FBO: Ozon, Wildberries и Яндекс Маркет.
  */
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { fboSuppliesApi } from '../../services/fboSupplies.api';
 import {
   applyForecastSettings,
@@ -15,20 +15,20 @@ import './FboSupplies.css';
 import './FboSuppliesSubNav.css';
 
 const CLUSTER_METRIC_COLS = [
-  { key: 'availability', label: 'Наличие', title: 'Остаток на складах кластера (текущий снимок WB)' },
-  { key: 'orders', label: 'Заказы', title: 'Заказано за выбранный период загрузки' },
+  { key: 'availability', label: 'Наличие', title: 'Остаток на складах кластера' },
+  { key: 'orders', label: 'Заказы', title: 'Продажи за выбранный период' },
   {
     key: 'avgOrdersPerDay',
     label: 'В ср./день',
     title: 'В среднем заказов в день за период загрузки',
     format: 'avg',
   },
-  { key: 'reserve', label: 'Резерв', title: 'В пути к клиенту (текущий снимок WB)' },
-  { key: 'return', label: 'Возврат', title: 'В пути от клиента (текущий снимок WB)' },
+  { key: 'reserve', label: 'Резерв', title: 'В пути к клиенту' },
+  { key: 'return', label: 'Возврат', title: 'В пути от клиента' },
   {
     key: 'pendingSupply',
     label: 'В пути',
-    title: 'Непринятые поставки WB в ERM по этому кластеру (наведите для деталей)',
+    title: 'Непринятые поставки в ERM по этому кластеру (наведите для деталей)',
     format: 'inTransit',
   },
   {
@@ -284,10 +284,42 @@ function ForecastSettingsBar({
   );
 }
 
+const FORECAST_MARKETPLACES = [
+  { id: 'ozon', label: 'Ozon' },
+  { id: 'wb', label: 'Wildberries' },
+  { id: 'ym', label: 'Яндекс Маркет' },
+];
+
+function forecastLoadHint(marketplace) {
+  if (marketplace === 'ozon') {
+    return (
+      <>
+        С Ozon загружаются <strong>текущие</strong> остатки по кластерам. Продажи FBO берутся из отчёта
+        за выбранный период.
+      </>
+    );
+  }
+  if (marketplace === 'ym') {
+    return (
+      <>
+        С Яндекс Маркета загружаются <strong>текущие</strong> остатки по складам. Продажи FBY берутся из
+        отчёта за выбранный период.
+      </>
+    );
+  }
+  return (
+    <>
+      С WB загружаются <strong>текущие</strong> остатки, резерв и возвраты. Заказы подтягиваются за
+      выбранный период.
+    </>
+  );
+}
+
 function ForecastLoadReportModal({
   open,
   ordersPeriod,
   syncing,
+  marketplace,
   onOrdersPeriodChange,
   onClose,
   onConfirm,
@@ -325,10 +357,7 @@ function ForecastLoadReportModal({
         <h3 id="fbo-forecast-load-title" className="fbo-forecast-modal__title">
           Загрузка отчёта
         </h3>
-        <p className="fbo-forecast-modal__text">
-          С WB загружаются <strong>текущие</strong> остатки, резерв и возвраты. Заказы подтягиваются за
-          выбранный период.
-        </p>
+        <p className="fbo-forecast-modal__text">{forecastLoadHint(marketplace)}</p>
 
         <div className="fbo-forecast-settings__field">
           <span className="fbo-forecast-settings__label">Период заказов</span>
@@ -419,7 +448,7 @@ export function FboSupplyForecast() {
   const [loadModalOpen, setLoadModalOpen] = useState(false);
   const [loadModalPeriod, setLoadModalPeriod] = useState(readOrdersPeriod);
   const [exportingCluster, setExportingCluster] = useState(null);
-  const reportLoadedRef = useRef(false);
+  const [marketplace, setMarketplace] = useState('wb');
 
   const persistPlanDays = useCallback((days) => {
     setPlanDays(days);
@@ -458,25 +487,24 @@ export function FboSupplyForecast() {
       const apiPeriod = ordersPeriodToApi(period);
       try {
         const payload = await fboSuppliesApi.getWbForecast({
+          marketplace,
           cluster: clusterKey || undefined,
           q: searchDebounced || undefined,
           ...apiPeriod,
         });
         setData(payload);
-        reportLoadedRef.current = true;
       } catch (e) {
         setErr(e.response?.data?.message || e.message || 'Не удалось загрузить данные');
       } finally {
         setLoading(false);
       }
     },
-    [clusterKey, searchDebounced, ordersPeriod]
+    [marketplace, clusterKey, searchDebounced, ordersPeriod]
   );
 
   useEffect(() => {
-    if (!reportLoadedRef.current) return;
     load();
-  }, [clusterKey, searchDebounced, load]);
+  }, [load]);
 
   const openLoadModal = () => {
     setLoadModalPeriod(ordersPeriod);
@@ -489,11 +517,12 @@ export function FboSupplyForecast() {
     const selectedPeriod = loadModalPeriod;
     try {
       persistOrdersPeriod(selectedPeriod);
-      await fboSuppliesApi.syncWbForecast();
+      if (marketplace === 'wb') await fboSuppliesApi.syncWbForecast();
+      else await fboSuppliesApi.syncMarketplaceForecast(marketplace);
       setLoadModalOpen(false);
       await load({ ordersPeriod: selectedPeriod });
     } catch (e) {
-      setErr(e.response?.data?.message || e.message || 'Не удалось загрузить отчёт с WB');
+      setErr(e.response?.data?.message || e.message || 'Не удалось загрузить отчёт');
     } finally {
       setSyncing(false);
     }
@@ -612,6 +641,26 @@ export function FboSupplyForecast() {
       <FboSuppliesSubNav />
 
       <div className="fbo-supplies-toolbar">
+        <div className="fbo-forecast-period-chips" role="tablist" aria-label="Площадка">
+          {FORECAST_MARKETPLACES.map((mp) => (
+            <button
+              key={mp.id}
+              type="button"
+              role="tab"
+              aria-selected={marketplace === mp.id}
+              className={`fbo-forecast-period-chip${marketplace === mp.id ? ' is-active' : ''}`}
+              disabled={syncing}
+              onClick={() => {
+                if (mp.id === marketplace) return;
+                setMarketplace(mp.id);
+                setClusterKey('');
+                setData(null);
+              }}
+            >
+              {mp.label}
+            </button>
+          ))}
+        </div>
         <div className="fbo-supplies-toolbar__spacer" />
         <Button variant="primary" disabled={syncing || loading} onClick={openLoadModal}>
           {syncing ? 'Загрузка…' : 'Загрузить отчёт'}
@@ -621,6 +670,7 @@ export function FboSupplyForecast() {
       <ForecastLoadReportModal
         open={loadModalOpen}
         ordersPeriod={loadModalPeriod}
+        marketplace={marketplace}
         syncing={syncing}
         onOrdersPeriodChange={setLoadModalPeriod}
         onClose={() => {

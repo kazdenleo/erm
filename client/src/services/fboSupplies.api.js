@@ -176,6 +176,15 @@ export const fboSuppliesApi = {
     return response.data?.data ?? response.data;
   },
 
+  syncMarketplaceForecast: async (marketplace) => {
+    const response = await api.post(
+      '/fbo-supplies/forecast/sync',
+      { marketplace },
+      { timeout: 180000 }
+    );
+    return response.data?.data ?? response.data;
+  },
+
   exportWbForecastClusterExcel: async ({ clusterName, rows }) => {
     try {
       const response = await api.post(

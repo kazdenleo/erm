@@ -389,7 +389,11 @@ async function resolveMarketplaceConfigsForSnapshot({ profileId, organizationId 
   return await integrationsService.getAllConfigs(profileId ? { profileId } : {});
 }
 
-export async function runMarketplaceInventoryDailySnapshot({ profileId = null, organizationId = null } = {}) {
+export async function runMarketplaceInventoryDailySnapshot({
+  profileId = null,
+  organizationId = null,
+  onlyMarketplace = null,
+} = {}) {
   if (!repositoryFactory.isUsingPostgreSQL()) {
     logger.info('[MP Inventory] Skipped: PostgreSQL disabled');
     return { ok: false, skipped: true, reason: 'postgres_disabled' };
@@ -398,11 +402,18 @@ export async function runMarketplaceInventoryDailySnapshot({ profileId = null, o
   const repo = repositoryFactory.getMarketplaceInventorySnapshotsRepository();
   const { marketplaces } = await resolveMarketplaceConfigsForSnapshot({ profileId, organizationId });
 
+  const only = onlyMarketplace ? normMp(onlyMarketplace) : null;
   const enabled = [
     marketplaces?.ozon && Object.keys(marketplaces.ozon || {}).length ? 'ozon' : null,
     marketplaces?.wildberries && Object.keys(marketplaces.wildberries || {}).length ? 'wildberries' : null,
     marketplaces?.yandex && Object.keys(marketplaces.yandex || {}).length ? 'yandex' : null,
-  ].filter(Boolean);
+  ]
+    .filter(Boolean)
+    .filter((mp) => !only || normMp(mp) === only);
+
+  if (only && enabled.length === 0) {
+    return { ok: false, skipped: true, reason: 'no_credentials', marketplace: only };
+  }
 
   const created = [];
 
