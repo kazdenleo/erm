@@ -21,36 +21,29 @@ function rowsFromPayload(payload) {
   return [];
 }
 
-const AUTO_REFRESH_MS = 15 * 60 * 1000;
+const SUMMARY_REREAD_MS = 5 * 60 * 1000;
+let summaryCache = null;
 
 export function MarketplaceInventorySummary({ visible }) {
-  const [mpInv, setMpInv] = useState(null);
-  const [refreshing, setRefreshing] = useState(false);
+  const [mpInv, setMpInv] = useState(summaryCache);
 
   useEffect(() => {
     let cancelled = false;
-    if (!visible) {
-      setMpInv(null);
-      return;
-    }
-    const pull = async () => {
-      setRefreshing(true);
-      try {
-        const payload = await marketplaceInventoryApi.runNow();
-        if (!cancelled) setMpInv(rowsFromPayload(payload));
-      } catch {
-        try {
-          const payload = await marketplaceInventoryApi.getSummary();
-          if (!cancelled) setMpInv(rowsFromPayload(payload));
-        } catch {
-          if (!cancelled) setMpInv([]);
-        }
-      } finally {
-        if (!cancelled) setRefreshing(false);
-      }
+    if (!visible) return undefined;
+    const pull = () => {
+      marketplaceInventoryApi
+        .getSummary()
+        .then((payload) => {
+          const rows = rowsFromPayload(payload);
+          summaryCache = rows;
+          if (!cancelled) setMpInv(rows);
+        })
+        .catch(() => {
+          if (!cancelled) setMpInv((prev) => prev ?? []);
+        });
     };
     pull();
-    const t = setInterval(pull, AUTO_REFRESH_MS);
+    const t = setInterval(pull, SUMMARY_REREAD_MS);
     return () => {
       cancelled = true;
       clearInterval(t);
@@ -106,13 +99,12 @@ export function MarketplaceInventorySummary({ visible }) {
   const totalCost = tableRows.reduce((sum, p) => sum + p.cost, 0);
 
   return (
-    <div className="card mb-0 mp-inv-block" title="Суммы обновляются сами, не чаще чем раз в 15 минут. Разбивка по товарам — в аналитике.">
+    <div className="card mb-0 mp-inv-block" title="Суммы последнего снимка. Новый снимок — раз в сутки или кнопкой «Обновить» в отчёте.">
       <div className="card-header d-flex flex-wrap align-items-center justify-content-between gap-2">
         <div className="card-header-title mb-0 d-flex align-items-center flex-wrap gap-2">
           <i className="header-icon pe-7s-box2 icon-gradient bg-mean-fruit me-1" />
           Остатки маркетплейсов
         </div>
-        {refreshing ? <span className="text-muted small">Обновление…</span> : null}
       </div>
       <div className="card-body pt-0">
         {hasAnySnapshot ? (
@@ -153,7 +145,7 @@ export function MarketplaceInventorySummary({ visible }) {
           </div>
         ) : (
           <div className="text-muted small py-3">
-            {refreshing ? 'Обновляем снимок с маркетплейсов…' : 'Нет снимка остатков.'}
+            {mpInv == null ? 'Считаем суммы снимка…' : 'Нет снимка остатков.'}
           </div>
         )}
         <div className="mt-2">

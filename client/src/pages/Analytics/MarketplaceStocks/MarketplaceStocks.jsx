@@ -95,6 +95,12 @@ function rowKey(row) {
   return `${row.marketplace}|${row.productId || 0}|${row.externalSku}`;
 }
 
+const reportCache = new Map();
+
+function reportCacheKey({ marketplace, q, match }) {
+  return `${marketplace}|${match}|${q}`;
+}
+
 function snapshotLabel(rows) {
   const map = new Map();
   for (const row of rows || []) {
@@ -112,10 +118,11 @@ export function MarketplaceStocks() {
   const [match, setMatch] = useState('all');
   const [stateFilter, setStateFilter] = useState('all');
   const [q, setQ] = useState('');
-  const [loading, setLoading] = useState(true);
+  const initialCacheKey = reportCacheKey({ marketplace: 'all', q: '', match: 'all' });
+  const [loading, setLoading] = useState(!reportCache.has(initialCacheKey));
   const [syncing, setSyncing] = useState(false);
   const [error, setError] = useState(null);
-  const [data, setData] = useState(null);
+  const [data, setData] = useState(() => reportCache.get(initialCacheKey) || null);
   const [openKeys, setOpenKeys] = useState(() => new Set());
   const { sort, toggleSort } = useTableSort('cost', 'desc');
 
@@ -129,14 +136,17 @@ export function MarketplaceStocks() {
   };
 
   const load = useCallback(async () => {
-    setLoading(true);
+    const key = reportCacheKey({ marketplace, q, match });
+    const known = reportCache.has(key);
+    if (!known) setLoading(true);
     setError(null);
     try {
       const res = await marketplaceInventoryApi.getStockReport({ marketplace, q, match });
+      reportCache.set(key, res);
       setData(res);
     } catch (e) {
       setError(errorMessage(e, 'Не удалось загрузить остатки'));
-      setData(null);
+      if (!known) setData(null);
     } finally {
       setLoading(false);
     }
@@ -157,11 +167,14 @@ export function MarketplaceStocks() {
   }, [load]);
 
   useEffect(() => {
+    const key = reportCacheKey({ marketplace, q, match });
+    const known = reportCache.get(key);
+    if (known) setData(known);
     const t = setTimeout(() => {
       load();
     }, 250);
     return () => clearTimeout(t);
-  }, [load]);
+  }, [load, marketplace, q, match]);
 
   const rows = useMemo(() => {
     const list = Array.isArray(data?.rows) ? data.rows : [];
@@ -215,7 +228,7 @@ export function MarketplaceStocks() {
             onChange={(e) => setQ(e.target.value)}
           />
         </label>
-        <Button variant="primary" size="small" onClick={refreshFromMarketplaces} disabled={loading || syncing}>
+        <Button variant="primary" size="small" onClick={refreshFromMarketplaces} disabled={syncing}>
           {syncing ? 'Обновление…' : 'Обновить'}
         </Button>
       </div>
