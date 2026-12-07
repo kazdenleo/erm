@@ -4,6 +4,7 @@
  */
 
 import { query } from '../config/database.js';
+import { wbClusterFromPvzName } from '../utils/wbBuyerCluster.js';
 
 const SQL_SALE = `(
   (LOWER(TRIM(l.marketplace)) IN ('wb', 'wildberries') AND l.operation_type = 'Продажа')
@@ -24,6 +25,82 @@ function normalizeMarketplace(value) {
   const s = String(value || '').trim().toLowerCase();
   if (s === 'ozon' || s === 'wb' || s === 'ym') return s;
   return null;
+}
+
+function pickDominantCluster(clusterStats) {
+  const ranked = [...clusterStats.entries()]
+    .map(([cluster, stat]) => ({
+      cluster,
+      orders: stat.orders.size,
+      qty: stat.qty,
+    }))
+    .sort((a, b) => b.orders - a.orders || b.qty - a.qty || a.cluster.localeCompare(b.cluster, 'ru'));
+  if (!ranked.length) {
+    return { cluster: null, clusterOrders: 0, clusterHint: null };
+  }
+  const hint = ranked
+    .slice(0, 3)
+    .map((item) => `${item.cluster}: ${item.orders}`)
+    .join(' · ');
+  return {
+    cluster: ranked[0].cluster,
+    clusterOrders: ranked[0].orders,
+    clusterHint: hint,
+  };
+}
+
+/** Главный кластер WB по адресу ПВЗ в тех же продажах, что попали в список. */
+async function loadWbClusters(profileId, windowDays, productIds) {
+  const ids = [...new Set(productIds.map((id) => Number(id)).filter((id) => Number.isFinite(id)))];
+  const byProduct = new Map();
+  if (!ids.length) return byProduct;
+
+  const res = await query(
+    `SELECT
+       l.product_id,
+       COALESCE(
+         NULLIF(TRIM(l.posting_number), ''),
+         NULLIF(TRIM(l.order_id), ''),
+         l.id::text
+       ) AS order_key,
+       GREATEST(COALESCE(l.quantity, 0), 0)::int AS qty,
+       NULLIF(TRIM(COALESCE(
+         l.raw_json->>'ppvz_office_name',
+         l.raw_json->>'ppvzOfficeName',
+         ''
+       )), '') AS pvz
+     FROM marketplace_fbs_report_lines l
+     WHERE l.profile_id = $1
+       AND l.product_id = ANY($3::int[])
+       AND LOWER(TRIM(l.marketplace)) IN ('wb', 'wildberries')
+       AND l.operation_type = 'Продажа'
+       AND l.operation_date >= (CURRENT_DATE - ($2::int - 1))`,
+    [profileId, windowDays, ids]
+  );
+
+  for (const row of res.rows || []) {
+    const cluster = wbClusterFromPvzName(row.pvz);
+    if (!cluster) continue;
+    const productId = Number(row.product_id);
+    let stats = byProduct.get(productId);
+    if (!stats) {
+      stats = new Map();
+      byProduct.set(productId, stats);
+    }
+    let stat = stats.get(cluster);
+    if (!stat) {
+      stat = { orders: new Set(), qty: 0 };
+      stats.set(cluster, stat);
+    }
+    if (row.order_key) stat.orders.add(String(row.order_key));
+    stat.qty += Number(row.qty) || 0;
+  }
+
+  const picked = new Map();
+  for (const [productId, stats] of byProduct) {
+    picked.set(productId, pickDominantCluster(stats));
+  }
+  return picked;
 }
 
 export function isAvtolyubitelAccountName(name) {
@@ -148,6 +225,21 @@ export async function listFbsToFboCandidates({
       recommendation: inSupply ? 'already_in_supply' : 'send_to_fbo',
     };
   });
+
+  const wbIds = rows.filter((row) => row.marketplace === 'wb').map((row) => row.productId);
+  const clusters = await loadWbClusters(pid, windowDays, wbIds);
+  for (const row of rows) {
+    if (row.marketplace !== 'wb') {
+      row.cluster = null;
+      row.clusterOrders = 0;
+      row.clusterHint = 'В отчёте FBS этой площадки нет региона покупателя';
+      continue;
+    }
+    const picked = clusters.get(row.productId);
+    row.cluster = picked?.cluster || null;
+    row.clusterOrders = picked?.clusterOrders || 0;
+    row.clusterHint = picked?.clusterHint || 'В отчёте WB нет адреса пункта выдачи за это окно';
+  }
 
   return {
     days: windowDays,

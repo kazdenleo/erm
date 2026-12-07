@@ -77,7 +77,8 @@ export function FbsToFboCandidates() {
           <h1 className="fbo-supplies-page__title">С FBS на склад</h1>
           <p className="fbs-fbo-candidates__lead">
             Товар попадает в список после {minOrders} продаж FBS за {days} дней. Количество к поставке —
-            сколько штук продано за это окно. Если поставка на эту площадку уже открыта, строка не предлагается повторно.
+            сколько штук продано за это окно. Кластер — регион покупателей Wildberries, куда товар уезжал чаще.
+            Склад приёмки выбирается уже при создании поставки. Если поставка на эту площадку уже открыта, строка не предлагается повторно.
           </p>
         </div>
         <Button variant="secondary" onClick={load} disabled={loading}>
@@ -123,6 +124,7 @@ export function FbsToFboCandidates() {
               <th>Артикул</th>
               <th>Товар</th>
               <th>Площадка</th>
+              <th>Кластер</th>
               <th>Заказы</th>
               <th>Штук</th>
               <th>К поставке</th>
@@ -134,12 +136,12 @@ export function FbsToFboCandidates() {
           <tbody>
             {loading && rows.length === 0 ? (
               <tr>
-                <td colSpan={9}>Считаем продажи FBS…</td>
+                <td colSpan={10}>Считаем продажи FBS…</td>
               </tr>
             ) : null}
             {!loading && rows.length === 0 ? (
               <tr>
-                <td colSpan={9}>
+                <td colSpan={10}>
                   Нет товаров с {minOrders} продажами FBS за {days} дней. Нужен загруженный отчёт FBS в аналитике.
                 </td>
               </tr>
@@ -149,6 +151,9 @@ export function FbsToFboCandidates() {
                 <td>{row.sku || '—'}</td>
                 <td>{row.name || '—'}</td>
                 <td>{MP_LABEL[row.marketplace] || row.marketplace}</td>
+                <td className="fbs-fbo-candidates__cluster" title={row.clusterHint || undefined}>
+                  {row.cluster || '—'}
+                </td>
                 <td>{row.ordersCount}</td>
                 <td>{row.qty}</td>
                 <td>{row.suggestedQty}</td>

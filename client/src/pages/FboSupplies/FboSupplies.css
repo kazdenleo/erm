@@ -2008,6 +2008,11 @@
   color: #047857;
 }
 
+.fbs-fbo-candidates__cluster {
+  max-width: 190px;
+  line-height: 1.3;
+}
+
 .fbs-fbo-candidates__table {
   width: 100%;
   border-collapse: collapse;
