@@ -86,6 +86,26 @@ router.post(
   '/import/confirm',
   wrapAsync(fboSuppliesController.confirmImport.bind(fboSuppliesController))
 );
+router.get(
+  '/create/ozon/clusters',
+  wrapAsync(fboSuppliesController.listOzonCreateClusters.bind(fboSuppliesController))
+);
+router.post(
+  '/create/ozon/draft',
+  wrapAsync(fboSuppliesController.prepareOzonCreateDraft.bind(fboSuppliesController))
+);
+router.post(
+  '/create/ozon/timeslots',
+  wrapAsync(fboSuppliesController.listOzonCreateTimeslots.bind(fboSuppliesController))
+);
+router.post(
+  '/create/ozon',
+  wrapAsync(fboSuppliesController.createOzonSupply.bind(fboSuppliesController))
+);
+router.post(
+  '/create/wb-draft',
+  wrapAsync(fboSuppliesController.createWbDraftSupply.bind(fboSuppliesController))
+);
 
 router.get(
   '/:id/packing/export/excel',

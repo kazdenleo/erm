@@ -7,6 +7,7 @@ import { useNavigate } from 'react-router-dom';
 import { fboSuppliesApi } from '../../services/fboSupplies.api';
 import { Button } from '../../components/common/Button/Button';
 import { FboSupplyImportModal } from './FboSupplyImportModal';
+import { FboSupplyCreateModal } from './FboSupplyCreateModal';
 import {
   FBO_SUPPLY_STATUS_ORDER,
   getFboSupplyStatusFilterLabel,
@@ -53,6 +54,7 @@ export function FboSupplies() {
   const [reserveLoading, setReserveLoading] = useState(false);
   const [err, setErr] = useState(null);
   const [importMode, setImportMode] = useState(null);
+  const [createOpen, setCreateOpen] = useState(false);
   const [templateLoading, setTemplateLoading] = useState(false);
   const [selectedIds, setSelectedIds] = useState(() => new Set());
   const [calcLoading, setCalcLoading] = useState(false);
@@ -235,7 +237,10 @@ export function FboSupplies() {
         <Button variant="secondary" onClick={() => setImportMode('excel')}>
           Загрузить Excel
         </Button>
-        <Button variant="primary" onClick={() => setImportMode('api')}>
+        <Button variant="primary" onClick={() => setCreateOpen(true)}>
+          Создать на маркетплейсе
+        </Button>
+        <Button variant="secondary" onClick={() => setImportMode('api')}>
           Загрузить с маркетплейса
         </Button>
         <Button
@@ -467,6 +472,16 @@ export function FboSupplies() {
           setDeleteConfirm(null);
         }}
         onConfirm={handleDeleteSupply}
+      />
+
+      <FboSupplyCreateModal
+        open={createOpen}
+        onClose={() => setCreateOpen(false)}
+        onCreated={(supply) => {
+          setCreateOpen(false);
+          load();
+          if (supply?.id) navigate(`/stock-levels/fbo-supplies/${supply.id}`);
+        }}
       />
 
       <FboSupplyImportModal

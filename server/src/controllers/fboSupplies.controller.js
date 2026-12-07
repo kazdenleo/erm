@@ -18,6 +18,7 @@ import fboSuppliesSubmitService from '../services/fboSuppliesSubmit.service.js';
 import fboSuppliesOzonCargoesService from '../services/fboSuppliesOzonCargoes.service.js';
 import fboWbCargoLabelsService from '../services/fboWbCargoLabels.service.js';
 import fboSuppliesMarketplaceContentService from '../services/fboSuppliesMarketplaceContent.service.js';
+import fboSupplyCreateService from '../services/fboSupplyCreate.service.js';
 import fboSupplyForecastService from '../services/fboSupplyForecast.service.js';
 import {
   isProfileFbsToFboEnabled,
@@ -368,6 +369,101 @@ class FboSuppliesController {
     } catch (e) {
       if (e.statusCode === 404) {
         return res.status(404).json({ ok: false, message: e.message });
+      }
+      next(e);
+    }
+  }
+
+  async listOzonCreateClusters(req, res, next) {
+    try {
+      const profileId = resolveFboProfileId(req) ?? req.user?.profileId ?? null;
+      const data = await fboSupplyCreateService.listOzonClusters({
+        profileId,
+        organizationId: resolveOrganizationIdFromRequest(req),
+      });
+      return res.status(200).json({ ok: true, data });
+    } catch (e) {
+      if (e.statusCode === 400 || e.statusCode === 502) {
+        return res.status(e.statusCode).json({ ok: false, message: e.message });
+      }
+      next(e);
+    }
+  }
+
+  async prepareOzonCreateDraft(req, res, next) {
+    try {
+      const profileId = resolveFboProfileId(req) ?? req.user?.profileId ?? null;
+      const data = await fboSupplyCreateService.prepareOzonDraft({
+        profileId,
+        organizationId: resolveOrganizationIdFromRequest(req),
+        clusterId: req.body?.clusterId,
+        lines: req.body?.lines,
+      });
+      return res.status(200).json({ ok: true, data });
+    } catch (e) {
+      if (e.statusCode === 400 || e.statusCode === 502) {
+        return res.status(e.statusCode).json({ ok: false, message: e.message });
+      }
+      next(e);
+    }
+  }
+
+  async listOzonCreateTimeslots(req, res, next) {
+    try {
+      const profileId = resolveFboProfileId(req) ?? req.user?.profileId ?? null;
+      const data = await fboSupplyCreateService.listOzonTimeslots({
+        profileId,
+        organizationId: resolveOrganizationIdFromRequest(req),
+        draftId: req.body?.draftId,
+        clusterId: req.body?.clusterId,
+        warehouseId: req.body?.warehouseId,
+      });
+      return res.status(200).json({ ok: true, data });
+    } catch (e) {
+      if (e.statusCode === 400 || e.statusCode === 502) {
+        return res.status(e.statusCode).json({ ok: false, message: e.message });
+      }
+      next(e);
+    }
+  }
+
+  async createOzonSupply(req, res, next) {
+    try {
+      const profileId = resolveFboProfileId(req) ?? req.user?.profileId ?? null;
+      const data = await fboSupplyCreateService.createOzonSupply({
+        profileId,
+        userId: req.user?.id ?? null,
+        organizationId: resolveOrganizationIdFromRequest(req),
+        draftId: req.body?.draftId,
+        clusterId: req.body?.clusterId,
+        clusterName: req.body?.clusterName,
+        warehouseId: req.body?.warehouseId,
+        warehouseName: req.body?.warehouseName,
+        timeslot: req.body?.timeslot,
+        lines: req.body?.lines,
+      });
+      return res.status(201).json({ ok: true, data });
+    } catch (e) {
+      if (e.statusCode === 400 || e.statusCode === 409 || e.statusCode === 502) {
+        return res.status(e.statusCode).json({ ok: false, message: e.message, code: e.code });
+      }
+      next(e);
+    }
+  }
+
+  async createWbDraftSupply(req, res, next) {
+    try {
+      const profileId = resolveFboProfileId(req) ?? req.user?.profileId ?? null;
+      const data = await fboSupplyCreateService.createWbDraft({
+        profileId,
+        userId: req.user?.id ?? null,
+        organizationId: resolveOrganizationIdFromRequest(req),
+        lines: req.body?.lines,
+      });
+      return res.status(201).json({ ok: true, data });
+    } catch (e) {
+      if (e.statusCode === 400 || e.statusCode === 409 || e.statusCode === 502) {
+        return res.status(e.statusCode).json({ ok: false, message: e.message, code: e.code });
       }
       next(e);
     }

@@ -215,6 +215,31 @@ export const fboSuppliesApi = {
     return response.data?.data ?? response.data;
   },
 
+  listOzonCreateClusters: async () => {
+    const response = await api.get('/fbo-supplies/create/ozon/clusters', { timeout: 60000 });
+    return response.data?.data ?? [];
+  },
+
+  prepareOzonCreateDraft: async (payload) => {
+    const response = await api.post('/fbo-supplies/create/ozon/draft', payload, { timeout: 180000 });
+    return response.data?.data ?? response.data;
+  },
+
+  listOzonCreateTimeslots: async (payload) => {
+    const response = await api.post('/fbo-supplies/create/ozon/timeslots', payload, { timeout: 60000 });
+    return response.data?.data ?? [];
+  },
+
+  createOzonSupply: async (payload) => {
+    const response = await api.post('/fbo-supplies/create/ozon', payload, { timeout: 180000 });
+    return response.data?.data ?? response.data;
+  },
+
+  createWbDraftSupply: async (payload) => {
+    const response = await api.post('/fbo-supplies/create/wb-draft', payload, { timeout: 120000 });
+    return response.data?.data ?? response.data;
+  },
+
   update: async (id, payload) => {
     const response = await api.put(`/fbo-supplies/${id}`, payload);
     return response.data?.data ?? response.data;

@@ -172,6 +172,55 @@
   min-width: 8px;
 }
 
+.fbo-create {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.fbo-create__field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+  color: #334155;
+}
+
+.fbo-create__field select,
+.fbo-create__qty {
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  padding: 6px 8px;
+  font-size: 14px;
+}
+
+.fbo-create__qty {
+  width: 88px;
+}
+
+.fbo-create__hint {
+  margin: 0;
+  font-size: 13px;
+  color: #64748b;
+}
+
+.fbo-create__table {
+  width: 100%;
+}
+
+.fbo-create__remove {
+  border: 0;
+  background: transparent;
+  color: #b91c1c;
+  cursor: pointer;
+}
+
+.fbo-create__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
 .fbo-supply-meta-readonly {
   display: flex;
   flex-direction: column;
