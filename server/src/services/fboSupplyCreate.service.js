@@ -8,8 +8,10 @@ import { query } from '../config/database.js';
 import integrationsService from './integrations.service.js';
 import fboSuppliesService from './fboSupplies.service.js';
 import { getFetchProxyAgent } from '../utils/fetchAgent.js';
+import { ozonApiPostWithRetry } from '../utils/ozonSellerApi.js';
 
 const WB_SUPPLIES_API = 'https://supplies-api.wildberries.ru';
+const clusterCache = new Map();
 
 function httpError(message, statusCode = 400) {
   const err = new Error(message);
@@ -185,6 +187,15 @@ async function ozonPost(path, body, opts) {
   return integrationsService._ozonApiPost(path, body, opts);
 }
 
+/** Список кластеров не должен ждать очередь остатков и синка заказов. */
+function ozonPostNow(path, body, opts) {
+  return ozonApiPostWithRetry(path, body, opts, {
+    priority: 'interactive',
+    maxAttempts: 1,
+    timeoutMs: 20000,
+  });
+}
+
 async function loadProducts(profileId, productIds) {
   const ids = [...new Set(productIds.map((id) => Number(id)).filter((id) => Number.isFinite(id) && id > 0))];
   if (!ids.length) throw httpError('Добавьте хотя бы один товар');
@@ -270,19 +281,31 @@ async function pollOzonSupply(draftId, opts) {
 
 class FboSupplyCreateService {
   async listOzonClusters({ profileId, organizationId } = {}) {
+    const cacheKey = `${profileId || ''}:${organizationId || ''}`;
+    const cached = clusterCache.get(cacheKey);
+    if (cached && cached.until > Date.now()) return cached.clusters;
+
     const opts = await ozonOpts(profileId, organizationId);
     let clusters = [];
+    let lastError = null;
     try {
-      const data = await ozonPost('/v2/cluster/list', {}, opts);
-      clusters = mapClusterRows(data?.result ?? data?.clusters ?? []);
-    } catch {
-      clusters = [];
+      const data = await ozonPostNow('/v2/cluster/list', {}, opts);
+      clusters = mapClusterRows(data?.result ?? data?.clusters ?? data?.result?.clusters ?? []);
+    } catch (error) {
+      lastError = error;
     }
     if (!clusters.length) {
-      const data = await ozonPost('/v1/cluster/list', { cluster_type: 'CLUSTER_TYPE_OZON' }, opts);
-      clusters = mapClusterRows(data?.clusters ?? data?.result?.clusters ?? []);
+      try {
+        const data = await ozonPostNow('/v1/cluster/list', { cluster_type: 'CLUSTER_TYPE_OZON' }, opts);
+        clusters = mapClusterRows(data?.clusters ?? data?.result?.clusters ?? data?.result ?? []);
+      } catch (error) {
+        lastError = error;
+      }
     }
-    if (!clusters.length) throw httpError('Ozon не вернул кластеры поставки');
+    if (!clusters.length) {
+      throw httpError(lastError?.message || 'Ozon не вернул кластеры поставки');
+    }
+    clusterCache.set(cacheKey, { until: Date.now() + 10 * 60 * 1000, clusters });
     return clusters;
   }
 

@@ -216,7 +216,7 @@ export const fboSuppliesApi = {
   },
 
   listOzonCreateClusters: async () => {
-    const response = await api.get('/fbo-supplies/create/ozon/clusters', { timeout: 60000 });
+    const response = await api.get('/fbo-supplies/create/ozon/clusters', { timeout: 25000 });
     return response.data?.data ?? [];
   },
 

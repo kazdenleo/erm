@@ -383,8 +383,8 @@ class FboSuppliesController {
       });
       return res.status(200).json({ ok: true, data });
     } catch (e) {
-      if (e.statusCode === 400 || e.statusCode === 502) {
-        return res.status(e.statusCode).json({ ok: false, message: e.message });
+      if (e.statusCode === 400 || e.statusCode === 429 || e.statusCode === 502) {
+        return res.status(e.statusCode === 429 ? 400 : e.statusCode).json({ ok: false, message: e.message });
       }
       next(e);
     }

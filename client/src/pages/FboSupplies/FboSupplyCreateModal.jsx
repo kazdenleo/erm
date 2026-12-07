@@ -266,8 +266,10 @@ export function FboSupplyCreateModal({ open, onClose, onCreated }) {
                 resetPlan();
               }}
             >
-              {clustersLoading ? <option value="">Загрузка кластеров…</option> : null}
-              {!clustersLoading && !clusters.length ? <option value="">Кластеры не получены</option> : null}
+              {clustersLoading ? <option value="">Получаем кластеры Ozon…</option> : null}
+              {!clustersLoading && !clusters.length ? (
+                <option value="">{err ? 'Кластеры не получены' : 'Нет кластеров'}</option>
+              ) : null}
               {clusters.map((cluster) => (
                 <option key={cluster.id} value={cluster.id}>
                   {cluster.name}
