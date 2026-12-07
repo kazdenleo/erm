@@ -3,12 +3,15 @@
  * Уведомления по интеграциям (токены и т.д.)
  */
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { integrationsApi } from '../../services/integrations.api';
 import { Button } from '../../components/common/Button/Button';
 import { useNavigate } from 'react-router-dom';
 import { rewriteLegacyProductCardUrl } from '../../utils/productCardPath.js';
-import { notifyNotificationsChanged } from '../../hooks/useNotificationsCount';
+import {
+  NOTIFICATIONS_POLL_MS,
+  notifyNotificationsChanged,
+} from '../../hooks/useNotificationsCount';
 
 function notificationOpenUrl(n) {
   const direct = String(n?.meta?.url || n?.meta?.link || '').trim();
@@ -66,26 +69,61 @@ export function Notifications() {
   const [error, setError] = useState('');
   const [selected, setSelected] = useState(() => new Set());
   const [marking, setMarking] = useState(false);
+  const mountedRef = useRef(true);
 
-  const load = async () => {
+  const load = async ({ silent = false } = {}) => {
     try {
-      setLoading(true);
-      setError('');
+      if (!silent) {
+        setLoading(true);
+        setError('');
+      }
       const data = await integrationsApi.getNotifications({ warn_days: 10 });
+      if (!mountedRef.current) return;
       const list = Array.isArray(data) ? data : data?.data || [];
       setItems(list);
-      setSelected(new Set());
-      notifyNotificationsChanged();
+      setSelected((prev) => {
+        if (!silent) return new Set();
+        const ids = new Set(list.map((n) => String(n?.id || '')).filter(Boolean));
+        const next = new Set();
+        prev.forEach((id) => {
+          if (ids.has(id)) next.add(id);
+        });
+        return next;
+      });
+      notifyNotificationsChanged(list.length);
     } catch (e) {
-      setError(e?.message || 'Ошибка загрузки уведомлений');
-      setItems([]);
+      if (!mountedRef.current) return;
+      if (!silent) {
+        setError(e?.message || 'Ошибка загрузки уведомлений');
+        setItems([]);
+        notifyNotificationsChanged(0);
+      }
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
   useEffect(() => {
-    load();
+    mountedRef.current = true;
+    let cancelled = false;
+    const run = (opts) => {
+      if (!cancelled) load(opts);
+    };
+    run();
+    const timer = setInterval(() => run({ silent: true }), NOTIFICATIONS_POLL_MS);
+    const onFocus = () => run({ silent: true });
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') run({ silent: true });
+    };
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      cancelled = true;
+      mountedRef.current = false;
+      clearInterval(timer);
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
   }, []);
 
   const itemIds = useMemo(
@@ -121,9 +159,14 @@ export function Notifications() {
       setMarking(true);
       setError('');
       await integrationsApi.dismissNotifications(ids);
-      setItems((prev) => prev.filter((n) => !ids.includes(String(n?.id || ''))));
+      let nextCount = 0;
+      setItems((prev) => {
+        const next = prev.filter((n) => !ids.includes(String(n?.id || '')));
+        nextCount = next.length;
+        return next;
+      });
       setSelected(new Set());
-      notifyNotificationsChanged();
+      notifyNotificationsChanged(nextCount);
     } catch (e) {
       setError(e?.response?.data?.message || e?.message || 'Не удалось отметить просмотренными');
     } finally {
@@ -137,7 +180,7 @@ export function Notifications() {
       <p className="subtitle">Важные события по интеграциям и системе</p>
 
       <div style={{ display: 'flex', gap: '8px', marginBottom: '12px', flexWrap: 'wrap', alignItems: 'center' }}>
-        <Button type="button" variant="secondary" onClick={load} disabled={loading || marking}>
+        <Button type="button" variant="secondary" onClick={() => load()} disabled={loading || marking}>
           {loading ? 'Загрузка…' : 'Обновить'}
         </Button>
         {!loading && items.length > 0 ? (
