@@ -1,7 +1,4 @@
-import {
-  getLatestMarketplaceInventorySummary,
-  runMarketplaceInventoryDailySnapshot
-} from '../services/marketplaceInventorySnapshots.service.js';
+import { runMarketplaceInventoryDailySnapshot } from '../services/marketplaceInventorySnapshots.service.js';
 import repositoryFactory from '../config/repository-factory.js';
 
 const MARKETPLACES = ['ozon', 'wildberries', 'yandex'];
@@ -48,38 +45,32 @@ async function buildInventorySummaryPayload(req) {
   const orgHeader = req.get('x-organization-id') || req.get('X-Organization-Id');
   const organizationId = orgHeader != null && String(orgHeader).trim() !== '' ? Number(orgHeader) : null;
   const invRepo = repositoryFactory.getMarketplaceInventorySnapshotsRepository();
-  const out = [];
-  for (const mp of MARKETPLACES) {
-    const m = normMp(mp);
-    const data = await getLatestMarketplaceInventorySummary({ marketplace: m, profileId, organizationId });
-    const costs = Array.isArray(data?.costs) ? data.costs : [];
-    let ermInDelivery = null;
-    if (profileId != null && String(profileId).trim() !== '') {
-      const row = await invRepo.getToCustomerFromOrders({ profileId, marketplace: m }).catch(() => null);
-      if (row) {
-        ermInDelivery = {
-          qty: Number(row.qty_sum ?? 0) || 0,
-          costSum: row.cost_sum != null ? Number(row.cost_sum) : 0,
-          matchedProducts: Number(row.matched_products ?? 0) || 0,
-          note:
-            'Это сумма quantity по заказам в ERM со статусом in_transit или shipped — для сравнения с колонкой «В пути к клиенту», которая считается из API маркетплейса (другая метрика).',
-        };
-      }
+  const rows = await invRepo.getWidgetTotals({ profileId, organizationId });
+  const byMp = new Map(MARKETPLACES.map((mp) => [mp, { snapshot: null, totals: [], costs: [] }]));
+  for (const row of rows) {
+    const mp = normMp(row.marketplace);
+    const bucket = byMp.get(mp);
+    if (!bucket) continue;
+    if (!bucket.snapshot && row.created_at) {
+      bucket.snapshot = { created_at: row.created_at, marketplace: mp };
     }
-    out.push({
-      marketplace: m,
-      snapshot: data?.snapshot ?? null,
-      totals: data?.totals ?? [],
-      costs: costs.map((r) => ({
-        state: r.state,
-        label: stateLabel(r.state),
-        qty: Number(r.qty_sum ?? r.qty ?? 0) || 0,
-        costSum: r.cost_sum != null ? Number(r.cost_sum) : 0,
-        matchedProducts: Number(r.matched_products ?? 0) || 0,
-      })),
-      ermOrdersInDelivery: ermInDelivery,
+    const qty = Number(row.qty) || 0;
+    const costSum = row.cost_sum != null ? Number(row.cost_sum) : 0;
+    bucket.totals.push({ state: row.state, qty });
+    bucket.costs.push({
+      state: row.state,
+      label: stateLabel(row.state),
+      qty,
+      costSum,
+      matchedProducts: 0,
     });
   }
+  const out = MARKETPLACES.map((mp) => ({
+    marketplace: mp,
+    snapshot: byMp.get(mp).snapshot,
+    totals: byMp.get(mp).totals,
+    costs: byMp.get(mp).costs,
+  }));
   return { ok: true, data: out, comparisonNote: COMPARISON_NOTE };
 }
 

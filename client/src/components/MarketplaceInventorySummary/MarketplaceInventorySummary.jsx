@@ -149,7 +149,7 @@ export function MarketplaceInventorySummary({ visible }) {
           </div>
         ) : (
           <div className="text-muted small py-3">
-            {mpInv == null ? 'Считаем суммы снимка…' : 'Нет снимка остатков.'}
+            {mpInv == null ? 'Загрузка…' : 'Нет снимка остатков.'}
           </div>
         )}
         <div className="mt-2">

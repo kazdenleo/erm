@@ -47,6 +47,96 @@ export class MarketplaceInventorySnapshotsRepositoryPG {
     return res.rowCount || 0;
   }
 
+  /**
+   * Итоги виджета: штуки и себестоимость последнего снимка по трём статусам.
+   * Один проход по строкам снимка и точечный поиск карточки по индексу sku.
+   */
+  async getWidgetTotals({ profileId = null, organizationId = null } = {}) {
+    const res = await query(
+      `
+      WITH latest AS (
+        SELECT DISTINCT ON (marketplace)
+          id, marketplace, created_at
+        FROM marketplace_inventory_snapshots
+        WHERE marketplace IN ('ozon', 'wildberries', 'yandex')
+          AND ($1::bigint IS NULL OR profile_id = $1::bigint)
+          AND ($2::bigint IS NULL OR organization_id = $2::bigint)
+        ORDER BY marketplace, created_at DESC, id DESC
+      ),
+      lined AS (
+        SELECT
+          s.marketplace,
+          s.created_at,
+          l.state,
+          GREATEST(0, l.quantity) AS quantity,
+          TRIM(l.external_sku) AS external_sku,
+          NULLIF(TRIM(l.wb_vendor_code), '') AS wb_vendor_code
+        FROM latest s
+        JOIN marketplace_inventory_snapshot_lines l ON l.snapshot_id = s.id
+        WHERE l.state IN ('mp_warehouse', 'to_customer', 'returning')
+          AND l.quantity <> 0
+      )
+      SELECT
+        marketplace,
+        MAX(created_at) AS created_at,
+        state,
+        SUM(quantity)::int AS qty,
+        SUM(quantity * COALESCE(cost, 0))::numeric(14,2) AS cost_sum
+      FROM (
+        SELECT
+          l.marketplace,
+          l.created_at,
+          l.state,
+          l.quantity,
+          COALESCE(
+            (
+              SELECT p.cost
+              FROM product_skus ps
+              JOIN products p ON p.id = ps.product_id
+              WHERE ps.marketplace = CASE l.marketplace
+                  WHEN 'wildberries' THEN 'wb'
+                  WHEN 'yandex' THEN 'ym'
+                  ELSE l.marketplace
+                END
+                AND ps.sku = l.external_sku
+              ORDER BY (COALESCE(p.cost, 0) > 0) DESC, p.id
+              LIMIT 1
+            ),
+            (
+              SELECT p.cost
+              FROM product_skus ps
+              JOIN products p ON p.id = ps.product_id
+              WHERE l.marketplace = 'ozon'
+                AND ps.marketplace = 'ozon'
+                AND l.external_sku ~ '^[0-9]+$'
+                AND ps.marketplace_product_id = l.external_sku::bigint
+              ORDER BY (COALESCE(p.cost, 0) > 0) DESC, p.id
+              LIMIT 1
+            ),
+            (
+              SELECT p.cost
+              FROM product_skus ps
+              JOIN products p ON p.id = ps.product_id
+              WHERE l.marketplace = 'wildberries'
+                AND ps.marketplace = 'wb'
+                AND l.wb_vendor_code IS NOT NULL
+                AND ps.sku = l.wb_vendor_code
+              ORDER BY (COALESCE(p.cost, 0) > 0) DESC, p.id
+              LIMIT 1
+            )
+          ) AS cost
+        FROM lined l
+      ) priced
+      GROUP BY marketplace, state
+      `,
+      [
+        profileId != null ? Number(profileId) : null,
+        organizationId != null ? Number(organizationId) : null,
+      ]
+    );
+    return res.rows || [];
+  }
+
   async getLatestSnapshotByMarketplace(marketplace, { profileId = null, organizationId = null } = {}) {
     const mp = String(marketplace || '').trim().toLowerCase();
     if (!mp) return null;
