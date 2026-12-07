@@ -100,7 +100,7 @@ export function MarketplaceInventorySummary({ visible }) {
   const totalCost = tableRows.reduce((sum, p) => sum + p.cost, 0);
 
   return (
-    <div className="card mb-0 mp-inv-block" title="Суммы суточного отчёта: на складе маркетплейса, в пути к клиенту и обратно.">
+    <div className="card mb-0 mp-inv-block" title="На складе — остаток маркетплейса. К клиенту по Ozon и Яндексу — заказы FBS, которые уже ушли со склада. От клиента — возвраты в пути. Себестоимость включает эти штуки.">
       <div className="card-header d-flex flex-wrap align-items-center justify-content-between gap-2">
         <div className="card-header-title mb-0 d-flex align-items-center flex-wrap gap-2">
           <i className="header-icon pe-7s-box2 icon-gradient bg-mean-fruit me-1" />

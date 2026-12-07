@@ -75,6 +75,10 @@ export class MarketplaceInventorySnapshotsRepositoryPG {
         JOIN marketplace_inventory_snapshot_lines l ON l.snapshot_id = s.id
         WHERE l.state IN ('mp_warehouse', 'to_customer', 'returning')
           AND l.quantity <> 0
+          AND NOT (
+            l.state = 'to_customer'
+            AND lower(COALESCE(l.warehouse_name, '')) = 'fbs'
+          )
       )
       SELECT
         marketplace,
@@ -274,6 +278,65 @@ export class MarketplaceInventorySnapshotsRepositoryPG {
       [pid, dbMp]
     );
     return res.rows?.[0] || null;
+  }
+
+  /**
+   * Заказы FBS, которые уже ушли со склада и ещё не доставлены.
+   * Ozon и Яндекс: снимок склада этого не содержит (или дублирует те же постинги).
+   * Wildberries не включаем — inWayToClient / inWayFromClient уже в снимке.
+   */
+  async listFbsInTransitByProduct({
+    profileId = null,
+    marketplace = null,
+    q = '',
+    match = 'all',
+  } = {}) {
+    const pid = profileId != null && String(profileId).trim() !== '' ? Number(profileId) : null;
+    if (!Number.isFinite(pid) || pid < 1) return [];
+    const mp = marketplace != null && String(marketplace).trim() !== '' ? String(marketplace).trim().toLowerCase() : null;
+    if (mp === 'wildberries' || mp === 'wb') return [];
+    const dbMp = mp === 'yandex' || mp === 'ym' ? 'ym' : mp === 'ozon' ? 'ozon' : null;
+    const queryText = String(q || '').trim();
+    const like = queryText ? `%${queryText}%` : null;
+    const matchMode = match === 'matched' || match === 'unmatched' ? match : 'all';
+    const res = await query(
+      `
+      SELECT
+        CASE o.marketplace WHEN 'ym' THEN 'yandex' ELSE o.marketplace END AS marketplace,
+        o.product_id,
+        CASE
+          WHEN o.product_id IS NULL THEN COALESCE(NULLIF(TRIM(o.offer_id), ''), '')
+          ELSE ''
+        END AS sku_key,
+        MAX(COALESCE(NULLIF(TRIM(p.sku), ''), NULLIF(TRIM(o.offer_id), ''), '')) AS erp_sku,
+        MAX(COALESCE(NULLIF(TRIM(p.name), ''), NULLIF(TRIM(o.product_name), ''), '')) AS product_name,
+        SUM(GREATEST(0, o.quantity))::int AS qty,
+        SUM(GREATEST(0, o.quantity) * COALESCE(p.cost, 0))::numeric(14,2) AS cost_sum
+      FROM orders o
+      LEFT JOIN products p ON p.id = o.product_id
+      WHERE o.profile_id = $1
+        AND o.archived_at IS NULL
+        AND o.marketplace IN ('ozon', 'ym')
+        AND ($2::text IS NULL OR o.marketplace = $2)
+        AND o.status IN ('in_transit', 'shipped', 'out_for_delivery')
+        AND (o.sales_scheme IS NULL OR o.sales_scheme = 'fbs')
+        AND (
+          $3::text = 'all'
+          OR ($3::text = 'matched' AND o.product_id IS NOT NULL)
+          OR ($3::text = 'unmatched' AND o.product_id IS NULL)
+        )
+        AND (
+          $4::text IS NULL
+          OR p.sku ILIKE $4
+          OR p.name ILIKE $4
+          OR o.offer_id ILIKE $4
+          OR o.product_name ILIKE $4
+        )
+      GROUP BY 1, 2, 3
+      `,
+      [pid, dbMp, matchMode, like]
+    );
+    return res.rows || [];
   }
 
   /**

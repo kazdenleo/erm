@@ -1,4 +1,5 @@
 import logger from '../utils/logger.js';
+import { query } from '../config/database.js';
 import integrationsService from './integrations.service.js';
 import repositoryFactory from '../config/repository-factory.js';
 import { findAll as findAllMarketplaceCabinets } from '../repositories/marketplace_cabinets.repository.pg.js';
@@ -144,6 +145,186 @@ async function fetchYandexFboStocks(token, campaignId) {
     pageToken = next;
   }
   return warehouses;
+}
+
+const OZON_FBS_RETURN_STATUSES = [
+  'MovingToSeller',
+  'ArrivedAtReturnPlace',
+  'ReturningToSellerByCourier',
+  'MovingToOzon',
+  'ReturnedToOzon',
+];
+
+const YM_RETURN_OFF_WAREHOUSE = new Set([
+  'RECEIVED',
+  'IN_TRANSIT',
+  'READY_FOR_PICKUP',
+  'FULFILMENT_RECEIVED',
+]);
+
+function pushReturnProductLines(lines, products) {
+  for (const p of products) {
+    const externalSku = String(p?.offer_id ?? p?.offerId ?? p?.shopSku ?? p?.sku ?? '').trim();
+    const qty = toInt(p?.quantity ?? p?.count ?? 1);
+    if (!externalSku || qty <= 0) continue;
+    lines.push({ state: 'returning', externalSku, warehouseName: 'fbs-return', quantity: qty });
+  }
+}
+
+/** Возвраты FBS, которые ещё не приняты на наш склад. */
+async function appendOzonFbsReturnLines({ clientId, apiKey, lines }) {
+  const cid = String(clientId || '').trim();
+  const key = String(apiKey || '').trim();
+  if (!cid || !key) return 0;
+  const before = lines.length;
+  for (const statusName of OZON_FBS_RETURN_STATUSES) {
+    let lastId = 0;
+    for (let page = 0; page < 20; page += 1) {
+      const body = { filter: { visual_status_name: statusName }, limit: 100 };
+      if (lastId) body.last_id = lastId;
+      const r = await fetch('https://api-seller.ozon.ru/v1/returns/list', {
+        method: 'POST',
+        headers: {
+          'Client-Id': cid,
+          'Api-Key': key,
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
+        body: JSON.stringify(body),
+      });
+      if (!r.ok) {
+        const t = await r.text().catch(() => '');
+        throw new Error(`Ozon returns/list ${statusName} ${r.status} ${t.substring(0, 200)}`);
+      }
+      const data = await r.json();
+      const rows = Array.isArray(data?.returns) ? data.returns : [];
+      for (const ret of rows) {
+        const schema = String(ret?.schema || '').trim().toLowerCase();
+        if (schema && schema !== 'fbs' && schema !== 'rfbs') continue;
+        if (ret?.logistic?.final_moment) continue;
+        const products = Array.isArray(ret?.products) && ret.products.length
+          ? ret.products
+          : ret?.product
+            ? [ret.product]
+            : [];
+        pushReturnProductLines(lines, products);
+      }
+      const hasNext = data?.has_next === true;
+      const tailId = rows.length ? rows[rows.length - 1]?.id : null;
+      if (!hasNext || !rows.length || tailId == null || tailId === lastId) break;
+      lastId = tailId;
+    }
+  }
+  return lines.length - before;
+}
+
+/** Возвраты Яндекса, которые ещё не выданы магазину. FBS и FBY: это не остаток «Годный». */
+async function appendYandexReturnLines({ token, campaigns, lines }) {
+  if (!token || !Array.isArray(campaigns) || campaigns.length === 0) return 0;
+  const from = new Date();
+  from.setDate(from.getDate() - 90);
+  const fromYmd = from.toISOString().slice(0, 10);
+  const toYmd = new Date().toISOString().slice(0, 10);
+  const seen = new Set();
+  const before = lines.length;
+  for (const camp of campaigns) {
+    const cid = camp?.id ?? camp?.campaignId;
+    if (cid == null || String(cid).trim() === '') continue;
+    let pageToken = '';
+    for (let page = 0; page < 20; page += 1) {
+      const qs = new URLSearchParams({ fromDate: fromYmd, toDate: toYmd });
+      if (pageToken) qs.set('pageToken', pageToken);
+      const data = await yandexApi(
+        `https://api.partner.market.yandex.ru/v2/campaigns/${encodeURIComponent(String(cid))}/returns?${qs}`,
+        { token }
+      );
+      const result = data?.result ?? data;
+      const rows = Array.isArray(result?.returns) ? result.returns : [];
+      for (const ret of rows) {
+        const rid = ret?.id != null ? String(ret.id) : '';
+        if (rid && seen.has(rid)) continue;
+        if (rid) seen.add(rid);
+        const st = String(ret?.shipmentStatus || '').toUpperCase();
+        if (!YM_RETURN_OFF_WAREHOUSE.has(st)) continue;
+        const items = Array.isArray(ret?.items) ? ret.items : [];
+        pushReturnProductLines(lines, items);
+      }
+      const next = String(result?.paging?.nextPageToken || '').trim();
+      if (!next || next === pageToken || rows.length === 0) break;
+      pageToken = next;
+    }
+  }
+  return lines.length - before;
+}
+
+async function priceReturnLines(marketplace, lines) {
+  const qtyBySku = new Map();
+  for (const line of lines) {
+    const sku = String(line?.externalSku || '').trim();
+    const qty = toInt(line?.quantity);
+    if (!sku || qty <= 0) continue;
+    qtyBySku.set(sku, (qtyBySku.get(sku) || 0) + qty);
+  }
+  const skus = [...qtyBySku.keys()];
+  let qty = 0;
+  let costSum = 0;
+  if (skus.length > 0) {
+    const dbMp = marketplace === 'yandex' ? 'ym' : marketplace;
+    const res = await query(
+      `
+      SELECT ps.sku, p.cost
+      FROM product_skus ps
+      JOIN products p ON p.id = ps.product_id
+      WHERE ps.marketplace = $1
+        AND ps.sku = ANY($2::text[])
+      ORDER BY (COALESCE(p.cost, 0) > 0) DESC, p.id
+      `,
+      [dbMp, skus]
+    );
+    const costBySku = new Map();
+    for (const row of res.rows || []) {
+      if (!costBySku.has(row.sku)) costBySku.set(row.sku, Number(row.cost) || 0);
+    }
+    for (const [sku, q] of qtyBySku) {
+      qty += q;
+      costSum += q * (costBySku.get(sku) || 0);
+    }
+  }
+  return { marketplace, qty, costSum };
+}
+
+/**
+ * Возвраты, которые ещё не на нашем складе.
+ * Виджет читает это отдельно от снимка остатков.
+ */
+export async function sumFbsReturnsOffWarehouse({ profileId = null, organizationId = null } = {}) {
+  const { marketplaces } = await resolveMarketplaceConfigsForSnapshot({ profileId, organizationId });
+  const ozonLines = [];
+  const yandexLines = [];
+  const oz = marketplaces?.ozon || {};
+  const ym = marketplaces?.yandex || {};
+  await Promise.all([
+    appendOzonFbsReturnLines({
+      clientId: oz.client_id ?? oz.clientId,
+      apiKey: oz.api_key ?? oz.apiKey,
+      lines: ozonLines,
+    }).catch((e) => {
+      logger.warn(`[MP Inventory] Ozon return totals: ${e?.message || e}`);
+    }),
+    (async () => {
+      const token = yandexToken(ym.api_key ?? ym.apiKey);
+      if (!token) return;
+      const campaigns = await listYandexCampaigns(token);
+      await appendYandexReturnLines({ token, campaigns, lines: yandexLines });
+    })().catch((e) => {
+      logger.warn(`[MP Inventory] YM return totals: ${e?.message || e}`);
+    }),
+  ]);
+  const [ozon, yandex] = await Promise.all([
+    priceReturnLines('ozon', ozonLines),
+    priceReturnLines('yandex', yandexLines),
+  ]);
+  return [ozon, yandex].filter((row) => row.qty > 0);
 }
 
 /**
@@ -590,17 +771,26 @@ export async function runMarketplaceInventoryDailySnapshot({
             }
           }
         }
+        let returnsInTransit = 0;
+        if (token && campaigns.length) {
+          try {
+            returnsInTransit = await appendYandexReturnLines({ token, campaigns, lines });
+          } catch (e) {
+            logger.warn(`[MP Inventory] YM returns: ${e?.message || e}`);
+          }
+        }
         mpDiagnostics = {
           endpoint: 'POST /v2/campaigns/{fbyCampaignId}/offers/stocks',
           hint: fboCampaigns.length
-            ? 'Остатки магазина FBO (FBY): тип «Годный» на складах Маркета. Кабинет FBS не используется.'
-            : 'Магазин FBO (FBY) по этому ключу не найден. Остатки FBS своего склада в отчёт не пишем.',
+            ? 'Остатки магазина FBO (FBY): тип «Годный» на складах Маркета. Кабинет FBS не используется. Возвраты в пути — отдельно, и FBS, и FBY.'
+            : 'Магазин FBO (FBY) по этому ключу не найден. Остатки FBS своего склада в отчёт не пишем. Возвраты в пути пишем отдельно.',
           campaigns: campaigns.map((c) => ({
             id: c?.id ?? c?.campaignId ?? null,
             placementType: c?.placementType ?? c?.placement_type ?? null,
             domain: c?.domain || null,
           })),
           offerRows,
+          returnsInTransit,
         };
       } else if (marketplace === 'ozon') {
         const ocfg = marketplaces?.ozon || {};
@@ -674,6 +864,12 @@ export async function runMarketplaceInventoryDailySnapshot({
         }).catch(() => []);
         const postingList = Array.isArray(toCustomerPostings) ? toCustomerPostings : [];
         let unitsInTransitFromPostings = 0;
+        let fbsReturns = 0;
+        try {
+          fbsReturns = await appendOzonFbsReturnLines({ clientId, apiKey, lines });
+        } catch (e) {
+          logger.warn(`[MP Inventory] Ozon FBS returns: ${e?.message || e}`);
+        }
         for (const post of postingList) {
           const prods = Array.isArray(post?.products) ? post.products : [];
           for (const p of prods) {
@@ -690,6 +886,7 @@ export async function runMarketplaceInventoryDailySnapshot({
             'Здесь — сумма quantity по товарам в FBS-постингах с логистическими статусами. Число заказов в ERM (in_transit) может отличаться: другой момент синка, FBO, частичные отмены, статус в ЛК.',
           postingsDistinct: postingList.length,
           productUnitsSum: unitsInTransitFromPostings,
+          fbsReturns,
           samplePostings: postingList.slice(0, 6).map((post) => ({
             posting_number: post?.posting_number ?? post?.postingNumber,
             status: post?.status,

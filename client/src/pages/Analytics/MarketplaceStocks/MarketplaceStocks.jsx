@@ -73,7 +73,7 @@ function warehouseLabel(name) {
   const n = String(name || '').trim();
   if (!n || n === 'ozon') return '';
   if (n === 'fbs') return 'Заказы FBS';
-  if (n === 'returns') return 'Возвраты';
+  if (n === 'fbs-return' || n === 'returns') return 'Возвраты';
   return n;
 }
 
@@ -399,9 +399,9 @@ export function MarketplaceStocks() {
       </div>
 
       <p className="sales-analytics__hint">
-        Штуки приходят из API: Ozon — остатки и статусы складов плюс FBS «в пути»; Wildberries — отчёт по складам
-        (в том числе inWayToClient); Яндекс Маркет — остатки магазина FBO, не FBS своего склада. Рубли считаются как штуки × себестоимость карточки,
-        если артикул снимка нашёлся в каталоге. {snaps ? `Снимки: ${snaps}.` : ''}
+        На складе — снимок склада маркетплейса. К клиенту по Ozon и Яндексу прибавлены текущие заказы FBS
+        (отгружен, в доставке, у курьера). Wildberries путь к клиенту и обратно уже есть в отчёте складов.
+        Яндекс «на складе» — магазин FBO, не остаток FBS нашего склада. Рубли — штуки × себестоимость карточки. {snaps ? `Снимки: ${snaps}.` : ''}
       </p>
     </div>
   );
