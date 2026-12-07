@@ -178,7 +178,7 @@ async function waitForNewOzonCargoIds(
   ozonSupplyId,
   beforeIds,
   ozonApiOpts,
-  { maxAttempts = 8, intervalMs = 5000 } = {}
+  { maxAttempts = 8, intervalMs = 5000, priority = 'normal' } = {}
 ) {
   const beforeCount = beforeIds?.size ?? 0;
   for (let i = 0; i < maxAttempts; i++) {
@@ -190,6 +190,7 @@ async function waitForNewOzonCargoIds(
     invalidateOzonSuppliesGetCache(ozonSupplyId, ozonApiOpts);
     const ozonAfter = await fetchOzonSupplyCargoes(ozonSupplyId, ozonApiOpts, {
       bypassCache: true,
+      priority,
     });
     const newIds = ozonAfter
       .map((c) => c.cargoId)
@@ -203,6 +204,7 @@ async function waitForNewOzonCargoIds(
   invalidateOzonSuppliesGetCache(ozonSupplyId, ozonApiOpts);
   const ozonAfter = await fetchOzonSupplyCargoes(ozonSupplyId, ozonApiOpts, {
     bypassCache: true,
+    priority,
   });
   return {
     newIds: ozonAfter.map((c) => c.cargoId).filter((id) => id && !beforeIds.has(id)),
@@ -337,7 +339,7 @@ async function insertErmCargoUnits(supplyId, entries) {
   return created;
 }
 
-async function runOzonEmptyCargoCreate(ozonSupplyId, slots, ozonApiOpts) {
+async function runOzonEmptyCargoCreate(ozonSupplyId, slots, ozonApiOpts, { priority = 'interactive' } = {}) {
   const variants = [
     buildOzonEmptyCargoesBody(ozonSupplyId, slots, { includeEmptyItems: false }),
     buildOzonEmptyCargoesBody(ozonSupplyId, slots, { includeEmptyItems: true }),
@@ -345,7 +347,7 @@ async function runOzonEmptyCargoCreate(ozonSupplyId, slots, ozonApiOpts) {
   let lastErr = null;
   for (const body of variants) {
     try {
-      const result = await executeOzonCargoesCreate(body, ozonApiOpts);
+      const result = await executeOzonCargoesCreate(body, ozonApiOpts, { priority });
       return result;
     } catch (err) {
       lastErr = err;
@@ -527,7 +529,8 @@ class FboSuppliesOzonCargoesService {
     const kind = cargoKind === 'pallet' ? 'pallet' : 'box';
     const { ozonSupplyId, ozonApiOpts } = await resolveOzonApiContext(supplyId, { profileId });
 
-    const ozonBefore = await fetchOzonSupplyCargoes(ozonSupplyId, ozonApiOpts);
+    const ozonRead = { priority: 'interactive' };
+    const ozonBefore = await fetchOzonSupplyCargoes(ozonSupplyId, ozonApiOpts, ozonRead);
     const beforeIds = new Set(ozonBefore.map((c) => c.cargoId));
 
     const slots = Array.from({ length: qty }, (_, i) => ({
@@ -540,12 +543,26 @@ class FboSuppliesOzonCargoesService {
     let operationId = null;
     let pollResult = null;
     try {
-      ({ operationId, pollResult } = await runOzonEmptyCargoCreate(ozonSupplyId, slots, ozonApiOpts));
+      ({ operationId, pollResult } = await runOzonEmptyCargoCreate(
+        ozonSupplyId,
+        slots,
+        ozonApiOpts,
+        ozonRead
+      ));
     } catch (err) {
-      const waited = await waitForNewOzonCargoIds(ozonSupplyId, beforeIds, ozonApiOpts, {
-        maxAttempts: 5,
-        intervalMs: 4000,
-      });
+      let waited = { newIds: [], countGrew: false };
+      try {
+        waited = await waitForNewOzonCargoIds(ozonSupplyId, beforeIds, ozonApiOpts, {
+          maxAttempts: 3,
+          intervalMs: 2000,
+          priority: 'interactive',
+        });
+      } catch (waitErr) {
+        logger.warn('[FBO Ozon] create empty cargoes follow-up failed', {
+          supplyId,
+          error: waitErr?.message,
+        });
+      }
       if (waited.newIds.length || waited.countGrew) {
         pollResult = { status: 'SUCCESS', ok: true };
       } else {
@@ -566,6 +583,7 @@ class FboSuppliesOzonCargoesService {
     invalidateOzonSuppliesGetCache(ozonSupplyId, ozonApiOpts);
     let ozonAfter = await fetchOzonSupplyCargoes(ozonSupplyId, ozonApiOpts, {
       bypassCache: true,
+      priority: 'interactive',
     });
     if (newCargoIds.length < qty) {
       newCargoIds = ozonAfter
@@ -574,7 +592,9 @@ class FboSuppliesOzonCargoesService {
     }
 
     if (!newCargoIds.length) {
-      const waited = await waitForNewOzonCargoIds(ozonSupplyId, beforeIds, ozonApiOpts);
+      const waited = await waitForNewOzonCargoIds(ozonSupplyId, beforeIds, ozonApiOpts, {
+        priority: 'interactive',
+      });
       newCargoIds = waited.newIds;
       ozonAfter = waited.ozonAfter;
     }

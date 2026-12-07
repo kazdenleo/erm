@@ -23,6 +23,8 @@ const SUPPLIES_GET_CACHE_TTL_MS = Math.max(
 );
 /** @type {Map<string, { at: number, value: { cargoes: any[], transportCargoes: any[] } }>} */
 const suppliesGetCache = new Map();
+/** Параллельные GET одной поставки не должны плодить запросы в Ozon. */
+const suppliesGetInflight = new Map();
 
 function suppliesGetCacheKey(ozonSupplyId, ozonApiOpts) {
   const pid = ozonApiOpts?.profileId ?? ozonApiOpts?.profile_id ?? '';
@@ -106,7 +108,7 @@ function extractOzonCreateInfoStatus(data) {
 async function pollOzonCargoesCreateInfo(
   operationId,
   ozonApiOpts,
-  { maxAttempts = 24, pollIntervalMs = 4000 } = {}
+  { maxAttempts = 24, pollIntervalMs = 4000, priority = 'normal' } = {}
 ) {
   for (let i = 0; i < maxAttempts; i++) {
     if (i > 0) {
@@ -115,7 +117,8 @@ async function pollOzonCargoesCreateInfo(
     const data = await ozonApiPostWithRetry(
       '/v2/cargoes/create/info',
       { operation_id: operationId },
-      ozonApiOpts
+      ozonApiOpts,
+      { priority }
     );
     const info = extractOzonCreateInfoStatus(data);
     if (info.status === 'SUCCESS' || info.status === 'COMPLETED' || info.status === 'DONE') {
@@ -182,13 +185,14 @@ async function deleteOzonCargoesByIds(ozonSupplyId, cargoIds, ozonApiOpts) {
   await pollOzonCargoesDeleteStatus(operationId, ozonApiOpts);
 }
 
-async function extendOzonCargoesCreatePoll(pollResult, operationId, ozonApiOpts) {
+async function extendOzonCargoesCreatePoll(pollResult, operationId, ozonApiOpts, { priority = 'normal' } = {}) {
   if (pollResult?.status !== 'PENDING') return pollResult;
   for (let i = 0; i < 12; i++) {
     await new Promise((r) => setTimeout(r, 4000));
     const retry = await pollOzonCargoesCreateInfo(operationId, ozonApiOpts, {
       maxAttempts: 1,
       pollIntervalMs: 0,
+      priority,
     });
     if (retry.status !== 'PENDING') return retry;
   }
@@ -204,16 +208,19 @@ async function pruneOzonExtraCargoes(ozonSupplyId, ermBarcodes, ozonApiOpts) {
   return fetchOzonSupplyCargoes(ozonSupplyId, ozonApiOpts);
 }
 
-export async function executeOzonCargoesCreate(body, ozonApiOpts) {
-  const createData = await ozonApiPostWithRetry('/v1/cargoes/create', body, ozonApiOpts);
+export async function executeOzonCargoesCreate(body, ozonApiOpts, { priority = 'normal' } = {}) {
+  const createData = await ozonApiPostWithRetry('/v1/cargoes/create', body, ozonApiOpts, {
+    priority,
+    maxAttempts: priority === 'interactive' ? 4 : 5,
+  });
   const operationId = extractOzonOperationId(createData);
   if (!operationId) {
     const err = new Error('Ozon не вернул идентификатор операции установки грузомест');
     err.statusCode = 400;
     throw err;
   }
-  let pollResult = await pollOzonCargoesCreateInfo(operationId, ozonApiOpts);
-  pollResult = await extendOzonCargoesCreatePoll(pollResult, operationId, ozonApiOpts);
+  let pollResult = await pollOzonCargoesCreateInfo(operationId, ozonApiOpts, { priority });
+  pollResult = await extendOzonCargoesCreatePoll(pollResult, operationId, ozonApiOpts, { priority });
   return { operationId, pollResult };
 }
 
@@ -370,20 +377,15 @@ export function parseOzonSupplyCargoIds(data, ozonSupplyId) {
   return parseOzonSupplyCargoes(data, ozonSupplyId).map((c) => c.cargoId);
 }
 
-export async function fetchOzonSupplyCargoesDetailed(ozonSupplyId, ozonApiOpts, opts = {}) {
-  const bypassCache = opts.bypassCache === true;
-  const cacheKey = suppliesGetCacheKey(ozonSupplyId, ozonApiOpts || {});
-  if (!bypassCache) {
-    const cached = readSuppliesGetCache(cacheKey);
-    if (cached) return cached;
-  }
-
+async function fetchOzonSupplyCargoesDetailedUncached(ozonSupplyId, ozonApiOpts, opts, cacheKey) {
+  const priority = opts.priority || 'normal';
   let fromSupplies = { cargoes: [], transportCargoes: [] };
   try {
     const data = await ozonApiPostWithRetry(
       '/v1/cargoes/supplies/get',
       { supply_ids: [String(ozonSupplyId)] },
-      ozonApiOpts
+      ozonApiOpts,
+      { priority }
     );
     fromSupplies = parseOzonSuppliesGetCargoes(data, ozonSupplyId);
   } catch (err) {
@@ -407,7 +409,8 @@ export async function fetchOzonSupplyCargoesDetailed(ozonSupplyId, ozonApiOpts, 
   const data = await ozonApiPostWithRetry(
     '/v1/cargoes/get',
     { supply_ids: [String(ozonSupplyId)] },
-    ozonApiOpts
+    ozonApiOpts,
+    { priority }
   );
   const cargoes = parseOzonSupplyCargoes(data, ozonSupplyId);
   const unique = [...new Map(cargoes.map((c) => [c.cargoId, c])).values()];
@@ -421,6 +424,26 @@ export async function fetchOzonSupplyCargoesDetailed(ozonSupplyId, ozonApiOpts, 
   const fallback = { cargoes: unique, transportCargoes: [] };
   suppliesGetCache.set(cacheKey, { at: Date.now(), value: fallback });
   return fallback;
+}
+
+export async function fetchOzonSupplyCargoesDetailed(ozonSupplyId, ozonApiOpts, opts = {}) {
+  const bypassCache = opts.bypassCache === true;
+  const cacheKey = suppliesGetCacheKey(ozonSupplyId, ozonApiOpts || {});
+  if (!bypassCache) {
+    const cached = readSuppliesGetCache(cacheKey);
+    if (cached) return cached;
+    const pending = suppliesGetInflight.get(cacheKey);
+    if (pending) return pending;
+  }
+
+  const job = fetchOzonSupplyCargoesDetailedUncached(ozonSupplyId, ozonApiOpts, opts, cacheKey);
+  if (!bypassCache) {
+    suppliesGetInflight.set(cacheKey, job);
+    job.finally(() => {
+      if (suppliesGetInflight.get(cacheKey) === job) suppliesGetInflight.delete(cacheKey);
+    });
+  }
+  return job;
 }
 
 export async function fetchOzonSupplyCargoes(ozonSupplyId, ozonApiOpts, opts = {}) {

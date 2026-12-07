@@ -129,6 +129,10 @@ export function FboSupplyDetail() {
   const selectAllItemsRef = useRef(null);
   const autoPlacementSyncAttemptedRef = useRef(null);
   const statusSyncInFlightRef = useRef(false);
+  /** Локальная правка грузомест новее, чем уже летящий опрос. */
+  const packingWriteGenRef = useRef(0);
+  /** Мета Ozon грузим один раз на поставку, а не после каждого скана. */
+  const ozonMetaLoadedForRef = useRef(null);
 
   const STATUS_SYNC_POLL_MS = 90000;
   /** Совместная упаковка с разных ПК: подтягиваем грузоместа без F5. */
@@ -200,36 +204,51 @@ export function FboSupplyDetail() {
   }, [id, loadDeductionWarehouses]);
 
   const loadPacking = useCallback(async ({ includeOzonMeta = false } = {}) => {
+    const gen = packingWriteGenRef.current;
     try {
       const data = await fboSuppliesApi.getPacking(id, { includeOzonMeta });
-      setPacking((prev) => ({ ...prev, ...data }));
+      if (gen !== packingWriteGenRef.current) return;
+      setPacking((prev) => ({
+        ...prev,
+        ...data,
+        ozonMeta: data?.ozonMeta !== undefined ? data.ozonMeta : prev?.ozonMeta,
+      }));
     } catch {
       setPacking((prev) => prev ?? { cargoUnits: [], itemStats: [] });
     }
   }, [id]);
 
   useEffect(() => {
-    if ((activeTab !== 'packing' && activeTab !== 'express') || !id || !supply) return undefined;
+    if ((activeTab !== 'packing' && activeTab !== 'express') || !id || !supply?.id) return undefined;
     const mp = String(supply.marketplace || 'ozon').toLowerCase();
     const isOzon = mp !== 'wb' && mp !== 'ym' && mp !== 'yandex';
-    if (!isOzon || packing?.ozonMeta !== undefined) return undefined;
+    if (!isOzon) return undefined;
+    const supplyKey = String(id);
+    if (ozonMetaLoadedForRef.current === supplyKey) return undefined;
+    ozonMetaLoadedForRef.current = supplyKey;
     let cancelled = false;
     (async () => {
       try {
         const data = await fboSuppliesApi.getPacking(id, { includeOzonMeta: true });
-        if (!cancelled) {
-          setPacking((prev) => ({ ...prev, ...data, ozonMeta: data.ozonMeta }));
-        }
+        if (cancelled) return;
+        setPacking((prev) => ({
+          ...(prev || { cargoUnits: [], itemStats: [] }),
+          ozonMeta: data?.ozonMeta ?? null,
+        }));
       } catch {
+        if (ozonMetaLoadedForRef.current === supplyKey) ozonMetaLoadedForRef.current = null;
         if (!cancelled) {
-          setPacking((prev) => ({ ...prev, ozonMeta: null }));
+          setPacking((prev) => ({
+            ...(prev || { cargoUnits: [], itemStats: [] }),
+            ozonMeta: prev?.ozonMeta ?? null,
+          }));
         }
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [activeTab, id, supply, packing?.ozonMeta]);
+  }, [activeTab, id, supply?.id, supply?.marketplace]);
 
   useEffect(() => {
     if ((activeTab !== 'packing' && activeTab !== 'express') || !id) return undefined;
@@ -494,7 +513,13 @@ export function FboSupplyDetail() {
   };
 
   const handlePackingChange = useCallback((newPacking, meta) => {
-    setPacking(newPacking);
+    packingWriteGenRef.current += 1;
+    setPacking((prev) => {
+      if (!newPacking) return prev;
+      const ozonMeta =
+        newPacking.ozonMeta !== undefined ? newPacking.ozonMeta : prev?.ozonMeta;
+      return ozonMeta !== undefined ? { ...newPacking, ozonMeta } : newPacking;
+    });
     if (!meta) return;
     setSupply((s) => {
       if (!s) return s;
