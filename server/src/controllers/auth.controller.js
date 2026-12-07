@@ -19,6 +19,7 @@ import { ensureEmailAvailable, parseRequiredEmail } from '../utils/userEmail.js'
 import { sendPasswordResetEmail } from '../services/mail.service.js';
 import logger from '../utils/logger.js';
 import { resolveClientKind } from '../utils/clientKind.js';
+import { isAvtolyubitelAccountName } from '../services/fbsToFboCandidates.service.js';
 
 const usersRepo = repositoryFactory.getUsersRepository();
 
@@ -544,6 +545,8 @@ export const authController = {
                   profile.allow_manual_warehouse_stock_edit === true,
                 allow_stock_history_reset: profile.allow_stock_history_reset === true,
                 supplier_sync_enabled: profile.supplier_sync_enabled !== false,
+                fbs_to_fbo_enabled:
+                  isAvtolyubitelAccountName(profile.name) && profile.fbs_to_fbo_enabled === true,
                 product_enrichment_enabled: profile.product_enrichment_enabled === true,
                 procurement_status_enabled: profile.procurement_status_enabled !== false,
                 kits_enabled: profile.kits_enabled !== false,

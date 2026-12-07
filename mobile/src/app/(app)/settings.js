@@ -145,7 +145,7 @@ export default function SettingsScreen() {
         <Text style={styles.text}>{user?.fullName || user?.email}</Text>
         <Text style={styles.muted}>Сервер: {serverUrl}</Text>
         <Text style={styles.muted}>Версия приложения: {Constants.expoConfig?.version}</Text>
-        <Button title="Выйти" variant="danger" onPress={signOut} />
+        <Button title="Выйти из аккаунта" variant="danger" onPress={signOut} />
       </Card>
     </ScrollView>
   );

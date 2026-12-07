@@ -34,6 +34,27 @@ function CostsCell({ row }) {
   );
 }
 
+function isWbInternalOrderKey(value) {
+  const s = String(value ?? '').trim();
+  if (!s || /^[0-9]+$/.test(s)) return false;
+  if (/^mp[.:]/i.test(s)) return true;
+  if (s.includes('.')) return true;
+  if (/^[a-f0-9]{16,}$/i.test(s)) return true;
+  return false;
+}
+
+function displayOrderId(row) {
+  const mp = String(row.marketplace || '').toLowerCase();
+  const isWb = mp === 'wb' || mp === 'wildberries';
+  const usable = (value) => {
+    const s = value != null ? String(value).trim() : '';
+    if (!s || s === '0') return '';
+    if (isWb && isWbInternalOrderKey(s)) return '';
+    return s;
+  };
+  return usable(row.orderId) || usable(row.postingNumber) || '—';
+}
+
 function marketplaceLabel(mp) {
   const v = String(mp || '').toLowerCase();
   if (v === 'ozon') return 'Ozon';
@@ -217,11 +238,18 @@ export function OrderEconomicsOrderTable({ loading, emptyMessage, orders }) {
                 <td>{marketplaceLabel(row.marketplace)}</td>
                 <td
                   className="sales-analytics__order"
-                  title={row.lineCount > 1 ? `Операций в отчёте: ${row.lineCount}` : undefined}
+                  title={
+                    [
+                      row.lineCount > 1 ? `Операций в отчёте: ${row.lineCount}` : '',
+                      isWbInternalOrderKey(row.orderId) || isWbInternalOrderKey(row.postingNumber)
+                        ? `Внутренний ключ WB: ${row.postingNumber || row.orderId}`
+                        : '',
+                    ]
+                      .filter(Boolean)
+                      .join('. ') || undefined
+                  }
                 >
-                  {row.orderId ||
-                    (row.postingNumber && row.postingNumber !== '0' ? row.postingNumber : null) ||
-                    '—'}
+                  {displayOrderId(row)}
                 </td>
                 <td>
                   {row.productName || '—'}

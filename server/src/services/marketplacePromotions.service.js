@@ -335,16 +335,20 @@ export async function joinOzonAction({ actionId, products = [] }, options = {}) 
 
   const updated = await postOzonActionPrices(client_id, api_key, id, allowed);
   await pricesService.forgetOzonActionProductsCache(id, options).catch(() => {});
-  if (!updated.ok) {
+  const rejected = updated.rejected || [];
+  const addedNow = !updated.ok && rejected.length === 0 ? 0 : Math.max(0, allowed.length - rejected.length);
+  if (addedNow > 0) {
+    await pricesService.adjustOzonActionParticipatingCount(id, addedNow, options).catch(() => {});
+  }
+  if (!updated.ok && rejected.length === 0) {
     return {
       ok: false,
       error: updated.error || 'Не удалось добавить в акцию',
       blocked,
       added: 0,
-      rejected: updated.rejected || [],
+      rejected,
     };
   }
-  const rejected = updated.rejected || [];
   const added = Math.max(0, allowed.length - rejected.length);
   return {
     ok: rejected.length === 0,
@@ -410,9 +414,17 @@ export async function leaveOzonAction({ actionId, ozonProductIds = [], products 
   if (!result.ok && isUnifiedPriceBlock(result.error)) {
     const raised = await leaveOzonByRaisingPrice(client_id, api_key, id, rows);
     await pricesService.forgetOzonActionProductsCache(id, options).catch(() => {});
+    const left = Number(raised?.deactivated) || 0;
+    if (raised?.ok && left > 0) {
+      await pricesService.adjustOzonActionParticipatingCount(id, -left, options).catch(() => {});
+    }
     return raised;
   }
   if (!result.ok) return { ok: false, error: result.error || 'Не удалось выйти из акции', ...result };
+  const left = Number(result.deactivated) || 0;
+  if (left > 0) {
+    await pricesService.adjustOzonActionParticipatingCount(id, -left, options).catch(() => {});
+  }
   return { ok: true, deactivated: result.deactivated, rejected: result.rejected || [] };
 }
 

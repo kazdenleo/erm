@@ -4260,6 +4260,12 @@ class OrdersService {
     return this.repository.countCreatedToday(options);
   }
 
+  async getUpcomingShipmentDays(options = {}) {
+    if (!repositoryFactory.isUsingPostgreSQL()) return [];
+    if (typeof this.repository.countUpcomingShipmentDays !== 'function') return [];
+    return this.repository.countUpcomingShipmentDays(options);
+  }
+
   async getNewCount(options = {}) {
     if (repositoryFactory.isUsingPostgreSQL()) {
       if (typeof this.repository.countNewGroups === 'function') {

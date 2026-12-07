@@ -3,6 +3,7 @@
  */
 
 import { query } from '../config/database.js';
+import { isAvtolyubitelAccountName } from '../services/fbsToFboCandidates.service.js';
 import { parseCustomRoles, parseRoleFlags, parseRoleNavSections } from '../utils/userNavSections.js';
 import { normalizeProfileTimezone } from '../utils/profileTimezone.js';
 import { normalizePartsApiKeys } from '../config/partsapi.config.js';
@@ -557,6 +558,16 @@ class ProfilesRepositoryPG {
     if (updates.supplier_sync_enabled !== undefined || updates.supplierSyncEnabled !== undefined) {
       const v = updates.supplier_sync_enabled ?? updates.supplierSyncEnabled;
       set('supplier_sync_enabled', v === true || v === '1' || v === 'true');
+    }
+    if (updates.fbs_to_fbo_enabled !== undefined || updates.fbsToFboEnabled !== undefined) {
+      const v = updates.fbs_to_fbo_enabled ?? updates.fbsToFboEnabled;
+      const want = v === true || v === '1' || v === 'true';
+      let accountName = updates.name;
+      if (accountName == null) {
+        const cur = await query('SELECT name FROM profiles WHERE id = $1', [id]);
+        accountName = cur.rows[0]?.name;
+      }
+      set('fbs_to_fbo_enabled', want && isAvtolyubitelAccountName(accountName));
     }
     if (
       updates.product_enrichment_enabled !== undefined ||

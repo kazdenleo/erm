@@ -1,7 +1,6 @@
-import { useCallback, useLayoutEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { router, useFocusEffect, useNavigation } from 'expo-router';
-import { useAuth } from '../../../../context/AuthContext';
+import { router, useFocusEffect } from 'expo-router';
 import { marketplaceReturnsApi, ordersApi, questionsApi } from '../../../../api/erp';
 import { assemblySessionKey } from '../../../../features/assembly/useAssemblySession';
 import { colors, marketplaceColors } from '../../../../ui/theme';
@@ -11,6 +10,48 @@ const RETURN_MARKETS = [
   { id: 'wildberries', label: 'Wildberries' },
   { id: 'yandex', label: 'Яндекс Маркет' },
 ];
+
+function dayLabel(iso) {
+  const [, month, day] = String(iso || '').split('-');
+  if (!day || !month) return '';
+  return `${Number(day)}.${month}`;
+}
+
+function OrdersChart({ days }) {
+  const rows = Array.isArray(days) ? days : null;
+  const max = Math.max(1, ...(rows || []).map((row) => Number(row.count) || 0));
+  return (
+    <View style={styles.stat}>
+      <Text style={styles.statLabel}>Заказы по дням</Text>
+      <Text style={styles.statHint}>По дате отгрузки, предыдущие 14 дней</Text>
+      {rows == null ? (
+        <Text style={styles.statValue}>—</Text>
+      ) : (
+        <View style={styles.chart}>
+          {rows.map((row, index) => {
+            const count = Number(row.count) || 0;
+            const width = `${Math.max(count === 0 ? 0 : 6, Math.round((count / max) * 100))}%`;
+            return (
+              <View key={row.date || index} style={styles.barRow}>
+                <Text style={[styles.barDate, index === rows.length - 1 && styles.barDateToday]}>{dayLabel(row.date)}</Text>
+                <View style={styles.barTrack}>
+                  <View
+                    style={[
+                      styles.bar,
+                      { width },
+                      index === rows.length - 1 ? styles.barToday : null,
+                    ]}
+                  />
+                </View>
+                <Text style={styles.barCount}>{count}</Text>
+              </View>
+            );
+          })}
+        </View>
+      )}
+    </View>
+  );
+}
 
 function countNewOrderGroups(rows) {
   const keys = new Set();
@@ -57,12 +98,10 @@ function StatCard({ label, hint, value, onPress }) {
 }
 
 export default function HomeScreen() {
-  const navigation = useNavigation();
-  const { organization } = useAuth();
-  const orgTitle = organization?.name || 'Главная';
   const [orders, setOrders] = useState(null);
   const [questions, setQuestions] = useState(null);
   const [returns, setReturns] = useState(null);
+  const [shipmentDays, setShipmentDays] = useState(null);
   const [refreshing, setRefreshing] = useState(false);
 
   const load = useCallback(() => {
@@ -73,12 +112,12 @@ export default function HomeScreen() {
         .catch(() => setOrders(null)),
       questionsApi.stats().then((d) => setQuestions(Number(d?.newCount) || 0)).catch(() => setQuestions(null)),
       marketplaceReturnsApi.waitingStats().then((d) => setReturns(d || {})).catch(() => setReturns(null)),
+      ordersApi
+        .shipmentDays(14)
+        .then((d) => setShipmentDays(Array.isArray(d?.days) ? d.days : []))
+        .catch(() => setShipmentDays(null)),
     ]);
   }, []);
-
-  useLayoutEffect(() => {
-    navigation.setOptions({ title: orgTitle });
-  }, [navigation, orgTitle]);
 
   useFocusEffect(
     useCallback(() => {
@@ -99,6 +138,7 @@ export default function HomeScreen() {
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} />}
     >
       <Text style={styles.lead}>Сводка</Text>
+      <OrdersChart days={shipmentDays} />
       <StatCard
         label="Новые заказы"
         hint="Ждут обработки, как в списке заказов"
@@ -135,4 +175,18 @@ const styles = StyleSheet.create({
   mpDot: { width: 10, height: 10, borderRadius: 5 },
   mpName: { flex: 1, fontSize: 15, color: colors.text },
   mpCount: { fontSize: 16, fontWeight: '700', color: colors.text },
+  chart: { gap: 7, marginTop: 10 },
+  barRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  barDate: { width: 40, fontSize: 13, color: colors.muted },
+  barDateToday: { color: colors.primary, fontWeight: '700' },
+  barTrack: {
+    flex: 1,
+    height: 10,
+    borderRadius: 5,
+    backgroundColor: colors.border,
+    overflow: 'hidden',
+  },
+  bar: { height: '100%', borderRadius: 5, backgroundColor: colors.primary },
+  barToday: { backgroundColor: '#117a48' },
+  barCount: { width: 32, textAlign: 'right', fontSize: 14, fontWeight: '700', color: colors.text },
 });

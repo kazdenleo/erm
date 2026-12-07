@@ -141,6 +141,14 @@ export function isProfileSupplierSyncEnabled(profile) {
   return profile.supplier_sync_enabled !== false && profile.supplierSyncEnabled !== false;
 }
 
+/** Кандидаты «с FBS на склад FBO»: только аккаунт «Автолюбитель» и только если суперадмин включил флаг. */
+export function isProfileFbsToFboEnabled(profile) {
+  if (profile == null) return false;
+  const name = String(profile.name || '').trim().toLowerCase();
+  if (name !== 'автолюбитель') return false;
+  return profile.fbs_to_fbo_enabled === true || profile.fbsToFboEnabled === true;
+}
+
 export function isProfileProcurementStatusEnabled(profile) {
   if (profile == null) return true;
   return profile.procurement_status_enabled !== false;

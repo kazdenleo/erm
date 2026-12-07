@@ -118,7 +118,7 @@ function FastScanInputInner({
       if (/[\r\n]/.test(el.value)) {
         const cleaned = normalizeProductSearchQuery(el.value);
         clearScanField(el);
-        scheduleScan(cleaned);
+        fireScan(cleaned);
         return;
       }
       if (!v.trim()) {

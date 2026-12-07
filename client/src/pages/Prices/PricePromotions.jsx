@@ -96,6 +96,30 @@ function joinableFirst(rows) {
     .map((item) => item.row);
 }
 
+function chunkList(list, size) {
+  const out = [];
+  for (let i = 0; i < list.length; i += size) out.push(list.slice(i, i + size));
+  return out;
+}
+
+function SelectJoinBox({ checked, indeterminate, onChange, disabled, label }) {
+  const ref = React.useRef(null);
+  React.useEffect(() => {
+    if (ref.current) ref.current.indeterminate = Boolean(indeterminate) && !checked;
+  }, [indeterminate, checked]);
+  return (
+    <input
+      ref={ref}
+      type="checkbox"
+      checked={checked}
+      disabled={disabled}
+      aria-label={label || 'Выбрать товар'}
+      onChange={onChange}
+      onClick={(event) => event.stopPropagation()}
+    />
+  );
+}
+
 function positivePrice(value) {
   const n = Number(value);
   return Number.isFinite(n) && n > 0 ? n : null;
@@ -287,6 +311,7 @@ export function PricePromotions() {
 
   const [activePromoMarketplace, setActivePromoMarketplace] = useState(detailMp || 'ozon'); // 'ozon' | 'wb' | 'ym'
   const [ozonActions, setOzonActions] = useState([]);
+  const ozonActionsCountRef = React.useRef(0);
   const [ozonActionsLoading, setOzonActionsLoading] = useState(false);
   const [ozonActionsError, setOzonActionsError] = useState(null);
   const [wbActions, setWbActions] = useState([]);
@@ -317,6 +342,7 @@ export function PricePromotions() {
   const ymLoadedPromoId = React.useRef('');
   const [promoBusyKey, setPromoBusyKey] = useState('');
   const [promoNotice, setPromoNotice] = useState(null);
+  const [selectedJoinIds, setSelectedJoinIds] = useState(() => new Set());
   const [ymPromos, setYmPromos] = useState([]);
   const [ymPromosLoading, setYmPromosLoading] = useState(false);
   const [ymPromosError, setYmPromosError] = useState(null);
@@ -365,6 +391,14 @@ export function PricePromotions() {
         if (cancelled) return;
         const data = res?.data ?? res;
         setActionProducts(Array.isArray(data) ? data : []);
+        const ozonTotal = Number(res?.ozonTotal);
+        if (Number.isFinite(ozonTotal) && ozonTotal >= 0) {
+          setOzonActions((list) => list.map((action) => (
+            String(action.id) === String(actionId)
+              ? { ...action, participating_products_count: ozonTotal }
+              : action
+          )));
+        }
         if (res?.error) setActionProductsError(res.error);
       } catch (err) {
         if (!cancelled) {
@@ -399,18 +433,21 @@ export function PricePromotions() {
     return () => { cancelled = true; };
   }, [actionModal.isOpen, actionModal.action?.id, promoReload]);
 
-  // Загрузка акций Ozon при открытии вкладки Ozon
+  // Загрузка акций Ozon при открытии списка. Повторно — когда вернулись из акции,
+  // чтобы «В акции» подтянуло фактическое число участников.
   useEffect(() => {
-    if (activePromoMarketplace !== 'ozon') return;
+    if (activePromoMarketplace !== 'ozon' || detailId) return;
     let cancelled = false;
     const load = async () => {
-      setOzonActionsLoading(true);
+      if (ozonActionsCountRef.current === 0) setOzonActionsLoading(true);
       setOzonActionsError(null);
       try {
         const res = await pricesApi.getOzonActions();
         const data = res?.data ?? res;
         if (cancelled) return;
-        setOzonActions(Array.isArray(data) ? data : []);
+        const nextActions = Array.isArray(data) ? data : [];
+        ozonActionsCountRef.current = nextActions.length;
+        setOzonActions(nextActions);
         if (!Array.isArray(data) && res?.error) setOzonActionsError(res.error);
       } catch (err) {
         if (!cancelled) {
@@ -423,7 +460,7 @@ export function PricePromotions() {
     };
     load();
     return () => { cancelled = true; };
-  }, [activePromoMarketplace]);
+  }, [activePromoMarketplace, detailId]);
 
   // При открытии модалки акции WB — загружаем детали и номенклатуры (участвующие / доступные)
   useEffect(() => {
@@ -593,7 +630,84 @@ export function PricePromotions() {
     setWbActionModalTab('details');
     setYmModalTab('participating');
     setPromoNotice(null);
+    setSelectedJoinIds(new Set());
   }, [detailMp, detailId]);
+
+  useEffect(() => {
+    setSelectedJoinIds(new Set());
+  }, [actionModalTab, wbActionModalTab, ymModalTab]);
+
+  const toggleJoinId = (id) => {
+    const key = String(id);
+    setSelectedJoinIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  };
+
+  const selectJoinIds = (ids, on) => {
+    const keys = ids.map(String);
+    setSelectedJoinIds((prev) => {
+      const next = new Set(prev);
+      keys.forEach((key) => (on ? next.add(key) : next.delete(key)));
+      return next;
+    });
+  };
+
+  const joinSelectedRows = async (busyKey, rows, idOf, requestChunk) => {
+    if (!rows.length) return;
+    setPromoBusyKey(busyKey);
+    setPromoNotice(null);
+    const joinedIds = new Set();
+    const blocked = [];
+    const rejected = [];
+    let error = '';
+    try {
+      for (const chunk of chunkList(rows, 100)) {
+        const res = await requestChunk(chunk);
+        const chunkBlocked = Array.isArray(res?.blocked) ? res.blocked : [];
+        const chunkRejected = Array.isArray(res?.rejected) ? res.rejected : [];
+        blocked.push(...chunkBlocked);
+        rejected.push(...chunkRejected);
+        const blockedIds = new Set(chunkBlocked.map((item) => String(
+          item?.ozonProductId ?? item?.product_id ?? item?.nmId ?? item?.offerId ?? item?.offer_id ?? ''
+        )));
+        const rejectedIds = new Set(chunkRejected.map((item) => String(
+          item?.product_id ?? item?.ozonProductId ?? item?.nmId ?? item?.offerId ?? item?.offer_id ?? item?.id ?? ''
+        )));
+        const chunkAdded = Number(res?.added) || 0;
+        if (res?.ok === false && chunkAdded === 0) {
+          error = res?.error || error || 'Не удалось добавить';
+          continue;
+        }
+        chunk.forEach((row) => {
+          const id = String(idOf(row));
+          if (!blockedIds.has(id) && !rejectedIds.has(id)) joinedIds.add(id);
+        });
+      }
+      if (!joinedIds.size) {
+        setPromoNotice({ type: 'error', text: error || 'Не удалось добавить выбранные товары' });
+        return;
+      }
+      const skipped = blocked.length + rejected.length;
+      setPromoNotice({
+        type: 'ok',
+        text: `Вошли: ${joinedIds.size}.${skipped ? ` Не вошли: ${skipped}.` : ''}${error ? ` ${error}` : ''}`,
+      });
+      setSelectedJoinIds(new Set());
+      return joinedIds;
+    } catch (err) {
+      setPromoNotice({
+        type: 'error',
+        text: err.response?.data?.error || err.message || 'Не удалось выполнить действие',
+      });
+      return null;
+    } finally {
+      setPromoBusyKey('');
+    }
+  };
 
   const runPromoAction = async (key, fn, onSuccess, { reload = true } = {}) => {
     setPromoBusyKey(key);
@@ -616,6 +730,54 @@ export function PricePromotions() {
     } finally {
       setPromoBusyKey('');
     }
+  };
+
+  const ozonJoinable = joinableFirst(actionCandidates).filter((row) => !row.join_block_reason);
+  const wbJoinable = joinableFirst(wbNomenclaturesOut).filter((row) => row.our_product_id && !row.join_block_reason);
+  const ymJoinable = joinableFirst(ymOffers.filter((row) => !row.participating)).filter((row) => !row.join_block_reason);
+
+  const joinSelectedOzon = async () => {
+    const rows = ozonJoinable.filter((row) => selectedJoinIds.has(String(row.id)));
+    const joinedIds = await joinSelectedRows('ozon-in-bulk', rows, (row) => row.id, (chunk) => (
+      pricesApi.joinOzonAction(actionModal.action.id, chunk.map((row) => ({
+        ozonProductId: row.id,
+        actionPrice: row.entry_price ?? ozonDisplayActionPrice(row),
+        ourProductId: row.our_product_id,
+        stock: row.stock,
+      })))
+    ));
+    if (!joinedIds?.size) return;
+    setActionCandidates((list) => list.filter((row) => !joinedIds.has(String(row.id))));
+    setActionProducts((list) => {
+      const have = new Set(list.map((row) => String(row.id)));
+      const extra = rows
+        .filter((row) => joinedIds.has(String(row.id)) && !have.has(String(row.id)))
+        .map((row) => ({ ...row, action_price: row.entry_price ?? ozonDisplayActionPrice(row) }));
+      return extra.length ? [...extra, ...list] : list;
+    });
+  };
+
+  const joinSelectedWb = async () => {
+    const rows = wbJoinable.filter((row) => selectedJoinIds.has(String(row.id)));
+    const joinedIds = await joinSelectedRows('wb-in-bulk', rows, (row) => row.id, (chunk) => (
+      pricesApi.joinWbPromotion(wbActionModal.promotion.id, chunk.map((row) => ({
+        nmId: row.id,
+        planPrice: row.entry_price ?? row.planPrice,
+        ourProductId: row.our_product_id,
+      })))
+    ));
+    if (joinedIds?.size) setPromoReload((n) => n + 1);
+  };
+
+  const joinSelectedYm = async () => {
+    const rows = ymJoinable.filter((row) => selectedJoinIds.has(String(row.offer_id)));
+    const joinedIds = await joinSelectedRows('ym-in-bulk', rows, (row) => row.offer_id, (chunk) => (
+      pricesApi.joinYmPromo(ymModal.promo.id, chunk.map((row) => ({
+        offerId: row.offer_id,
+        promoPrice: row.max_promo_price ?? row.entry_price,
+      })))
+    ));
+    if (joinedIds?.size) setPromoReload((n) => n + 1);
   };
 
   const noticeBox = promoNotice ? (
@@ -939,9 +1101,33 @@ export function PricePromotions() {
               <p style={{ color: 'var(--muted)' }}>Нет товаров из нашей системы, доступных к добавлению в эту акцию</p>
             ) : (
               <div style={{ overflowX: 'auto', maxWidth: '100%' }}>
+                <div style={{ display: 'flex', gap: 12, alignItems: 'center', marginBottom: 8, flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    disabled={!ozonJoinable.some((row) => selectedJoinIds.has(String(row.id))) || promoBusyKey === 'ozon-in-bulk'}
+                    onClick={joinSelectedOzon}
+                    style={{ padding: '6px 12px', fontSize: 13 }}
+                  >
+                    {promoBusyKey === 'ozon-in-bulk'
+                      ? 'Входим...'
+                      : `Войти выбранными (${ozonJoinable.filter((row) => selectedJoinIds.has(String(row.id))).length})`}
+                  </button>
+                  <span style={{ color: 'var(--muted)', fontSize: 12 }}>
+                    Отметьте товары и войдите одним действием. Строки ниже минимальной цены не выбираются.
+                  </span>
+                </div>
                 <table className="prices-table table">
                   <thead>
                     <tr>
+                      <th>
+                        <SelectJoinBox
+                          checked={ozonJoinable.length > 0 && ozonJoinable.every((row) => selectedJoinIds.has(String(row.id)))}
+                          indeterminate={ozonJoinable.some((row) => selectedJoinIds.has(String(row.id)))}
+                          disabled={!ozonJoinable.length || promoBusyKey === 'ozon-in-bulk'}
+                          label="Выбрать все, кто может войти"
+                          onChange={(event) => selectJoinIds(ozonJoinable.map((row) => row.id), event.target.checked)}
+                        />
+                      </th>
                       <th></th>
                       <th>Наш товар</th>
                       <th>Артикул</th>
@@ -969,9 +1155,17 @@ export function PricePromotions() {
                     {joinableFirst(actionCandidates).map((p) => (
                       <tr key={p.id} style={p.below_floor || p.alert_max_action_price_failed ? { backgroundColor: 'rgba(239,68,68,0.08)' } : undefined}>
                         <td>
+                          <SelectJoinBox
+                            checked={selectedJoinIds.has(String(p.id))}
+                            disabled={Boolean(p.join_block_reason) || promoBusyKey === 'ozon-in-bulk'}
+                            label={`Выбрать ${p.our_sku || p.our_product_name || p.id}`}
+                            onChange={() => toggleJoinId(p.id)}
+                          />
+                        </td>
+                        <td>
                           <button
                             type="button"
-                            disabled={Boolean(p.join_block_reason) || promoBusyKey === `ozon-in-${p.id}`}
+                            disabled={Boolean(p.join_block_reason) || promoBusyKey === `ozon-in-${p.id}` || promoBusyKey === 'ozon-in-bulk'}
                             title={joinTitle(p)}
                             onClick={(e) => {
                               e.preventDefault();
@@ -1211,9 +1405,33 @@ export function PricePromotions() {
               </p>
             ) : (
               <div style={{ overflowX: 'auto' }}>
+                <div style={{ display: 'flex', gap: 12, alignItems: 'center', marginBottom: 8, flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    disabled={!wbJoinable.some((row) => selectedJoinIds.has(String(row.id))) || promoBusyKey === 'wb-in-bulk'}
+                    onClick={joinSelectedWb}
+                    style={{ padding: '6px 12px', fontSize: 13 }}
+                  >
+                    {promoBusyKey === 'wb-in-bulk'
+                      ? 'Входим...'
+                      : `Войти выбранными (${wbJoinable.filter((row) => selectedJoinIds.has(String(row.id))).length})`}
+                  </button>
+                  <span style={{ color: 'var(--muted)', fontSize: 12 }}>
+                    Отметьте товары и войдите одним действием. Строки ниже минимальной цены не выбираются.
+                  </span>
+                </div>
                 <table className="prices-table table">
                   <thead>
                     <tr>
+                      <th>
+                        <SelectJoinBox
+                          checked={wbJoinable.length > 0 && wbJoinable.every((row) => selectedJoinIds.has(String(row.id)))}
+                          indeterminate={wbJoinable.some((row) => selectedJoinIds.has(String(row.id)))}
+                          disabled={!wbJoinable.length || promoBusyKey === 'wb-in-bulk'}
+                          label="Выбрать все, кто может войти"
+                          onChange={(event) => selectJoinIds(wbJoinable.map((row) => row.id), event.target.checked)}
+                        />
+                      </th>
                       <th></th>
                       <th>Товар</th>
                       <th>ID (nm)</th>
@@ -1229,9 +1447,17 @@ export function PricePromotions() {
                     {joinableFirst(wbNomenclaturesOut).map((n) => (
                       <tr key={n.id} style={n.below_floor ? { backgroundColor: 'rgba(239,68,68,0.08)' } : undefined}>
                         <td>
+                          <SelectJoinBox
+                            checked={selectedJoinIds.has(String(n.id))}
+                            disabled={Boolean(n.join_block_reason) || !n.our_product_id || promoBusyKey === 'wb-in-bulk'}
+                            label={`Выбрать ${n.our_sku || n.our_product_name || n.id}`}
+                            onChange={() => toggleJoinId(n.id)}
+                          />
+                        </td>
+                        <td>
                           <button
                             type="button"
-                            disabled={Boolean(n.join_block_reason) || !n.our_product_id || promoBusyKey === `wb-in-${n.id}`}
+                            disabled={Boolean(n.join_block_reason) || !n.our_product_id || promoBusyKey === `wb-in-${n.id}` || promoBusyKey === 'wb-in-bulk'}
                             title={n.our_product_id ? joinTitle(n) : 'Товар не найден в каталоге'}
                             onClick={() => runPromoAction(`wb-in-${n.id}`, () => pricesApi.joinWbPromotion(wbActionModal.promotion.id, [{
                               nmId: n.id,
@@ -1293,9 +1519,37 @@ export function PricePromotions() {
           <p style={{ color: 'var(--danger, #ef4444)' }}>⚠️ {ymOffersError}</p>
         ) : (
           <div style={{ overflowX: 'auto' }}>
+            {ymModalTab === 'candidates' && (
+              <div style={{ display: 'flex', gap: 12, alignItems: 'center', marginBottom: 8, flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  disabled={!ymJoinable.some((row) => selectedJoinIds.has(String(row.offer_id))) || promoBusyKey === 'ym-in-bulk'}
+                  onClick={joinSelectedYm}
+                  style={{ padding: '6px 12px', fontSize: 13 }}
+                >
+                  {promoBusyKey === 'ym-in-bulk'
+                    ? 'Входим...'
+                    : `Войти выбранными (${ymJoinable.filter((row) => selectedJoinIds.has(String(row.offer_id))).length})`}
+                </button>
+                <span style={{ color: 'var(--muted)', fontSize: 12 }}>
+                  Отметьте товары и войдите одним действием. Строки ниже минимальной цены не выбираются.
+                </span>
+              </div>
+            )}
             <table className="prices-table table">
               <thead>
                 <tr>
+                  {ymModalTab === 'candidates' && (
+                    <th>
+                      <SelectJoinBox
+                        checked={ymJoinable.length > 0 && ymJoinable.every((row) => selectedJoinIds.has(String(row.offer_id)))}
+                        indeterminate={ymJoinable.some((row) => selectedJoinIds.has(String(row.offer_id)))}
+                        disabled={!ymJoinable.length || promoBusyKey === 'ym-in-bulk'}
+                        label="Выбрать все, кто может войти"
+                        onChange={(event) => selectJoinIds(ymJoinable.map((row) => row.offer_id), event.target.checked)}
+                      />
+                    </th>
+                  )}
                   <th></th>
                   <th>Товар</th>
                   <th>Артикул МП</th>
@@ -1311,6 +1565,16 @@ export function PricePromotions() {
                 {joinableFirst(ymOffers.filter((row) => (ymModalTab === 'participating' ? row.participating : !row.participating)))
                   .map((row) => (
                     <tr key={row.offer_id} style={row.below_floor ? { backgroundColor: 'rgba(239,68,68,0.08)' } : undefined}>
+                      {ymModalTab === 'candidates' && (
+                        <td>
+                          <SelectJoinBox
+                            checked={selectedJoinIds.has(String(row.offer_id))}
+                            disabled={Boolean(row.participating) || Boolean(row.join_block_reason) || promoBusyKey === 'ym-in-bulk'}
+                            label={`Выбрать ${row.our_sku || row.our_product_name || row.offer_id}`}
+                            onChange={() => toggleJoinId(row.offer_id)}
+                          />
+                        </td>
+                      )}
                       <td>
                         {row.participating ? (
                           <button
@@ -1324,7 +1588,7 @@ export function PricePromotions() {
                         ) : (
                           <button
                             type="button"
-                            disabled={Boolean(row.join_block_reason) || promoBusyKey === `ym-in-${row.offer_id}`}
+                            disabled={Boolean(row.join_block_reason) || promoBusyKey === `ym-in-${row.offer_id}` || promoBusyKey === 'ym-in-bulk'}
                             title={joinTitle(row)}
                             onClick={() => runPromoAction(`ym-in-${row.offer_id}`, () => pricesApi.joinYmPromo(ymModal.promo.id, [{
                               offerId: row.offer_id,

@@ -1062,6 +1062,69 @@ async function buildKitStockPoolsForWarehouses(kitId, stockWarehouseIds) {
   );
 }
 
+/**
+ * Остаток собираемых комплектов по нескольким SKU одним проходом снимков.
+ * Раньше каждый комплект заново читал склады — на сборке поставки это занимало секунды.
+ */
+async function computeKitOnHandTotals(kitIds, warehouseIds, kitComponentsByKit) {
+  const totals = new Map();
+  const ids = [...new Set((kitIds || []).map((id) => Number(id)).filter((id) => id > 0))];
+  if (!ids.length) return totals;
+  const whs = normalizeWarehouseIdList(warehouseIds);
+  if (!whs.length) {
+    for (const kitId of ids) {
+      const breakdownKit = await computeKitReservableBreakdown(kitId, { warehouseId: null });
+      totals.set(kitId, Number(breakdownKit.total) || 0);
+    }
+    return totals;
+  }
+  const allPids = [];
+  for (const kitId of ids) {
+    allPids.push(kitId);
+    for (const component of kitComponentsByKit.get(kitId) || []) {
+      const cid = Number(component.component_product_id);
+      if (cid > 0) allPids.push(cid);
+    }
+  }
+  const uniquePids = [...new Set(allPids)];
+  const snapshots = new Map();
+  const chunkSize = 40;
+  for (let i = 0; i < uniquePids.length; i += chunkSize) {
+    const part = await loadSupplySnapshots(uniquePids.slice(i, i + chunkSize), whs);
+    for (const [key, snap] of part) snapshots.set(key, snap);
+  }
+  for (const kitId of ids) {
+    const components = kitComponentsByKit.get(kitId) || [];
+    const whole = sumFreePoolsFromSnapshots(kitId, whs, snapshots);
+    const onHandPools = new Map();
+    const combinedPools = new Map();
+    for (const component of components) {
+      const cid = Number(component.component_product_id);
+      if (!Number.isFinite(cid) || cid < 1) continue;
+      const pools = sumFreePoolsFromSnapshots(cid, whs, snapshots);
+      onHandPools.set(cid, pools.onHand);
+      combinedPools.set(cid, pools.onHand + pools.incoming);
+    }
+    const fromComponentsOnHand = computeAssemblableFromComponentPoolMap(components, onHandPools);
+    const fromComponents = computeAssemblableFromComponentPoolMap(components, combinedPools);
+    const fromComponentsIncoming = Math.max(0, fromComponents - fromComponentsOnHand);
+    const allocCap = allocateKitReservePriority(
+      9999,
+      {
+        wholeReserveAvail: whole.onHand,
+        wholeIncomingAvail: whole.incoming,
+        fromComponents,
+        fromComponentsOnHand,
+        fromComponentsIncoming,
+        physicalOnHand: whole.onHand,
+      },
+      { allowIncoming: true }
+    );
+    totals.set(kitId, Number(allocCap.kitsToReserve) || 0);
+  }
+  return totals;
+}
+
 async function loadSupplySnapshots(productIds, warehouseIds) {
   const pids = [...new Set((productIds || []).map((id) => Number(id)).filter((id) => id > 0))];
   const whs = normalizeWarehouseIdList(warehouseIds);
@@ -1957,24 +2020,19 @@ class FboSupplyReserveService {
         sourceIncomingByProduct.set(productId, direct);
       }
     }
-    await Promise.all(
-      productIds.map(async (productId) => {
-        if (kitFlags.get(productId) === true) {
-          const breakdownKit =
-            sourceWarehouseIds.length > 0
-              ? await computeKitReservableBreakdownForWarehouseIds(productId, sourceWarehouseIds)
-              : await computeKitReservableBreakdown(productId, { warehouseId: null });
-          sourceOnHandByProduct.set(productId, Number(breakdownKit.total) || 0);
-          return;
-        }
-        const byWh = onHandByProductWh.get(productId) || new Map();
-        let total = 0;
-        for (const wid of sourceWarehouseIds) {
-          total += byWh.get(wid) || 0;
-        }
-        sourceOnHandByProduct.set(productId, total);
-      })
-    );
+    for (const productId of productIds) {
+      if (kitFlags.get(productId) === true) continue;
+      const byWh = onHandByProductWh.get(productId) || new Map();
+      let total = 0;
+      for (const wid of sourceWarehouseIds) {
+        total += byWh.get(wid) || 0;
+      }
+      sourceOnHandByProduct.set(productId, total);
+    }
+    const kitTotals = await computeKitOnHandTotals(kitIds, sourceWarehouseIds, kitComponentsByKit);
+    for (const [kitId, total] of kitTotals) {
+      sourceOnHandByProduct.set(kitId, total);
+    }
 
     const kitFallbackEntries = [];
     for (const it of items) {

@@ -578,6 +578,80 @@ class OrdersRepositoryPG {
   }
 
   /**
+   * Группы FBS по дате отгрузки за предыдущие дни (Москва), включая сегодня.
+   * Без отменённых. Доставленные входят в счёт.
+   * @returns {Promise<Array<{ date: string, count: number }>>}
+   */
+  async countUpcomingShipmentDays({
+    profileId,
+    excludeManual = false,
+    excludeSalesSchemes = [],
+    warehouseIds = null,
+    days = 14,
+  } = {}) {
+    const span = Math.min(31, Math.max(1, Math.floor(Number(days) || 14)));
+    const { whereSql, params } = this.buildFindAllFilters({
+      marketplace: null,
+      status: null,
+      productId: null,
+      search: null,
+      profileId,
+      excludeManual,
+      salesScheme: 'fbs',
+      excludeSalesSchemes,
+      warehouseIds,
+    });
+    params.push(span);
+    const spanParam = params.length;
+    const result = await query(
+      `
+      WITH keyed AS (
+        SELECT
+          CASE
+            WHEN o.order_group_id IS NOT NULL AND TRIM(COALESCE(o.order_group_id, '')) <> ''
+              THEN (o.marketplace || '|g|' || o.order_group_id)
+            ELSE (o.marketplace || '|o|' || o.order_id)
+          END AS gk,
+          o.shipment_date
+        FROM orders o
+        ${whereSql}
+          AND o.shipment_date IS NOT NULL
+          AND LOWER(TRIM(COALESCE(o.status, ''))) NOT IN ('cancelled', 'canceled', 'заказ удалён')
+      ),
+      groups AS (
+        SELECT gk, MIN(shipment_date) AS shipment_date
+        FROM keyed
+        GROUP BY gk
+      )
+      SELECT to_char((shipment_date AT TIME ZONE 'Europe/Moscow')::date, 'YYYY-MM-DD') AS day,
+             COUNT(*)::int AS count
+      FROM groups
+      WHERE (shipment_date AT TIME ZONE 'Europe/Moscow')::date
+            >= (CURRENT_TIMESTAMP AT TIME ZONE 'Europe/Moscow')::date - ($${spanParam}::int - 1)
+        AND (shipment_date AT TIME ZONE 'Europe/Moscow')::date
+            <= (CURRENT_TIMESTAMP AT TIME ZONE 'Europe/Moscow')::date
+      GROUP BY 1
+      ORDER BY 1
+      `,
+      params
+    );
+    const byDay = new Map((result.rows || []).map((row) => [row.day, Number(row.count) || 0]));
+    const today = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Europe/Moscow',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(new Date());
+    const [year, month, day] = today.split('-').map(Number);
+    const out = [];
+    for (let i = span - 1; i >= 0; i -= 1) {
+      const date = new Date(Date.UTC(year, month - 1, day - i)).toISOString().slice(0, 10);
+      out.push({ date, count: byDay.get(date) || 0 });
+    }
+    return out;
+  }
+
+  /**
    * Количество групп заказов в статусе «Новый» (лёгкий запрос для звукового оповещения).
    * Та же логика группировки и фильтра «new», что в findAll со status=new.
    */

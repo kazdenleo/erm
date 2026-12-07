@@ -33,6 +33,11 @@ router.get(
   wrapAsync(ordersController.getTodayCount.bind(ordersController))
 );
 
+router.get(
+  '/shipment-days',
+  wrapAsync(ordersController.getShipmentDays.bind(ordersController))
+);
+
 // Лёгкий счётчик «Новых» для звукового оповещения
 router.get(
   '/new-count',

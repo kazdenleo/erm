@@ -845,6 +845,7 @@ export function FboSupplyPacking({
           loading={scanLoading || labelPrinting}
           disabled={scanLoading || labelPrinting}
           enableGlobalCapture
+          debounceMs={80}
           onScan={handleScan}
           hint={
             isExpress ? (

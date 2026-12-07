@@ -40,6 +40,19 @@ export function getApiBaseUrl() {
   return state.baseUrl;
 }
 
+export function getApiToken() {
+  return state.token;
+}
+
+export function getApiConfig() {
+  return {
+    baseUrl: state.baseUrl,
+    token: state.token,
+    accountId: state.accountId,
+    organizationId: state.organizationId,
+  };
+}
+
 export function authHeaders({ withContext = true } = {}) {
   const headers = {};
   // В браузере этот заголовок не проходит CORS mysell.su и обрывает запрос до сервера.

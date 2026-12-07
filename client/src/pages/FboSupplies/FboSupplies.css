@@ -1954,6 +1954,84 @@
   color: var(--brand, #1faa6e);
 }
 
+.fbs-fbo-candidates__head {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  align-items: flex-start;
+  margin: 12px 0 16px;
+}
+
+.fbs-fbo-candidates__lead {
+  margin: 6px 0 0;
+  max-width: 720px;
+  color: #64748b;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.fbs-fbo-candidates__filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 16px;
+  align-items: flex-end;
+  margin-bottom: 12px;
+}
+
+.fbs-fbo-candidates__filters label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  color: #64748b;
+}
+
+.fbs-fbo-candidates__filters select {
+  min-width: 120px;
+  height: 32px;
+}
+
+.fbs-fbo-candidates__count {
+  font-size: 13px;
+  font-weight: 600;
+  margin-left: auto;
+}
+
+.fbs-fbo-candidates__error {
+  margin-bottom: 12px;
+  color: #b91c1c;
+  font-size: 13px;
+}
+
+.fbs-fbo-candidates__suggest {
+  font-weight: 600;
+  color: #047857;
+}
+
+.fbs-fbo-candidates__table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.fbs-fbo-candidates__table th,
+.fbs-fbo-candidates__table td {
+  text-align: left;
+  padding: 8px 10px;
+  border-bottom: 1px solid #e2e8f0;
+  vertical-align: middle;
+}
+
+.fbs-fbo-candidates__table th {
+  font-size: 12px;
+  color: #64748b;
+  font-weight: 600;
+}
+
+.fbo-supplies-table-wrap {
+  overflow-x: auto;
+}
+
 .fbo-return__contents {
   margin: 8px 0 0;
   padding-left: 18px;

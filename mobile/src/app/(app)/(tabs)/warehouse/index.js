@@ -2,10 +2,8 @@
  * Раздел «Склад»: приёмка, грузоместа, перемещения, ШК.
  */
 
-import { useLayoutEffect } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text } from 'react-native';
-import { router, useNavigation } from 'expo-router';
-import { useAuth } from '../../../../context/AuthContext';
+import { router } from 'expo-router';
 import { colors } from '../../../../ui/theme';
 
 function Tile({ title, subtitle, onPress, accent }) {
@@ -21,14 +19,6 @@ function Tile({ title, subtitle, onPress, accent }) {
 }
 
 export default function WarehouseHubScreen() {
-  const navigation = useNavigation();
-  const { organization } = useAuth();
-  const orgTitle = organization?.name || 'Склад';
-
-  useLayoutEffect(() => {
-    navigation.setOptions({ title: orgTitle });
-  }, [navigation, orgTitle]);
-
   return (
     <ScrollView contentContainerStyle={styles.content}>
       <Text style={styles.hint}>Приёмка, пересчёт, списание, возвраты и перемещение.</Text>

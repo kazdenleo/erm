@@ -76,6 +76,7 @@ import { ChestnyZnakMarking } from './pages/StockLevels/ChestnyZnakMarking';
 import { FboSupplies } from './pages/FboSupplies/FboSupplies';
 import { FboSupplyDetail } from './pages/FboSupplies/FboSupplyDetail';
 import { FboSupplyForecast } from './pages/FboSupplies/FboSupplyForecast';
+import { FbsToFboCandidates } from './pages/FboSupplies/FbsToFboCandidates';
 import { FboPurchaseCalculation } from './pages/FboSupplies/FboPurchaseCalculation';
 import { ProcurementForecast } from './pages/StockLevels/ProcurementForecast/ProcurementForecast';
 import { Integrations } from './pages/Integrations/Integrations';
@@ -350,6 +351,7 @@ function App() {
             <Route path="address-storage" element={<AddressStorage />} />
             <Route path="fbo-supplies/purchase-calc" element={<FboPurchaseCalculation />} />
             <Route path="fbo-supplies/forecasting" element={<FboSupplyForecast />} />
+            <Route path="fbo-supplies/fbs-candidates" element={<FbsToFboCandidates />} />
             <Route path="fbo-supplies/:id" element={<FboSupplyDetail />} />
             <Route path="fbo-supplies" element={<FboSupplies />} />
             <Route path="problems" element={<Navigate to="/stock-levels/warehouse" replace />} />

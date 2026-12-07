@@ -1839,7 +1839,7 @@ export function Assembly() {
                     chestnyZnakEnabled ? 'Штрихкод или код маркировки' : 'Отсканируйте штрихкод'
                   }
                   onScan={handleAssemblyScan}
-                  debounceMs={400}
+                  debounceMs={80}
                   enableGlobalCapture
                   disabled={scanLoading}
                 />

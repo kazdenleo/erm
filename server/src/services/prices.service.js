@@ -255,6 +255,26 @@ class PricesService {
     await writeData(cacheName, { byScope, lastUpdate: new Date().toISOString() });
   }
 
+  /** Сдвинуть «в акции» в кэше списка, пока Ozon не обновил сводку. */
+  async adjustOzonActionParticipatingCount(actionId, delta, options = {}) {
+    const shift = Number(delta);
+    if (!Number.isFinite(shift) || shift === 0) return;
+    const scope = this._integrationScopeFromOptions(options);
+    const cached = await this._readScopedActionsCache('ozonActionsCache', scope);
+    if (!cached || !Array.isArray(cached.result)) return;
+    const result = cached.result.map((action) => {
+      if (String(action?.id) !== String(actionId)) return action;
+      const current = Number(action.participating_products_count);
+      const base = Number.isFinite(current) && current >= 0 ? current : 0;
+      return { ...action, participating_products_count: Math.max(0, base + shift) };
+    });
+    await this._writeScopedActionsCache('ozonActionsCache', scope, {
+      ...cached,
+      result,
+      lastUpdate: new Date().toISOString(),
+    });
+  }
+
   async forgetOzonActionProductsCache(actionId, options = {}) {
     const scope = this._integrationScopeFromOptions(options);
     const entry = await this._readScopedActionsCache('ozonActionProductsCache', scope);
@@ -1459,7 +1479,7 @@ class PricesService {
       const enriched = await this._enrichActionProductsWithMinPrice(filtered, 'ozon');
       const { attachPromoEconomics } = await import('./marketplacePromotions.service.js');
       const withProfit = await attachPromoEconomics(enriched, 'ozon', options);
-      return { ok: true, products: withProfit, total: withProfit.length };
+      return { ok: true, products: withProfit, total: withProfit.length, ozonTotal: rawProducts.length };
     } catch (error) {
       logger.warn('[Prices Service] getOzonActionProducts error:', error.message);
       return { ok: true, products: [], total: 0 };
@@ -1470,12 +1490,31 @@ class PricesService {
    * Получить список акций Ozon (из кэша аккаунта; при первом обращении — запрос к API)
    * @param {{ integrationScope?: { profileId?: *, organizationId?: * } }} [options]
    */
+  /**
+   * Сводка GET /v1/actions отстаёт от списка участников.
+   * Если товары акции уже скачаны, «в акции» берём по фактическому списку.
+   */
+  async _withActualOzonParticipatingCounts(actions, scope) {
+    const list = Array.isArray(actions) ? actions : [];
+    if (!list.length) return list;
+    const entry = await this._readScopedActionsCache('ozonActionProductsCache', scope);
+    const byAction = entry?.actions && typeof entry.actions === 'object' ? entry.actions : null;
+    if (!byAction) return list;
+    return list.map((action) => {
+      const cached = byAction[String(action?.id)];
+      const products = Array.isArray(cached?.products) ? cached.products : null;
+      if (!products) return action;
+      return { ...action, participating_products_count: products.length };
+    });
+  }
+
   async getOzonActions(options = {}) {
     try {
       const scope = this._integrationScopeFromOptions(options);
       const cached = await this._readScopedActionsCache('ozonActionsCache', scope);
       if (cached && Array.isArray(cached.result)) {
-        return { ok: true, result: cached.result };
+        const result = await this._withActualOzonParticipatingCounts(cached.result, scope);
+        return { ok: true, result };
       }
       const { client_id, api_key } = await this._getOzonApiCredentials(options);
       if (!client_id || !api_key) {
@@ -1490,6 +1529,7 @@ class PricesService {
           result: apiResult.result,
           lastUpdate: new Date().toISOString(),
         }).catch(() => {});
+        apiResult.result = await this._withActualOzonParticipatingCounts(apiResult.result, scope);
       }
       return apiResult;
     } catch (error) {

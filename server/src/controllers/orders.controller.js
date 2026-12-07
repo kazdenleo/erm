@@ -296,6 +296,47 @@ class OrdersController {
   }
 
   /**
+   * Заказы FBS по дате отгрузки на ближайшие дни.
+   * GET /orders/shipment-days?days=14
+   */
+  async getShipmentDays(req, res, next) {
+    try {
+      const tid = tenantListProfileId(req);
+      if (tid === TENANT_LIST_EMPTY) {
+        res.setHeader('Cache-Control', 'no-store');
+        return res.status(200).json({ ok: true, data: { days: [] } });
+      }
+      let excludeManual = false;
+      let excludeSalesSchemes = [];
+      if (tid != null) {
+        const prof = await profilesRepo.findById(tid);
+        excludeManual = !prof || prof.allow_private_orders !== true;
+        const { schemesExcludedFromFbsPipeline } = await import(
+          '../constants/marketplaceSalesSchemes.js'
+        );
+        excludeSalesSchemes = schemesExcludedFromFbsPipeline({
+          dbs: prof?.dbs_enabled === true,
+          edbs: prof?.edbs_enabled === true,
+          cnc: prof?.cnc_enabled === true,
+          booking: prof?.booking_enabled === true,
+        });
+      }
+      const options = {
+        ...(tid != null ? { profileId: tid } : {}),
+        ...(excludeManual ? { excludeManual: true } : {}),
+        ...(excludeSalesSchemes.length ? { excludeSalesSchemes } : {}),
+        days: req.query?.days,
+      };
+      await applyAccessScopeToOrderOptions(req, options);
+      const days = await ordersService.getUpcomingShipmentDays(options);
+      res.setHeader('Cache-Control', 'no-store');
+      return res.status(200).json({ ok: true, data: { days } });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
    * Лёгкий счётчик «Новых» заказов для глобального звукового оповещения.
    * GET /orders/new-count
    */

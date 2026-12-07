@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { Stack, router } from 'expo-router';
+import { useAuth } from '../../context/AuthContext';
 import { listenForNotificationOpens } from '../../lib/pushNotifications';
 import { colors } from '../../ui/theme';
 
@@ -8,6 +9,8 @@ export const unstable_settings = {
 };
 
 export default function AppLayout() {
+  const { user } = useAuth();
+
   useEffect(() => {
     return listenForNotificationOpens((type) => {
       if (type === 'orders') router.push('/orders');
@@ -18,6 +21,7 @@ export default function AppLayout() {
 
   return (
     <Stack
+      key={String(user?.id || '0')}
       screenOptions={{
         headerStyle: { backgroundColor: colors.card },
         headerTintColor: colors.text,

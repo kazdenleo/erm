@@ -1,12 +1,11 @@
 /**
- * Заказы: новые / в закупке / на сборке.
+ * Заказы: новые / в закупке / на сборке / собранные.
  * Новые и в закупке — отправка на сборку; сборка — отдельный экран со сканом.
  */
 
-import { useCallback, useLayoutEffect, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { router, useFocusEffect, useNavigation } from 'expo-router';
-import { useAuth } from '../../../../context/AuthContext';
+import { router, useFocusEffect } from 'expo-router';
 import { ordersApi } from '../../../../api/erp';
 import { errorMessage } from '../../../../api/client';
 import { assemblySessionKey } from '../../../../features/assembly/useAssemblySession';
@@ -15,18 +14,20 @@ import { Banner, Button, Chip, Loading } from '../../../../ui/components';
 import { colors, marketplaceColors, marketplaceLabels } from '../../../../ui/theme';
 
 const MP_FILTERS = ['all', 'ozon', 'wildberries', 'yandex', 'manual'];
-const LOAD_STATUSES = ['new', 'in_procurement', 'in_assembly', 'wb_assembly'];
+const LOAD_STATUSES = ['new', 'in_procurement', 'in_assembly', 'wb_assembly', 'assembled'];
 const STATUS_FILTERS = [
   { id: 'all', label: 'Все' },
   { id: 'new', label: 'Новые' },
   { id: 'in_procurement', label: 'В закупке' },
   { id: 'in_assembly', label: 'На сборке' },
+  { id: 'assembled', label: 'Собраны' },
 ];
 const STATUS_LABELS = {
   new: 'Новый',
   in_procurement: 'В закупке',
   in_assembly: 'На сборке',
   wb_assembly: 'На сборке WB',
+  assembled: 'Собран',
 };
 const SELECTABLE = new Set(['new', 'in_procurement']);
 const LIST_LIMIT = 250;
@@ -110,14 +111,6 @@ function GroupRow({ group, selected, selectable, onToggle }) {
 }
 
 export default function OrdersScreen() {
-  const navigation = useNavigation();
-  const { organization } = useAuth();
-  const orgTitle = organization?.name || 'Заказы FBS';
-
-  useLayoutEffect(() => {
-    navigation.setOptions({ title: orgTitle });
-  }, [navigation, orgTitle]);
-
   const [orders, setOrders] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
@@ -156,7 +149,7 @@ export default function OrdersScreen() {
   const groups = useMemo(() => groupOrders(orders || []), [orders]);
 
   const statusCounts = useMemo(() => {
-    const c = { all: groups.length, new: 0, in_procurement: 0, in_assembly: 0 };
+    const c = { all: groups.length, new: 0, in_procurement: 0, in_assembly: 0, assembled: 0 };
     for (const g of groups) {
       if (c[g.status] != null) c[g.status] += 1;
     }

@@ -11,8 +11,8 @@ import {
   normalizeCis,
   normalizeOperations,
   parseIntegrationConfig,
-  productLookupCodesFromScan,
 } from '../utils/chestnyZnak.js';
+import { findProductIdByScanCode } from '../utils/scanProductLookup.js';
 import chestnyZnakService from './chestnyZnak.service.js';
 import chestnyZnakDocsService from './chestnyZnakDocs.service.js';
 
@@ -56,42 +56,7 @@ class ChestnyZnakOpsService {
   }
 
   async findProductIdByScanCode(raw, { profileId = null } = {}) {
-    const codes = productLookupCodesFromScan(raw);
-    const pid = profileIdNum(profileId);
-    for (const code of codes) {
-      const digits = String(code).replace(/\D+/g, '');
-      const params = [code, digits];
-      let profileSql = '';
-      if (pid) {
-        params.push(pid);
-        profileSql = ` AND p.profile_id = $${params.length}`;
-      }
-      const br = await query(
-        `SELECT b.product_id
-         FROM barcodes b
-         JOIN products p ON p.id = b.product_id
-         WHERE (
-           TRIM(b.barcode) = TRIM($1)
-           OR ($2 <> '' AND REGEXP_REPLACE(COALESCE(b.barcode, ''), '\\D', '', 'g') = $2)
-         )${profileSql}
-         LIMIT 1`,
-        params
-      );
-      if (br.rows[0]?.product_id) return Number(br.rows[0].product_id);
-
-      const skuParams = [code];
-      let skuProfile = '';
-      if (pid) {
-        skuParams.push(pid);
-        skuProfile = ` AND profile_id = $${skuParams.length}`;
-      }
-      const pr = await query(
-        `SELECT id FROM products WHERE sku = $1${skuProfile} LIMIT 1`,
-        skuParams
-      );
-      if (pr.rows[0]?.id) return Number(pr.rows[0].id);
-    }
-    return null;
+    return findProductIdByScanCode({ query }, raw, { profileId: profileIdNum(profileId) });
   }
 
   async findCis(code, { profileId, organizationId } = {}) {

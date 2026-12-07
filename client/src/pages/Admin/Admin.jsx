@@ -25,7 +25,12 @@ function emptyProfileForm() {
     subscription_ends_at: '',
     supplier_sync_enabled: true,
     product_enrichment_enabled: false,
+    fbs_to_fbo_enabled: false,
   };
+}
+
+function isAvtolyubitelAccountName(name) {
+  return String(name || '').trim().toLowerCase() === 'автолюбитель';
 }
 
 function subscriptionStatusRu(s) {
@@ -274,6 +279,7 @@ export function Admin() {
         : '',
       supplier_sync_enabled: p.supplier_sync_enabled !== false,
       product_enrichment_enabled: p.product_enrichment_enabled === true,
+      fbs_to_fbo_enabled: p.fbs_to_fbo_enabled === true,
     });
   }, [cabinetBundle]);
 
@@ -333,6 +339,7 @@ export function Admin() {
           : '',
         supplier_sync_enabled: profile.supplier_sync_enabled !== false,
         product_enrichment_enabled: profile.product_enrichment_enabled === true,
+        fbs_to_fbo_enabled: profile.fbs_to_fbo_enabled === true,
       });
     } else {
       setProfileForm(emptyProfileForm());
@@ -362,6 +369,8 @@ export function Admin() {
         ...buildSubscriptionPayload(profileForm),
         supplier_sync_enabled: profileForm.supplier_sync_enabled === true,
         product_enrichment_enabled: profileForm.product_enrichment_enabled === true,
+        fbs_to_fbo_enabled:
+          isAvtolyubitelAccountName(profileForm.name) && profileForm.fbs_to_fbo_enabled === true,
       };
       if (!payload.name) {
         appNotify('Укажите название аккаунта');
@@ -390,6 +399,8 @@ export function Admin() {
         ...buildSubscriptionPayload(cabinetForm),
         supplier_sync_enabled: cabinetForm.supplier_sync_enabled === true,
         product_enrichment_enabled: cabinetForm.product_enrichment_enabled === true,
+        fbs_to_fbo_enabled:
+          isAvtolyubitelAccountName(cabinetForm.name) && cabinetForm.fbs_to_fbo_enabled === true,
       };
       if (!payload.name) {
         appNotify('Укажите название');
@@ -978,6 +989,23 @@ export function Admin() {
             Если выключено: в аккаунте скрывается вкладка «Поставщики» в «Интеграциях», колонка поставщиков в остатках
             и фоновая синхронизация остатков для этого аккаунта.
           </p>
+          {isAvtolyubitelAccountName(profileForm.name) ? (
+            <>
+              <label className="d-flex align-items-center gap-2 mt-2 mb-0" style={{ cursor: 'pointer' }}>
+                <input
+                  type="checkbox"
+                  checked={profileForm.fbs_to_fbo_enabled === true}
+                  onChange={(e) =>
+                    setProfileForm((f) => ({ ...f, fbs_to_fbo_enabled: e.target.checked }))
+                  }
+                />
+                <span>С FBS на склад FBO</span>
+              </label>
+              <p className="text-muted small mb-0">
+                Если включено: в поставках FBO появляется вкладка «С FBS на склад» — список товаров к переводу на склад маркетплейса.
+              </p>
+            </>
+          ) : null}
           <label className="d-flex align-items-center gap-2 mt-2 mb-0" style={{ cursor: 'pointer' }}>
             <input
               type="checkbox"
@@ -1119,6 +1147,23 @@ export function Admin() {
               <p className="text-muted small mb-0">
                 Если выключено: вкладка «Поставщики» в «Интеграциях» скрыта, фоновая синхронизация для аккаунта не выполняется.
               </p>
+              {isAvtolyubitelAccountName(cabinetForm.name) ? (
+                <>
+                  <label className="d-flex align-items-center gap-2 mt-2 mb-0" style={{ cursor: 'pointer' }}>
+                    <input
+                      type="checkbox"
+                      checked={cabinetForm.fbs_to_fbo_enabled === true}
+                      onChange={(e) =>
+                        setCabinetForm((f) => ({ ...f, fbs_to_fbo_enabled: e.target.checked }))
+                      }
+                    />
+                    <span>С FBS на склад FBO</span>
+                  </label>
+                  <p className="text-muted small mb-0">
+                    Если включено: в поставках FBO появляется вкладка «С FBS на склад» — список товаров к переводу на склад маркетплейса.
+                  </p>
+                </>
+              ) : null}
               <label className="d-flex align-items-center gap-2 mt-2 mb-0" style={{ cursor: 'pointer' }}>
                 <input
                   type="checkbox"

@@ -131,10 +131,7 @@ class AssemblyController {
             : 'Товар с таким штрихкодом не найден'
         });
       }
-      const product =
-        productFound.id != null
-          ? (await productsService.getByIdWithDetails(productFound.id).catch(() => null)) || productFound
-          : productFound;
+      const product = productFound;
 
       const profileId = req.user?.profileId ?? null;
 

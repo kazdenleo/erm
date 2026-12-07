@@ -6,6 +6,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { barcodeStringsFromProduct } from '../../../utils/productBarcodes.js';
 import {
   formatProductOptionLabel,
+  isCompleteScannerCode,
   isLikelyBarcodeScan,
   normalizeProductSearchQuery,
   searchProductsCombined,
@@ -88,7 +89,17 @@ export function ProductSearchInput({
     }
     let cancelled = false;
     setOpen(true);
+    const directScan = autoSelectSingleScan && isCompleteScannerCode(q);
     const timer = setTimeout(async () => {
+      if (directScan) {
+        if (cancelled) return;
+        lastAutoSelectKeyRef.current = q;
+        setResults([]);
+        setOpen(false);
+        setLoading(false);
+        if (typeof onNoMatchRef.current === 'function') onNoMatchRef.current(q);
+        return;
+      }
       setLoading(true);
       try {
         const merged = await searchProductsCombined(q, {
@@ -121,7 +132,7 @@ export function ProductSearchInput({
       } finally {
         if (!cancelled) setLoading(false);
       }
-    }, 220);
+    }, directScan ? 50 : 220);
     return () => {
       cancelled = true;
       clearTimeout(timer);

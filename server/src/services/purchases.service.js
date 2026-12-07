@@ -42,7 +42,8 @@ import {
   readDocumentIncomingNetOnWarehouse,
   transferIncomingBetweenWarehouses,
 } from '../utils/stockWarehouseReassign.js';
-import { looksLikeCis, productLookupCodesFromScan } from '../utils/chestnyZnak.js';
+import { looksLikeCis } from '../utils/chestnyZnak.js';
+import { findProductIdByScanCode } from '../utils/scanProductLookup.js';
 import { capDemandLineToSupplierFreeStock } from '../utils/supplierStockReservation.js';
 import addressStorageService from './addressStorage.service.js';
 import chestnyZnakOps from './chestnyZnakOps.service.js';
@@ -4868,73 +4869,11 @@ class PurchasesService {
       let resolvedProductId = pidNum || cisProductId;
       let matchedBoxBarcode = false;
       let matchedBoxUnits = null;
-      const codesToTry = productLookupCodesFromScan(bc);
-      if (!resolvedProductId) {
-        for (const code of codesToTry.length ? codesToTry : bc ? [bc] : []) {
-          const bcDigits = String(code).replace(/\D+/g, '');
-          let boxR;
-          try {
-            boxR = await client.query(
-              `SELECT b.product_id AS id, b.units_per_box
-                 FROM product_box_packagings b
-                WHERE LOWER(TRIM(b.barcode)) = LOWER(TRIM($1))
-                   OR REGEXP_REPLACE(b.barcode, '\\D', '', 'g') = $2
-                LIMIT 1`,
-              [code, bcDigits || '__none__']
-            );
-          } catch (_) {
-            boxR = { rows: [] };
-          }
-          if (!boxR.rows?.[0]?.id) {
-            boxR = await client.query(
-              `SELECT id, units_per_box
-               FROM products
-               WHERE NULLIF(TRIM(COALESCE(box_barcode, '')), '') IS NOT NULL
-                 AND (
-                   LOWER(TRIM(box_barcode)) = LOWER(TRIM($1))
-                   OR REGEXP_REPLACE(box_barcode, '\\D', '', 'g') = $2
-                 )
-               LIMIT 1`,
-              [code, bcDigits || '__none__']
-            );
-          }
-          if (boxR.rows?.[0]?.id) {
-            resolvedProductId = Number(boxR.rows[0].id);
-            matchedBoxBarcode = true;
-            matchedBoxUnits = Math.floor(Number(boxR.rows[0].units_per_box) || 0);
-            break;
-          }
-        }
+      if (!resolvedProductId && (bc || skuStr)) {
+        resolvedProductId = await findProductIdByScanCode(client, bc || skuStr);
       }
-      if (!resolvedProductId) {
-        for (const code of codesToTry) {
-          const bcDigits = String(code).replace(/\D+/g, '');
-          const br = await client.query(
-            `SELECT product_id
-             FROM barcodes
-             WHERE TRIM(barcode) = TRIM($1)
-                OR REGEXP_REPLACE(barcode, '\\D', '', 'g') = $2
-             LIMIT 1`,
-            [code, bcDigits]
-          );
-          if (br.rows?.[0]?.product_id) {
-            resolvedProductId = Number(br.rows[0].product_id);
-            break;
-          }
-        }
-      }
-      if (!resolvedProductId && skuStr) {
-        const pr = await client.query('SELECT id FROM products WHERE sku = $1 LIMIT 1', [skuStr]);
-        if (pr.rows?.[0]?.id) resolvedProductId = Number(pr.rows[0].id);
-      }
-      if (!resolvedProductId && bc) {
-        for (const code of codesToTry.length ? codesToTry : [bc]) {
-          const pr = await client.query('SELECT id FROM products WHERE sku = $1 LIMIT 1', [code]);
-          if (pr.rows?.[0]?.id) {
-            resolvedProductId = Number(pr.rows[0].id);
-            break;
-          }
-        }
+      if (!resolvedProductId && skuStr && skuStr !== bc) {
+        resolvedProductId = await findProductIdByScanCode(client, skuStr);
       }
       if (!resolvedProductId) {
         const err = new Error(

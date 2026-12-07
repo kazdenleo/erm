@@ -13,7 +13,6 @@ import {
   parseBarcodesMarketplacesColumn,
   BARCODES_NOT_CORRUPT_SQL,
   isCorruptBarcodeString,
-  shouldUseBarcodeDigitFallback,
 } from '../utils/productBarcodes.js';
 import {
   isEmptyAttrPatch,
@@ -25,6 +24,7 @@ import {
   legacyFieldsFromBoxPackagings,
   normalizeBoxPackagings,
 } from '../utils/productBoxPackagings.js';
+import { findProductIdByScanCode } from '../utils/scanProductLookup.js';
 
 function mapBarcodeDbRow(row) {
   return {
@@ -2438,7 +2438,8 @@ class ProductsRepositoryPG {
   /**
    * Получить товар по ID
    */
-  async findById(id) {
+  async findById(id, options = {}) {
+    const forScan = options.forScan === true;
     // Преобразуем ID в число, если это строка
     const numericId = typeof id === 'string' ? parseInt(id, 10) : id;
     
@@ -2446,8 +2447,6 @@ class ProductsRepositoryPG {
       console.warn(`[Products Repository] Invalid ID provided to findById: ${id} (type: ${typeof id})`);
       return null;
     }
-    
-    console.log(`[Products Repository] Searching for product with ID: ${numericId} (original: ${id}, type: ${typeof id})`);
     
     const result = await query(`
       SELECT 
@@ -2475,8 +2474,6 @@ class ProductsRepositoryPG {
     
     const product = result.rows[0];
     
-    console.log(`[Products Repository] Found product: ${product.name} (ID: ${product.id})`);
-    
     // Маппим brand_name в brand для совместимости с фронтендом
     if (product.brand_name) {
       product.brand = product.brand_name;
@@ -2496,7 +2493,12 @@ class ProductsRepositoryPG {
     if (product.supplier_name) {
       product.supplierName = product.supplier_name;
     }
-    
+
+    if (forScan) {
+      const costFromDb = parseStoredCost(product.cost);
+      product.cost =
+        costFromDb != null && !isNaN(Number(costFromDb)) ? Number(costFromDb) : null;
+    } else {
     // Загружаем остатки и себестоимость из supplier_stocks
     // Убрали условие AND stock > 0, чтобы показывать все товары, даже с нулевыми остатками
     const stocksResult = await query(
@@ -2649,6 +2651,7 @@ class ProductsRepositoryPG {
         console.warn('[Products Repository] findById kit metrics:', kitErr.message);
         product.kit_components = product.kit_components || [];
       }
+    }
     }
     try {
       const barcodesResult = await query(
@@ -3056,115 +3059,11 @@ class ProductsRepositoryPG {
   async findByBarcode(barcode) {
     const trimmed = coerceBarcodeString(barcode);
     if (!trimmed || isCorruptBarcodeString(trimmed)) return null;
-    const allowDigitMatch = shouldUseBarcodeDigitFallback(trimmed);
-
-    // DT-00230 и др.: только точное совпадение, без цифровой «обрезки» 00230.
-    // Комплекты ищем по точному SKU/штрихкоду — иначе скан комплекта в инвентаризации
-    // не находит карточку и уходит в ручной выбор из списка.
-    if (!allowDigitMatch) {
-      const kitId = await this._findKitProductIdByScanCode(trimmed, '', { allowDigitMatch: false });
-      if (kitId != null) {
-        const kit = await this.findById(kitId);
-        if (kit) return kit;
-      }
-      const vendorId = await this._findProductIdByVendorLabelCode(trimmed);
-      if (vendorId == null) return null;
-      return (await this.findById(vendorId)) || null;
-    }
-
-    const digits = trimmed.replace(/\D/g, '');
-    const hasDigits = digits.length > 0;
-    const digitOpts = { allowDigitMatch };
-
-    const lookupKeys = [trimmed];
-    if (hasDigits) {
-      for (const v of this._barcodeDigitVariants(digits)) {
-        lookupKeys.push(v);
-      }
-    }
-
-    for (const key of [...new Set(lookupKeys)]) {
-      const d = allowDigitMatch ? key.replace(/\D/g, '') : '';
-      const kitId = await this._findKitProductIdByScanCode(key, d, digitOpts);
-      if (kitId != null) {
-        const kit = await this.findById(kitId);
-        if (kit) return kit;
-      }
-    }
-
-    let productId = null;
-    for (const key of lookupKeys) {
-      const d = allowDigitMatch ? key.replace(/\D/g, '') : '';
-      productId = await this._findProductIdByBarcodeValue(key, d, digitOpts);
-      if (productId != null) break;
-    }
-
-    const skuKeys = [trimmed];
-    if (hasDigits) {
-      for (const v of this._barcodeDigitVariants(digits)) skuKeys.push(v);
-    }
-    if (productId == null) {
-      for (const key of [...new Set(skuKeys)]) {
-        const bySku = await query(
-          `SELECT p.id FROM products p
-           WHERE LOWER(TRIM(p.sku)) = LOWER(TRIM($1))
-             AND COALESCE(p.is_archived, false) = false
-           ORDER BY CASE WHEN ${kitCatalogProductSql('p')} THEN 0 ELSE 1 END, p.id
-           LIMIT 1`,
-          [key]
-        );
-        if (bySku.rows[0]?.id != null) {
-          productId = bySku.rows[0].id;
-          break;
-        }
-        const d = allowDigitMatch ? key.replace(/\D/g, '') : '';
-        if (allowDigitMatch && d.length >= 6) {
-          const bySkuDigits = await query(
-            `SELECT p.id FROM products p
-             WHERE REGEXP_REPLACE(COALESCE(p.sku, ''), '\\D', '', 'g') = $1
-               AND COALESCE(p.is_archived, false) = false
-             ORDER BY CASE WHEN ${kitCatalogProductSql('p')} THEN 0 ELSE 1 END, p.id
-             LIMIT 1`,
-            [d]
-          );
-          if (bySkuDigits.rows[0]?.id != null) {
-            productId = bySkuDigits.rows[0].id;
-            break;
-          }
-        }
-      }
-    }
-
-    if (productId == null) {
-      for (const key of [...new Set(skuKeys)]) {
-        const d = allowDigitMatch ? key.replace(/\D/g, '') : '';
-        productId = await this._findProductIdByProductSkus(key, d, digitOpts);
-        if (productId != null) break;
-      }
-    }
-
+    const productId = await findProductIdByScanCode({ query }, trimmed);
     if (productId == null) return null;
-
-    const product = await this.findById(productId);
-    if (!product?.id) return null;
-
-    // EAN: штрихкод комплектующей → карточка комплекта. Для DT-00230 не подменяем по цифрам.
-    if (allowDigitMatch) {
-      for (const key of [...new Set(lookupKeys)]) {
-        const d = key.replace(/\D/g, '');
-        const kitId = await this._findKitProductIdByScanCode(key, d, digitOpts);
-        if (kitId != null && Number(kitId) !== Number(product.id)) {
-          const kit = await this.findById(kitId);
-          if (kit) return kit;
-        }
-      }
-    }
-    return product;
+    return (await this.findById(productId, { forScan: true })) || null;
   }
-  
-  /**
-   * Получить товар с полной информацией (штрихкоды, SKU маркетплейсов, связи)
-   */
+
   async findByIdWithDetails(id) {
     const product = await this.findById(id);
     if (!product) return null;

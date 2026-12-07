@@ -1,6 +1,7 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Tabs, router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import AccountSwitcher from '../../../components/AccountSwitcher';
 import { colors } from '../../../ui/theme';
 
 const TABS = {
@@ -64,6 +65,10 @@ function TabIcon({ name, color }) {
   return <OrderIcon color={color} />;
 }
 
+function AccountHeaderTitle() {
+  return <AccountSwitcher />;
+}
+
 function SettingsButton() {
   return (
     <Pressable
@@ -122,6 +127,8 @@ export default function MainTabs() {
       screenOptions={{
         headerStyle: { backgroundColor: colors.card },
         headerTintColor: colors.text,
+        headerTitle: AccountHeaderTitle,
+        headerTitleAlign: 'center',
         headerTitleStyle: { fontWeight: '700', fontSize: 17 },
         headerRight: () => <SettingsButton />,
       }}

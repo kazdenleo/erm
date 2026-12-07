@@ -19,6 +19,10 @@ import fboSuppliesOzonCargoesService from '../services/fboSuppliesOzonCargoes.se
 import fboWbCargoLabelsService from '../services/fboWbCargoLabels.service.js';
 import fboSuppliesMarketplaceContentService from '../services/fboSuppliesMarketplaceContent.service.js';
 import fboSupplyForecastService from '../services/fboSupplyForecast.service.js';
+import {
+  isProfileFbsToFboEnabled,
+  listFbsToFboCandidates,
+} from '../services/fbsToFboCandidates.service.js';
 import employeeMetricsService from '../services/employeeMetrics.service.js';
 import { tenantListProfileId, TENANT_LIST_EMPTY } from '../utils/tenantListProfileId.js';
 import { FBO_SUPPLY_STATUSES } from '../constants/fboSupplyStatuses.js';
@@ -140,6 +144,40 @@ class FboSuppliesController {
         organizationId,
       });
       return res.status(200).json({ ok: true, data });
+    } catch (e) {
+      next(e);
+    }
+  }
+
+  async getFbsToFboCandidates(req, res, next) {
+    try {
+      const tid = resolveFboProfileId(req);
+      if (tid === TENANT_LIST_EMPTY) {
+        return res.status(200).json({
+          ok: true,
+          data: { days: 30, minOrders: 2, marketplace: null, rows: [], suggestCount: 0 },
+        });
+      }
+      if (!(await isProfileFbsToFboEnabled(tid))) {
+        return res.status(200).json({
+          ok: true,
+          data: {
+            days: 30,
+            minOrders: 2,
+            marketplace: null,
+            rows: [],
+            suggestCount: 0,
+            enabled: false,
+          },
+        });
+      }
+      const data = await listFbsToFboCandidates({
+        profileId: tid,
+        days: req.query?.days,
+        minOrders: req.query?.minOrders,
+        marketplace: req.query?.marketplace,
+      });
+      return res.status(200).json({ ok: true, data: { ...data, enabled: true } });
     } catch (e) {
       next(e);
     }

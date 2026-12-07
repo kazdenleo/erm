@@ -43,6 +43,8 @@ export const productsApi = {
 
 export const ordersApi = {
   todayCount: () => request('/orders/today-count').then(unwrap),
+  shipmentDays: (days = 14) =>
+    request('/orders/shipment-days', { params: { days } }).then(unwrap),
   listInAssembly: () => ordersApi.listByStatus('in_assembly'),
   listByStatus: (status) =>
     request('/orders', {

@@ -3,10 +3,13 @@
  * При обновлении остаются на телефоне. После переустановки подтягиваются с сервера.
  */
 
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Platform } from 'react-native';
 import { mobileDeviceApi } from '../api/erp';
 import { readItem, writeItem } from './storage';
 import { registerPushToken } from './pushNotifications';
+
+const PREFS_SNAP_KEY = 'erm.accountPrefs';
 
 const PREF_KEYS = [
   'organizationId',
@@ -101,6 +104,50 @@ export async function syncAppSettings() {
     platform: Platform.OS,
     settings,
   });
+}
+
+async function readPrefSnaps() {
+  try {
+    const raw = await AsyncStorage.getItem(PREFS_SNAP_KEY);
+    const parsed = raw ? JSON.parse(raw) : {};
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+/** Снимок настроек аккаунта на этом телефоне — чтобы переключение не ждало сервер. */
+export async function snapshotAccountPrefs(userId) {
+  if (userId == null || userId === '') return;
+  const snaps = await readPrefSnaps();
+  snaps[String(userId)] = await collectSettings();
+  try {
+    await AsyncStorage.setItem(PREFS_SNAP_KEY, JSON.stringify(snaps));
+  } catch {
+    /* без снимка настройки подтянутся с сервера */
+  }
+}
+
+async function replaceSettings(settings) {
+  applying = true;
+  try {
+    for (const key of PREF_KEYS) {
+      const value = settings?.[key];
+      await writeItem(key, value == null || value === '' ? null : value, { sync: false });
+    }
+  } finally {
+    applying = false;
+  }
+}
+
+/** Если этот аккаунт уже входил с телефона — вернуть его настройки до запроса к серверу. */
+export async function prepareIncomingAccount(userId) {
+  if (userId == null || userId === '') return false;
+  const snap = (await readPrefSnaps())[String(userId)];
+  if (!snap || typeof snap !== 'object') return false;
+  await replaceSettings(snap);
+  await writeItem('settingsUserId', String(userId), { sync: false });
+  return true;
 }
 
 export function scheduleAppSettingsSync() {

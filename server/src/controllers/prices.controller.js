@@ -248,7 +248,8 @@ class PricesController {
       return res.status(200).json({
         ok: true,
         data: result.products || [],
-        total: result.total ?? 0
+        total: result.total ?? 0,
+        ozonTotal: result.ozonTotal ?? result.total ?? 0,
       });
     } catch (error) {
       console.error('[Prices Controller] Error getting Ozon action products:', error);

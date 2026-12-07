@@ -1,7 +1,6 @@
-import { useCallback, useLayoutEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { router, useFocusEffect, useNavigation } from 'expo-router';
-import { useAuth } from '../../../../context/AuthContext';
+import { router, useFocusEffect } from 'expo-router';
 import { questionsApi } from '../../../../api/erp';
 import { errorMessage } from '../../../../api/client';
 import { Banner, Loading } from '../../../../ui/components';
@@ -16,9 +15,6 @@ function formatDate(value) {
 }
 
 export default function QuestionsScreen() {
-  const navigation = useNavigation();
-  const { organization } = useAuth();
-  const orgTitle = organization?.name || 'Вопросы';
   const [items, setItems] = useState(null);
   const [error, setError] = useState(null);
   const [refreshing, setRefreshing] = useState(false);
@@ -37,10 +33,6 @@ export default function QuestionsScreen() {
       ),
     []
   );
-
-  useLayoutEffect(() => {
-    navigation.setOptions({ title: orgTitle });
-  }, [navigation, orgTitle]);
 
   useFocusEffect(
     useCallback(() => {

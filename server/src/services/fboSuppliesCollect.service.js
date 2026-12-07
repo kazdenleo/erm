@@ -53,8 +53,71 @@ async function getSupplyItemPackedQty(supplyId, supplyItemId) {
   return Math.max(0, Number(r.rows?.[0]?.packed) || 0);
 }
 
+/** Остатки поставки не меняются от скана сборки — не пересчитываем их на каждый пик. */
+const COLLECT_STOCK_TTL_MS = 20000;
+const collectStockCache = new Map();
+const collectStockRefresh = new Set();
+
+function collectStockCacheKey(supply) {
+  return `${supply?.id}:${supply?.profile_id ?? ''}:${supply?.deduct_stock ? 1 : 0}`;
+}
+
+function rememberCollectStock(supply, items, kitMeta) {
+  const stockByItemId = new Map();
+  for (const it of items || []) {
+    if (it?.id == null) continue;
+    stockByItemId.set(String(it.id), {
+      reservedQuantity: it.reservedQuantity ?? 0,
+      reservedFromStock: it.reservedFromStock ?? 0,
+      reservedFromIncoming: it.reservedFromIncoming ?? 0,
+      reservedTotal: it.reservedTotal ?? 0,
+      sourceOnHand: it.sourceOnHand ?? 0,
+      sourceIncoming: it.sourceIncoming ?? 0,
+    });
+  }
+  collectStockCache.set(collectStockCacheKey(supply), {
+    at: Date.now(),
+    stockByItemId,
+    kitMeta: kitMeta || new Map(),
+  });
+}
+
+function readCollectStockCache(supply) {
+  return collectStockCache.get(collectStockCacheKey(supply)) || null;
+}
+
+function collectStockCacheFresh(hit) {
+  return Boolean(hit) && Date.now() - hit.at <= COLLECT_STOCK_TTL_MS;
+}
+
+function scheduleCollectStockRefresh(supply, profileId, rows) {
+  const key = collectStockCacheKey(supply);
+  if (collectStockRefresh.has(key)) return;
+  collectStockRefresh.add(key);
+  void (async () => {
+    try {
+      const kitMeta = await loadKitMetaMap((rows || []).map((r) => r.product_id));
+      const base = (rows || []).map((row) => {
+        const pid = row.product_id != null ? Number(row.product_id) : null;
+        return mapItemCollectRow(row, pid != null ? kitMeta.get(pid) : null);
+      });
+      const enriched = await fboSupplyReserveService.enrichItemsWithReserved(base, {
+        profileId: normalizeProfileId(profileId) ?? supply.profile_id ?? null,
+        reserveEnabled: supply.deduct_stock === true,
+      });
+      rememberCollectStock(supply, enriched || base, kitMeta);
+    } catch (e) {
+      console.warn('[FboCollect] stock refresh:', e?.message || e);
+    } finally {
+      collectStockRefresh.delete(key);
+    }
+  })();
+}
+
 /** Сколько единиц строки уже закреплено с наличия (не «в пути» и не чужой резерв). */
 async function stockCoverForSupplyItem(supply, item) {
+  const cached = readCollectStockCache(supply)?.stockByItemId?.get(String(item.id));
+  if (cached) return Math.max(0, Number(cached.reservedFromStock) || 0);
   const enriched = await fboSupplyReserveService.enrichItemsWithReserved(
     [
       {
@@ -262,7 +325,10 @@ const ITEM_SELECT = `
   p.sku AS product_sku, p.name AS product_name,
   p.user_category_id AS product_category_id,
   (SELECT uc.name FROM user_categories uc WHERE uc.id = p.user_category_id) AS product_category_name,
-  (SELECT elem->>'url' FROM jsonb_array_elements(COALESCE(p.images, '[]'::jsonb)) AS elem LIMIT 1) AS product_image
+  CASE
+    WHEN jsonb_typeof(p.images) = 'array' THEN p.images->0->>'url'
+    ELSE NULL
+  END AS product_image
 `;
 
 /** Присутствие на вкладке «Сборка» (in-memory, TTL). */
@@ -488,6 +554,36 @@ async function findSupplyItemDirect(supplyId, barcode, profileId) {
     return { item: directR.rows[0], scannedProductId: directR.rows[0].product_id, match: 'direct' };
   }
 
+  const exactIdsR = await query(
+    `SELECT product_id FROM barcodes WHERE barcode = $1
+     UNION
+     SELECT id AS product_id FROM products WHERE sku = $1
+     LIMIT 20`,
+    [code]
+  );
+  const exactIds = (exactIdsR.rows || [])
+    .map((row) => Number(row.product_id))
+    .filter((id) => Number.isFinite(id) && id > 0);
+  if (exactIds.length) {
+    const byIdR = await query(
+      `SELECT ${ITEM_SELECT}
+       FROM fbo_supply_items i
+       JOIN products p ON p.id = i.product_id
+       WHERE i.fbo_supply_id = $1
+         AND i.product_id = ANY($2::bigint[])
+       ORDER BY ${COLLECT_ITEM_PRIORITY_ORDER}
+       LIMIT 1`,
+      [supplyId, exactIds]
+    );
+    if (byIdR.rows?.[0]) {
+      return {
+        item: byIdR.rows[0],
+        scannedProductId: byIdR.rows[0].product_id,
+        match: 'product',
+      };
+    }
+  }
+
   const pid = normalizeProfileId(profileId);
   const params = [supplyId, code];
   let profileFilter = '';
@@ -535,6 +631,40 @@ async function findSupplyItemsByKitComponent(supplyId, barcode, profileId) {
   if (pid != null) {
     params.push(pid);
     profileFilter = ` AND (comp.profile_id = $${params.length} OR p.profile_id = $${params.length})`;
+  }
+
+  const exactIdsR = await query(
+    `SELECT product_id FROM barcodes WHERE barcode = $1
+     UNION
+     SELECT id AS product_id FROM products WHERE sku = $1
+     LIMIT 20`,
+    [code]
+  );
+  const exactIds = (exactIdsR.rows || [])
+    .map((row) => Number(row.product_id))
+    .filter((id) => Number.isFinite(id) && id > 0);
+  if (exactIds.length) {
+    const byComponentR = await query(
+      `SELECT ${ITEM_SELECT},
+              kc.component_product_id AS scanned_component_id,
+              comp.sku AS scanned_component_sku
+       FROM fbo_supply_items i
+       JOIN products p ON p.id = i.product_id
+       JOIN kit_components kc ON kc.kit_product_id = p.id
+       JOIN products comp ON comp.id = kc.component_product_id
+       WHERE i.fbo_supply_id = $1
+         AND kc.component_product_id = ANY($2::bigint[])
+       ORDER BY ${COLLECT_ITEM_PRIORITY_ORDER}`,
+      [supplyId, exactIds]
+    );
+    if (byComponentR.rows?.length) {
+      return byComponentR.rows.map((row) => ({
+        item: row,
+        scannedProductId: row.scanned_component_id,
+        match: 'kit_component',
+        scannedComponentSku: row.scanned_component_sku || null,
+      }));
+    }
   }
 
   const r = await query(
@@ -857,35 +987,54 @@ class FboSuppliesCollectService {
       [supplyId]
     );
     const rows = itemsR.rows || [];
-    const kitMeta = await loadKitMetaMap(rows.map((r) => r.product_id));
+    const cachedStock = readCollectStockCache(supply);
+    const productIds = rows.map((r) => r.product_id);
+    const cacheCoversRows =
+      cachedStock &&
+      rows.every((row) => cachedStock.stockByItemId.has(String(row.id))) &&
+      productIds.every((pid) => {
+        const n = Number(pid);
+        return !Number.isFinite(n) || n <= 0 || cachedStock.kitMeta.has(n);
+      });
+    const kitMeta = cacheCoversRows
+      ? cachedStock.kitMeta
+      : await loadKitMetaMap(productIds);
     let items = rows.map((row) => {
       const pid = row.product_id != null ? Number(row.product_id) : null;
       return mapItemCollectRow(row, pid != null ? kitMeta.get(pid) : null);
     });
 
-    try {
-      const enriched = await fboSupplyReserveService.enrichItemsWithReserved(items, {
-        profileId: normalizeProfileId(profileId) ?? supply.profile_id ?? null,
-        reserveEnabled: supply.deduct_stock === true,
-      });
-      items = (enriched || items).map((it) => {
-        const onHand = Number(it.sourceOnHand ?? it.source_on_hand) || 0;
-        const incoming = Number(it.sourceIncoming ?? it.source_incoming) || 0;
-        const stockCover = Math.max(0, Number(it.reservedFromStock) || 0);
-        const collectedQty = Math.max(0, Number(it.collected) || 0);
-        // Собирать можно только то, что закреплено за этой строкой с наличия.
-        // «В пути» и чужой резерв не считаются свободным остатком.
-        const inStock =
-          supply.deduct_stock === true ? stockCover > collectedQty : onHand > 0;
-        return {
-          ...it,
-          sourceOnHand: onHand,
-          sourceIncoming: incoming,
-          inStock,
-        };
-      });
-    } catch (e) {
-      console.warn('[FboCollect] stock enrich:', e?.message || e);
+    const applyStockFlags = (it, stock) => {
+      const onHand = Number(stock?.sourceOnHand ?? it.sourceOnHand ?? it.source_on_hand) || 0;
+      const incoming = Number(stock?.sourceIncoming ?? it.sourceIncoming ?? it.source_incoming) || 0;
+      const stockCover = Math.max(0, Number(stock?.reservedFromStock ?? it.reservedFromStock) || 0);
+      const collectedQty = Math.max(0, Number(it.collected) || 0);
+      const inStock = supply.deduct_stock === true ? stockCover > collectedQty : onHand > 0;
+      return {
+        ...it,
+        ...(stock || {}),
+        sourceOnHand: onHand,
+        sourceIncoming: incoming,
+        inStock,
+      };
+    };
+
+    if (cacheCoversRows) {
+      items = items.map((it) => applyStockFlags(it, cachedStock.stockByItemId.get(String(it.id))));
+      if (!collectStockCacheFresh(cachedStock)) {
+        scheduleCollectStockRefresh(supply, profileId, rows);
+      }
+    } else {
+      try {
+        const enriched = await fboSupplyReserveService.enrichItemsWithReserved(items, {
+          profileId: normalizeProfileId(profileId) ?? supply.profile_id ?? null,
+          reserveEnabled: supply.deduct_stock === true,
+        });
+        items = (enriched || items).map((it) => applyStockFlags(it));
+        rememberCollectStock(supply, items, kitMeta);
+      } catch (e) {
+        console.warn('[FboCollect] stock enrich:', e?.message || e);
+      }
     }
 
     try {
@@ -952,53 +1101,6 @@ class FboSuppliesCollectService {
               lastCollectedAt: c.lastCollectedAt,
             }
           : { ...it, lastCollectorUserId: null, lastCollectorName: null, lastCollectedAt: null };
-      });
-    } catch (e) {
-      console.warn('[FboCollect] collectors enrich:', e?.message || e);
-    }
-
-    try {
-      const collectorsR = await query(
-        `SELECT DISTINCT ON (s.fbo_supply_item_id)
-           s.fbo_supply_item_id,
-           s.user_id,
-           s.user_name,
-           s.created_at
-         FROM fbo_supply_item_scans s
-         WHERE s.fbo_supply_id = $1
-         ORDER BY s.fbo_supply_item_id, s.created_at DESC`,
-        [supplyId]
-      );
-      const byItem = new Map();
-      for (const row of collectorsR.rows || []) {
-        const iid = Number(row.fbo_supply_item_id);
-        if (!Number.isFinite(iid)) continue;
-        byItem.set(iid, {
-          lastCollectorUserId: row.user_id != null ? Number(row.user_id) : null,
-          lastCollectorName:
-            row.user_name != null && String(row.user_name).trim() !== ''
-              ? String(row.user_name).trim()
-              : row.user_id != null
-                ? `Пользователь #${row.user_id}`
-                : null,
-          lastCollectedAt: row.created_at || null,
-        });
-      }
-      items = items.map((it) => {
-        const c = byItem.get(Number(it.id));
-        return c
-          ? {
-              ...it,
-              lastCollectorUserId: c.lastCollectorUserId,
-              lastCollectorName: c.lastCollectorName,
-              lastCollectedAt: c.lastCollectedAt,
-            }
-          : {
-              ...it,
-              lastCollectorUserId: null,
-              lastCollectorName: null,
-              lastCollectedAt: null,
-            };
       });
     } catch (e) {
       console.warn('[FboCollect] collectors enrich:', e?.message || e);

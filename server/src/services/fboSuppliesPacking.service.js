@@ -23,6 +23,7 @@ import {
   ozonPlacementZonesConflict,
 } from '../constants/ozonPlacementZones.js';
 import { looksLikeCis, productLookupCodesFromScan } from '../utils/chestnyZnak.js';
+import { findProductIdByScanCode } from '../utils/scanProductLookup.js';
 import chestnyZnakOps from './chestnyZnakOps.service.js';
 import { formatCargoBarcodeLabel, normalizeWbCargoQrPayload } from '../utils/wbCargoQr.js';
 
@@ -264,9 +265,58 @@ function itemStillNeedsPack(row) {
   return packed < planned;
 }
 
+async function findSupplyItemByProductId(supplyId, productId, profileId) {
+  const pid = normalizeProfileId(profileId);
+  const params = [supplyId, productId];
+  let profileFilter = '';
+  if (pid != null) {
+    params.push(pid);
+    profileFilter = ` AND (p.profile_id IS NULL OR p.profile_id = $${params.length})`;
+  }
+  const selectWithPacked = `${SUPPLY_ITEM_SCAN_SELECT}, (${PACKED_QTY_SQL})::int AS packed_qty`;
+  const orderByNeedThenId = `
+    CASE WHEN ${PACKED_QTY_SQL} < GREATEST(0, COALESCE(i.quantity, 0)) THEN 0 ELSE 1 END ASC,
+    i.id ASC
+  `;
+  const direct = await query(
+    `SELECT ${selectWithPacked}
+     FROM fbo_supply_items i
+     LEFT JOIN products p ON p.id = i.product_id
+     WHERE i.fbo_supply_id = $1 AND i.product_id = $2${profileFilter}
+     ORDER BY ${orderByNeedThenId}
+     LIMIT 1`,
+    params
+  );
+  const directRow = direct.rows?.[0] || null;
+  const viaKit = await query(
+    `SELECT ${selectWithPacked}
+     FROM fbo_supply_items i
+     LEFT JOIN products p ON p.id = i.product_id
+     WHERE i.fbo_supply_id = $1${profileFilter}
+       AND EXISTS (
+         SELECT 1 FROM kit_components kc
+         WHERE kc.kit_product_id = p.id AND kc.component_product_id = $2
+       )
+     ORDER BY ${orderByNeedThenId}
+     LIMIT 1`,
+    params
+  );
+  const kitRow = viaKit.rows?.[0] || null;
+  if (directRow && itemStillNeedsPack(directRow)) return directRow;
+  if (kitRow && itemStillNeedsPack(kitRow)) return kitRow;
+  if (kitRow) return kitRow;
+  return directRow;
+}
+
 async function findSupplyItemForScanExact(supplyId, barcode, profileId) {
   const code = normalizeBarcode(barcode);
   if (!code) return null;
+
+  const productId = await findProductIdByScanCode({ query }, code);
+  if (productId != null) {
+    const byProduct = await findSupplyItemByProductId(supplyId, productId, profileId);
+    if (byProduct) return byProduct;
+  }
 
   const pid = normalizeProfileId(profileId);
   const params = [supplyId, code];

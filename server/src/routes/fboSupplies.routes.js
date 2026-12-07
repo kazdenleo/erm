@@ -53,6 +53,10 @@ router.delete(
 );
 
 router.get(
+  '/fbs-candidates',
+  wrapAsync(fboSuppliesController.getFbsToFboCandidates.bind(fboSuppliesController))
+);
+router.get(
   '/forecast/wb',
   wrapAsync(fboSuppliesController.getWbForecast.bind(fboSuppliesController))
 );

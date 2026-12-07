@@ -17,6 +17,12 @@ import {
 import { extractYmFinanceAmounts } from '../utils/ymFinanceReportAmounts.js';
 import { extractWbFinanceAmounts } from '../utils/wbFinanceReportAmounts.js';
 import { fetchWbSalesReportsDetailed } from '../utils/wbSalesReportsDetailed.js';
+import {
+  pickWbHumanOrderId,
+  repairWbNumericOrderIds,
+  repairWbOrderIdFromSiblingPosting,
+  repairWbOrderIdFromUniqueShk,
+} from '../utils/wbDisplayOrderId.js';
 import { buildOrderBreakdownFromLines, buildAmountTooltips } from '../utils/marketplaceReportBreakdown.js';
 import { attachOrderEconomics, backfillReportOrderIds } from '../utils/marketplaceOrderEconomics.js';
 import { lookupMarketplaceOrderEconomics } from '../utils/marketplaceOrderEconomicsLookup.js';
@@ -291,7 +297,7 @@ function mapWbDisplayOrderIds(row) {
       ? String(giRaw).trim()
       : '';
   return {
-    order_id: assemblyId || gNumber || srid,
+    order_id: pickWbHumanOrderId({ assembly_id: assemblyId, gNumber }) || null,
     posting_number: srid || giId || null,
   };
 }
@@ -1113,6 +1119,9 @@ async function finishSyncRun(syncId, { status, rowsImported = 0, errorMessage = 
 }
 
 async function enrichWbLinesFromOrderSale(profileId) {
+  await repairWbNumericOrderIds(query, 'marketplace_fbo_report_lines', profileId);
+  await repairWbOrderIdFromSiblingPosting(query, 'marketplace_fbo_report_lines', profileId);
+  await repairWbOrderIdFromUniqueShk(query, 'marketplace_fbo_report_lines', profileId);
   await query(
     `UPDATE marketplace_fbo_report_lines child
      SET
@@ -1741,7 +1750,9 @@ class MarketplaceFboReportsService {
           NULLIF(TRIM(l.sku), '') AS sku,
           NULLIF(TRIM(l.product_name), '') AS product_name,
           l.barcode,
-          NULLIF(TRIM(COALESCE(l.raw_json->>'shk_id', '')), '') AS shk_id,
+          NULLIF(TRIM(COALESCE(l.raw_json->>'shk_id', l.raw_json->>'shkId', '')), '') AS shk_id,
+          NULLIF(TRIM(COALESCE(l.raw_json->>'order_uid', l.raw_json->>'orderUid', '')), '') AS order_uid,
+          NULLIF(TRIM(COALESCE(l.raw_json->>'nm_id', l.raw_json->>'nmId', '')), '') AS nm_id,
           l.operation_date
         FROM marketplace_fbo_report_lines l
         WHERE l.profile_id = $1
@@ -1796,6 +1807,23 @@ class MarketplaceFboReportsService {
         WHERE shk_id IS NOT NULL
         ORDER BY marketplace, shk_id, operation_date DESC
       ),
+      uid_nm_to_sale AS (
+        SELECT DISTINCT ON (marketplace, order_uid, nm_id)
+          marketplace,
+          order_uid,
+          nm_id,
+          canonical_key
+        FROM profile_sales
+        WHERE order_uid IS NOT NULL AND nm_id IS NOT NULL
+        ORDER BY marketplace, order_uid, nm_id, operation_date DESC
+      ),
+      uid_to_sale AS (
+        SELECT marketplace, order_uid, MIN(canonical_key) AS canonical_key
+        FROM profile_sales
+        WHERE order_uid IS NOT NULL
+        GROUP BY marketplace, order_uid
+        HAVING COUNT(DISTINCT canonical_key) = 1
+      ),
       mapped AS (
         SELECT
           f.*,
@@ -1807,6 +1835,8 @@ class MarketplaceFboReportsService {
             s_same.canonical_key,
             pts.canonical_key,
             sts.canonical_key,
+            unm.canonical_key,
+            uts.canonical_key,
             /* Свой order_id/posting: не перекидывать логистику на чужую продажу по barcode. */
             CASE
               WHEN f.marketplace IN ('wb', 'wildberries') AND f.order_key IS NOT NULL
@@ -1830,8 +1860,20 @@ class MarketplaceFboReportsService {
         LEFT JOIN shk_to_sale sts
           ON sts.marketplace = f.marketplace
          AND f.marketplace IN ('wb', 'wildberries')
-         AND NULLIF(TRIM(COALESCE(f.raw_json->>'shk_id', '')), '') IS NOT NULL
-         AND sts.shk_id = TRIM(COALESCE(f.raw_json->>'shk_id', ''))
+         AND NULLIF(TRIM(COALESCE(f.raw_json->>'shk_id', f.raw_json->>'shkId', '')), '') IS NOT NULL
+         AND sts.shk_id = TRIM(COALESCE(f.raw_json->>'shk_id', f.raw_json->>'shkId', ''))
+        LEFT JOIN uid_nm_to_sale unm
+          ON unm.marketplace = f.marketplace
+         AND f.marketplace IN ('wb', 'wildberries')
+         AND NULLIF(TRIM(COALESCE(f.raw_json->>'order_uid', f.raw_json->>'orderUid', '')), '') IS NOT NULL
+         AND unm.order_uid = TRIM(COALESCE(f.raw_json->>'order_uid', f.raw_json->>'orderUid', ''))
+         AND NULLIF(TRIM(COALESCE(f.raw_json->>'nm_id', f.raw_json->>'nmId', '')), '') IS NOT NULL
+         AND unm.nm_id = TRIM(COALESCE(f.raw_json->>'nm_id', f.raw_json->>'nmId', ''))
+        LEFT JOIN uid_to_sale uts
+          ON uts.marketplace = f.marketplace
+         AND f.marketplace IN ('wb', 'wildberries')
+         AND NULLIF(TRIM(COALESCE(f.raw_json->>'order_uid', f.raw_json->>'orderUid', '')), '') IS NOT NULL
+         AND uts.order_uid = TRIM(COALESCE(f.raw_json->>'order_uid', f.raw_json->>'orderUid', ''))
         LEFT JOIN barcode_to_sale bts
           ON bts.marketplace = f.marketplace
          AND f.marketplace IN ('wb', 'wildberries')

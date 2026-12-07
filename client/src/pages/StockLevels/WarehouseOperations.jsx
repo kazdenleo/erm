@@ -6915,7 +6915,7 @@ export function WarehouseOperations({
                   inputRef={scanInputRef}
                   onScan={handleReceiptScan}
                 onManualQuery={handleReceiptManualQuery}
-                  debounceMs={160}
+                  debounceMs={80}
                 manualDebounceMs={400}
                   placeholder={
                     receiptRemoveMode
