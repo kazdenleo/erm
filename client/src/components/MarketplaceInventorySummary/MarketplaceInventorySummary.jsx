@@ -78,28 +78,29 @@ export function MarketplaceInventorySummary({ visible }) {
     };
     return defs.map((d) => {
       const row = mpInvByMp.get(d.mp);
-      const parts = ['mp_warehouse', 'inbound', 'to_customer', 'returning', 'blocked'].map((state) =>
-        pick(row, state)
-      );
+      const onHand = pick(row, 'mp_warehouse');
+      const toCustomer = pick(row, 'to_customer');
+      const fromCustomer = pick(row, 'returning');
       return {
         ...d,
-        qty: parts.reduce((sum, part) => sum + part.qty, 0),
-        cost: parts.reduce((sum, part) => sum + part.cost, 0),
-        snapshotAt: row?.snapshot?.created_at
-          ? new Date(row.snapshot.created_at).toLocaleString('ru-RU')
-          : null,
+        onHand: onHand.qty,
+        toCustomer: toCustomer.qty,
+        fromCustomer: fromCustomer.qty,
+        cost: onHand.cost + toCustomer.cost + fromCustomer.cost,
       };
     });
   }, [mpInvByMp]);
 
   if (!visible) return null;
 
-  const hasAnySnapshot = tableRows.some((p) => p.qty || p.cost);
-  const totalQty = tableRows.reduce((sum, p) => sum + p.qty, 0);
+  const hasAnySnapshot = tableRows.some((p) => p.onHand || p.toCustomer || p.fromCustomer || p.cost);
+  const totalOnHand = tableRows.reduce((sum, p) => sum + p.onHand, 0);
+  const totalToCustomer = tableRows.reduce((sum, p) => sum + p.toCustomer, 0);
+  const totalFromCustomer = tableRows.reduce((sum, p) => sum + p.fromCustomer, 0);
   const totalCost = tableRows.reduce((sum, p) => sum + p.cost, 0);
 
   return (
-    <div className="card mb-0 mp-inv-block" title="Суммы последнего снимка. Новый снимок — раз в сутки или кнопкой «Обновить» в отчёте.">
+    <div className="card mb-0 mp-inv-block" title="Суммы суточного отчёта: на складе маркетплейса, в пути к клиенту и обратно.">
       <div className="card-header d-flex flex-wrap align-items-center justify-content-between gap-2">
         <div className="card-header-title mb-0 d-flex align-items-center flex-wrap gap-2">
           <i className="header-icon pe-7s-box2 icon-gradient bg-mean-fruit me-1" />
@@ -113,9 +114,10 @@ export function MarketplaceInventorySummary({ visible }) {
               <thead>
                 <tr>
                   <th>Маркетплейс</th>
-                  <th className="text-end">Штук</th>
+                  <th className="text-end">На складе</th>
+                  <th className="text-end">К клиенту</th>
+                  <th className="text-end">От клиента</th>
                   <th className="text-end">Себестоимость</th>
-                  <th className="text-nowrap d-none d-md-table-cell">Снимок</th>
                 </tr>
               </thead>
               <tbody>
@@ -127,18 +129,20 @@ export function MarketplaceInventorySummary({ visible }) {
                       </span>
                       <span className="fw-semibold">{p.label}</span>
                     </td>
-                    <td className="text-end mp-inv-cell__num">{p.qty ? fmtQty(p.qty) : '—'}</td>
+                    <td className="text-end mp-inv-cell__num">{fmtQty(p.onHand)}</td>
+                    <td className="text-end mp-inv-cell__num">{fmtQty(p.toCustomer)}</td>
+                    <td className="text-end mp-inv-cell__num">{fmtQty(p.fromCustomer)}</td>
                     <td className="text-end mp-inv-cell__num">{p.cost ? fmtRub(p.cost) : '—'}</td>
-                    <td className="text-muted small d-none d-md-table-cell">{p.snapshotAt ?? '—'}</td>
                   </tr>
                 ))}
               </tbody>
               <tfoot>
                 <tr>
                   <td className="fw-semibold">Всего</td>
-                  <td className="text-end mp-inv-cell__num">{fmtQty(totalQty)}</td>
+                  <td className="text-end mp-inv-cell__num">{fmtQty(totalOnHand)}</td>
+                  <td className="text-end mp-inv-cell__num">{fmtQty(totalToCustomer)}</td>
+                  <td className="text-end mp-inv-cell__num">{fmtQty(totalFromCustomer)}</td>
                   <td className="text-end mp-inv-cell__num">{fmtRub(totalCost)}</td>
-                  <td className="d-none d-md-table-cell" />
                 </tr>
               </tfoot>
             </table>
