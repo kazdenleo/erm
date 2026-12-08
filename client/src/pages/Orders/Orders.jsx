@@ -609,6 +609,8 @@ export function Orders() {
   }, [schemePickupEnabled, schemeCourierEnabled, statusFilter]);
   /** Колонка «Отгрузка» — только на вкладке «Собран» */
   const showShipmentColumn = statusFilter === 'assembled';
+  /** «Отгрузка МП» — не на «Новые»: заказ ещё не в закупке */
+  const showMpShipmentColumn = statusFilter !== 'new';
   /** Колонка «Стикер» — на сборке и у собранных (не на «Новый» / «В закупке») */
   const showStickerColumn = shouldShowOrdersStickerColumn(statusFilter);
   const [orderSearchQuery, setOrderSearchQuery] = useState('');
@@ -3722,7 +3724,7 @@ export function Orders() {
               <col className="orders-col-mp" />
               <col className="orders-col-order-id" />
               <col className="orders-col-arrived" />
-              <col className="orders-col-ship-mp" />
+              {showMpShipmentColumn ? <col className="orders-col-ship-mp" /> : null}
               <col className="orders-col-warehouse" />
               <col className="orders-col-products" />
               <col className="orders-col-article" />
@@ -3753,7 +3755,9 @@ export function Orders() {
                 </th>
                 <th className="orders-col-order-id">ID заказа</th>
                 <th>Появился</th>
-                <th title="Плановая дата отгрузки с маркетплейса">Отгрузка МП</th>
+                {showMpShipmentColumn ? (
+                  <th title="Плановая дата отгрузки с маркетплейса">Отгрузка МП</th>
+                ) : null}
                 <th className="orders-col-warehouse" title="Наш склад, на который пришёл заказ">
                   Склад
                 </th>
@@ -3985,16 +3989,18 @@ export function Orders() {
                   >
                     <OrderArrivalCell createdAt={first.createdAt} nowMs={orderElapsedNowMs} />
                   </td>
-                  <td
-                    className="orders-col-date"
-                    title={
-                      first.shipmentDate || first.shipment_date
-                        ? new Date(first.shipmentDate || first.shipment_date).toLocaleString('ru-RU')
-                        : 'Дата отгрузки на маркетплейсе не указана'
-                    }
-                  >
-                    {formatShipmentDate(first.shipmentDate ?? first.shipment_date)}
-                  </td>
+                  {showMpShipmentColumn ? (
+                    <td
+                      className="orders-col-date"
+                      title={
+                        first.shipmentDate || first.shipment_date
+                          ? new Date(first.shipmentDate || first.shipment_date).toLocaleString('ru-RU')
+                          : 'Дата отгрузки на маркетплейсе не указана'
+                      }
+                    >
+                      {formatShipmentDate(first.shipmentDate ?? first.shipment_date)}
+                    </td>
+                  ) : null}
                   <td
                     className="orders-col-warehouse"
                     title={orderIncomingWarehouseLabel(first, warehouses, warehouseMappings)}
