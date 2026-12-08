@@ -2713,13 +2713,16 @@ class OrdersService {
           skipped += 1;
           continue;
         }
+        // «Отгружен» в UI — in_transit. shipped = «В доставке» (логистика МП).
+        // Частный заказ после закрытия отгрузки только отгружен, без этапа доставки.
+        const nextStatus = mpForRepo === 'manual' ? 'in_transit' : 'shipped';
         if (order.orderGroupId) {
-          await this.repository.updateStatusByOrderGroupId(order.orderGroupId, 'shipped', profileId);
+          await this.repository.updateStatusByOrderGroupId(order.orderGroupId, nextStatus, profileId);
         } else {
           await this.repository.updateByMarketplaceAndOrderId(
             mpForRepo,
             orderId,
-            { status: 'shipped' },
+            { status: nextStatus },
             profileId
           );
         }

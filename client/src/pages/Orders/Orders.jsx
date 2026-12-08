@@ -1689,10 +1689,11 @@ export function Orders() {
       });
       const updated = result?.updated ?? items.length;
       const preserved = result?.statusPreserved ?? 0;
+      const logicalCount = representativesForGroupScopedApi(toSend).length || 1;
       const allPreserved = preserved >= items.length && updated === 0;
       let msg = allPreserved
-        ? `Заказ(ы) добавлены в отгрузку (${items.length}), статус «Собран» сохранён.`
-        : `На сборку отправлено заказов: ${items.length}${result?.updated != null ? ` (обновлено: ${updated})` : ''}.`;
+        ? `Заказ добавлен в отгрузку, статус «Собран» сохранён.`
+        : `На сборку отправлено заказов: ${logicalCount}.`;
       if (preserved > 0 && !allPreserved) {
         msg += ` Статус «Собран» сохранён у ${preserved} заказ(ов).`;
       }
@@ -2354,6 +2355,15 @@ export function Orders() {
   const allFilteredSelected = filteredOrders.length > 0 && filteredOrders.every(o => selectedKeys.has(orderKey(o)));
   // Выделение должно сохраняться между страницами, поэтому считаем все выбранные ключи, а не только текущую страницу.
   const selectedCount = selectedKeys.size;
+  /** Одна группа (несколько товаров) = один заказ в счётчике «На сборку». */
+  const selectedOrderCount = useMemo(() => {
+    const keys = new Set();
+    for (const o of orderPoolForSelection) {
+      const gid = orderGroupKey(o);
+      keys.add(gid ? `${normalizeMarketplaceForUI(o.marketplace)}|${gid}` : orderKey(o));
+    }
+    return keys.size || selectedCount;
+  }, [orderPoolForSelection, selectedCount]);
 
   const toggleSelectGroup = (row) => {
     const keys = row.orders.map(orderKey);
@@ -2417,8 +2427,8 @@ export function Orders() {
     setAssemblyMessage(null);
     try {
       const result = await ordersApi.sendToAssembly(toSend.map(o => ({ marketplace: o.marketplace, orderId: o.orderId })));
-      const updated = result?.updated ?? toSend.length;
-      let msg = `На сборку отправлено заказов: ${toSend.length}${result?.updated != null ? ` (обновлено: ${updated})` : ''}.`;
+      const logicalCount = representativesForGroupScopedApi(toSend).length || toSend.length;
+      let msg = `На сборку отправлено заказов: ${logicalCount}.`;
       if (result?.shipments?.length) {
         msg += ` Отгрузки: ${result.shipments.map(s => `${s.marketplace}: ${s.shipmentName}`).join('; ')}.`;
       }
@@ -2769,7 +2779,7 @@ export function Orders() {
               onClick={handleSendToAssembly}
               disabled={assemblyLoading || bulkLocalErmStatusLoading}
             >
-              {assemblyLoading ? 'Отправка...' : `➡️ Отправить на сборку (${selectedCount})`}
+              {assemblyLoading ? 'Отправка...' : `➡️ Отправить на сборку (${selectedOrderCount})`}
             </Button>
           )}
           {allowPrivateOrders && (

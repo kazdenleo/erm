@@ -15,6 +15,7 @@ import { getFetchProxyAgent } from '../utils/fetchAgent.js';
 import { ozonPostingNumberFromOrderId } from '../utils/ozonPosting.js';
 import { getYandexHttpsAgent } from '../utils/yandex-https-agent.js';
 import { marketplaceWarehouseLabel, shipmentsMatchMarketplaceWarehouse } from '../utils/marketplaceWarehouseId.js';
+import { getManualOrderGroupKey } from '../utils/manualOrderGroup.js';
 
 const SHIPMENT_STICKERS_DIR = join(DATA_DIR, 'shipment-stickers');
 
@@ -365,10 +366,37 @@ function buildWbSupplyApiName({ supplyId = null, customName = null, shipmentDate
   return name;
 }
 
+/** В отгрузке ручной заказ с несколькими товарами — одна запись (group id), не строка на товар. */
+function collapseShipmentOrderIds(marketplace, orderIds) {
+  const mp = String(marketplace || '').toLowerCase();
+  const list = Array.isArray(orderIds) ? orderIds : [];
+  if (mp !== 'manual') return list.map((id) => String(id));
+  const seen = new Set();
+  const out = [];
+  for (const raw of list) {
+    const id = String(raw ?? '').trim();
+    if (!id) continue;
+    const key = getManualOrderGroupKey(id) || id;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(key);
+  }
+  return out;
+}
+
+function shipmentOrderIdMatches(marketplace, storedId, wantedId) {
+  const stored = String(storedId ?? '').trim();
+  const wanted = String(wantedId ?? '').trim();
+  if (!stored || !wanted) return false;
+  if (stored === wanted) return true;
+  if (String(marketplace || '').toLowerCase() !== 'manual') return false;
+  return getManualOrderGroupKey(stored) === getManualOrderGroupKey(wanted);
+}
+
 function normalizeShipment(s) {
   const closed = s.closed === true;
   const isWb = s.marketplace === 'wildberries' || s.marketplace === 'wb';
-  const orderIds = s.orderIds || [];
+  const orderIds = collapseShipmentOrderIds(s.marketplace, s.orderIds || []);
   const hasOrders = orderIds.length > 0;
   const noQr = !s.qrStickerPath;
   let localWbOnly = s.localWbOnly === true;
@@ -1591,13 +1619,20 @@ async function addOrdersToShipment(shipmentId, orderIds, { profileId = null, org
     throw err;
   }
 
-  // Идемпотентность: если часть/все заказы уже есть в поставке локально — не добавляем повторно в МП.
-  const existing = new Set((ship.orderIds || []).map(String));
-  const uniqueRequested = Array.from(new Set(orderIds.map((o) => String(o))));
-  const toAdd = uniqueRequested.filter((id) => !existing.has(String(id)));
-
   const code = ship.marketplace === 'wb' ? 'wildberries' : ship.marketplace;
   let ozonFailedErr = null;
+
+  // Идемпотентность: если часть/все заказы уже есть в поставке локально — не добавляем повторно в МП.
+  // Ручной заказ: несколько товаров = один order id группы.
+  const requestedIds =
+    code === 'manual' ? collapseShipmentOrderIds('manual', orderIds) : orderIds.map((o) => String(o));
+  const existing = new Set(
+    code === 'manual'
+      ? collapseShipmentOrderIds('manual', ship.orderIds || [])
+      : (ship.orderIds || []).map(String)
+  );
+  const uniqueRequested = Array.from(new Set(requestedIds.map((o) => String(o))));
+  const toAdd = uniqueRequested.filter((id) => !existing.has(String(id)));
 
   // Сначала локальная привязка: иначе при зависании/падении на API Ozon постинг уже
   // «Ожидает отгрузки» на МП, а в ERM orderIds пустой — заказ-сирота вне поставки.
@@ -1777,7 +1812,7 @@ async function findLocalShipmentContainingOrder(marketplace, orderId, { profileI
     const m = s.marketplace === 'wb' ? 'wildberries' : s.marketplace;
     if (m !== code) return false;
     if (!shipmentVisibleForScope(s, profileId, organizationId)) return false;
-    return Array.isArray(s.orderIds) && s.orderIds.some((x) => String(x) === oid);
+    return Array.isArray(s.orderIds) && s.orderIds.some((x) => shipmentOrderIdMatches(code, x, oid));
   });
   return found ? normalizeShipment(found) : null;
 }
@@ -2150,6 +2185,12 @@ async function removeOrdersFromShipment(
 
   const toRemove = new Set(orderIdsToRemove.map(id => String(id)));
   const had = ship.orderIds || [];
+  if (String(ship.marketplace || '').toLowerCase() === 'manual') {
+    for (const id of had) {
+      const raw = String(id);
+      if (toRemove.has(raw) || toRemove.has(getManualOrderGroupKey(raw))) toRemove.add(raw);
+    }
+  }
   ship.orderIds = had.filter(id => !toRemove.has(String(id)));
   await saveLocalShipments(shipments);
 
