@@ -66,43 +66,51 @@ export function AdsDashboard() {
   const totals = data?.totals || {};
 
   return (
-    <div>
-      <div className="ads-toolbar">
-        <label>
-          <span className="ads-muted">Маркетплейс</span>
-          <br />
-          <select value={marketplace} onChange={(e) => setMarketplace(e.target.value)}>
-            {MP_OPTIONS.map((o) => (
-              <option key={o.value || 'all'} value={o.value}>
-                {o.label}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          <span className="ads-muted">Дней</span>
-          <br />
-          <select value={days} onChange={(e) => setDays(Number(e.target.value))}>
-            {[7, 14, 30].map((d) => (
-              <option key={d} value={d}>
-                {d}
-              </option>
-            ))}
-          </select>
-        </label>
-        <button type="button" className="btn btn-primary" onClick={onSync} disabled={syncing}>
-          {syncing ? 'Синхронизация…' : 'Синхронизировать'}
-        </button>
-        <button type="button" className="btn btn-light" onClick={load} disabled={loading}>
-          Обновить
-        </button>
-      </div>
+    <div className="ads-dash">
+      <div className="ads-summary">
+        <div className="ads-toolbar">
+          <label className="ads-field">
+            <span>Маркетплейс</span>
+            <select
+              className="form-control form-control-sm"
+              value={marketplace}
+              onChange={(e) => setMarketplace(e.target.value)}
+            >
+              {MP_OPTIONS.map((o) => (
+                <option key={o.value || 'all'} value={o.value}>
+                  {o.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="ads-field ads-field--short">
+            <span>Дней</span>
+            <select
+              className="form-control form-control-sm"
+              value={days}
+              onChange={(e) => setDays(Number(e.target.value))}
+            >
+              {[7, 14, 30].map((d) => (
+                <option key={d} value={d}>
+                  {d}
+                </option>
+              ))}
+            </select>
+          </label>
+          <div className="ads-toolbar__actions">
+            <button type="button" className="btn btn-primary" onClick={onSync} disabled={syncing}>
+              {syncing ? 'Синхронизация…' : 'Синхронизировать'}
+            </button>
+            <button type="button" className="btn btn-light" onClick={load} disabled={loading}>
+              Обновить
+            </button>
+          </div>
+        </div>
 
-      {error && <div className="ads-muted" style={{ color: 'var(--error, #ef4444)' }}>{error}</div>}
-      {loading && <div className="ads-muted">Загрузка…</div>}
+        {error && <div className="ads-error">{error}</div>}
+        {loading && <div className="ads-muted">Загрузка…</div>}
 
-      {!loading && data && (
-        <>
+        {!loading && data && (
           <div className="ads-kpi-row">
             <div className="ads-kpi">
               <div className="ads-kpi__label">Расход</div>
@@ -123,9 +131,13 @@ export function AdsDashboard() {
               </div>
             </div>
           </div>
+        )}
+      </div>
 
+      {!loading && data && (
+        <>
           {(data.byMarketplace || []).length > 0 && (
-            <div className="ads-table-wrap" style={{ marginTop: 12 }}>
+            <div className="ads-table-wrap">
               <table className="ads-table">
                 <thead>
                   <tr>
@@ -153,7 +165,7 @@ export function AdsDashboard() {
             </div>
           )}
 
-          <h3 style={{ marginTop: 20, marginBottom: 8 }}>Товары</h3>
+          <h3 className="ads-section-title">Товары</h3>
           <div className="ads-table-wrap">
             <table className="ads-table">
               <thead>
