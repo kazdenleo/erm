@@ -2639,9 +2639,6 @@ export function Orders() {
       <div className="orders-page-header">
         <div className="orders-page-header__main">
           <h1 className="title">Заказы</h1>
-          <p className="subtitle">
-            Заказы с маркетплейсов; автоимпорт каждые 5 мин.
-          </p>
         </div>
         <div className="orders-page-header__actions">
           <Button

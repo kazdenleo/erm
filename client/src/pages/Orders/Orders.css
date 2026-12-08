@@ -21,12 +21,7 @@
 }
 
 .orders-page-header__main .title {
-  margin-bottom: 8px;
-}
-
-.orders-page-header__main .subtitle {
-  margin: 0;
-  line-height: 1.55;
+  margin-bottom: 0;
 }
 
 .orders-page-header__actions {
