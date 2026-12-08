@@ -7,6 +7,7 @@ import { query } from '../config/database.js';
 import integrationsService from './integrations.service.js';
 import logger from '../utils/logger.js';
 import { computeDrrPercent, normalizeOzonAdsPercent } from '../utils/ozonAdsPromotion.js';
+import { isSearchPromoCampaign } from '../utils/ozonPerformanceCampaign.js';
 
 const TOKEN_URL = 'https://api-performance.ozon.ru/api/client/token';
 const CAMPAIGNS_URL = 'https://api-performance.ozon.ru/api/client/campaign';
@@ -194,16 +195,62 @@ async function perfFetch(token, url, { method = 'GET', body = null } = {}) {
   return json ?? text;
 }
 
+function asCampaignList(data) {
+  if (Array.isArray(data)) return data;
+  const list = data?.list ?? data?.campaigns ?? data?.items;
+  if (Array.isArray(list)) return list;
+  if (list && typeof list === 'object' && (list.id != null || list.campaignId != null)) return [list];
+  return [];
+}
+
 async function listCampaigns(token) {
   const data = await perfFetch(token, CAMPAIGNS_URL);
-  const list = Array.isArray(data)
-    ? data
-    : Array.isArray(data?.list)
-      ? data.list
-      : Array.isArray(data?.campaigns)
-        ? data.campaigns
-        : [];
-  return list.filter((c) => c && (c.id != null || c.campaignId != null || c.campaign_id != null));
+  return asCampaignList(data).filter(
+    (c) => c && (c.id != null || c.campaignId != null || c.campaign_id != null)
+  );
+}
+
+function productRowsFromPayload(data) {
+  if (Array.isArray(data)) return data;
+  if (!data || typeof data !== 'object') return [];
+  const lists = [data.products, data.list, data.items, data.rows, data.result?.products];
+  for (const arr of lists) {
+    if (Array.isArray(arr)) return arr;
+  }
+  return [];
+}
+
+/** Товары CPC-кампании (ставки в ответе API). Не больше двух страниц. */
+async function fetchCpcCampaignProducts(token, campaignId) {
+  const cid = encodeURIComponent(String(campaignId));
+  const out = [];
+  let page = 1;
+  for (let guard = 0; guard < 2; guard++) {
+    const url = `${CAMPAIGNS_URL}/${cid}/v2/products?page=${page}&pageSize=${CAMPAIGN_PRODUCTS_PAGE_SIZE}`;
+    const data = await perfFetch(token, url);
+    const products = productRowsFromPayload(data);
+    out.push(...products);
+    if (products.length < CAMPAIGN_PRODUCTS_PAGE_SIZE) break;
+    page += 1;
+  }
+  return out;
+}
+
+/** Товары оплаты за заказ — общий список кабинета, не внутри campaignId. */
+async function fetchSearchPromoProducts(token) {
+  const out = [];
+  let page = 1;
+  for (let guard = 0; guard < 2; guard++) {
+    const data = await perfFetch(token, `${CAMPAIGNS_URL}/search_promo/v2/products`, {
+      method: 'POST',
+      body: { page, pageSize: CAMPAIGN_PRODUCTS_PAGE_SIZE },
+    });
+    const products = productRowsFromPayload(data);
+    out.push(...products);
+    if (products.length < CAMPAIGN_PRODUCTS_PAGE_SIZE) break;
+    page += 1;
+  }
+  return out;
 }
 
 async function listCampaignIds(token) {
@@ -578,6 +625,80 @@ class OzonPerformanceAdsService {
     const token = await getAccessToken(creds);
     const campaigns = await listCampaignIds(token);
     return { ok: true, campaigns: campaigns.length };
+  }
+
+  async _token(scope) {
+    const creds = await this.getCreds(scope);
+    if (!creds) {
+      const err = new Error(
+        'Не заданы Performance Client ID / Client Secret (рекламный кабинет Ozon)'
+      );
+      err.statusCode = 400;
+      throw err;
+    }
+    return getAccessToken(creds);
+  }
+
+  /** Сырой список кампаний Performance. */
+  async listCampaignRecords(scope = {}) {
+    const creds = await this.getCreds(scope);
+    if (!creds) return [];
+    const token = await getAccessToken(creds);
+    return listCampaigns(token);
+  }
+
+  /**
+   * Товары кампании. Для оплаты за заказ — общий список, его зовут один раз.
+   */
+  async listCampaignProducts(scope, campaign, { searchPromoProducts = null } = {}) {
+    const token = await this._token(scope);
+    if (isSearchPromoCampaign(campaign)) {
+      if (Array.isArray(searchPromoProducts)) return searchPromoProducts;
+      return fetchSearchPromoProducts(token);
+    }
+    const id = campaign?.id ?? campaign?.campaignId ?? campaign?.campaign_id;
+    if (id == null) return [];
+    return fetchCpcCampaignProducts(token, id);
+  }
+
+  async fetchSearchPromoProducts(scope) {
+    const token = await this._token(scope);
+    return fetchSearchPromoProducts(token);
+  }
+
+  async activateCampaign(scope, campaignId) {
+    const token = await this._token(scope);
+    const id = encodeURIComponent(String(campaignId));
+    return perfFetch(token, `${CAMPAIGNS_URL}/${id}/activate`, { method: 'POST', body: {} });
+  }
+
+  async deactivateCampaign(scope, campaignId) {
+    const token = await this._token(scope);
+    const id = encodeURIComponent(String(campaignId));
+    return perfFetch(token, `${CAMPAIGNS_URL}/${id}/deactivate`, { method: 'POST', body: {} });
+  }
+
+  async patchCampaignFields(scope, campaignId, fields) {
+    const token = await this._token(scope);
+    const id = encodeURIComponent(String(campaignId));
+    return perfFetch(token, `${CAMPAIGNS_URL}/${id}`, { method: 'PATCH', body: fields });
+  }
+
+  async setCpcBids(scope, campaignId, bids) {
+    const token = await this._token(scope);
+    const id = encodeURIComponent(String(campaignId));
+    return perfFetch(token, `${CAMPAIGNS_URL}/${id}/products`, {
+      method: 'PUT',
+      body: { bids },
+    });
+  }
+
+  async setSearchPromoBids(scope, bids) {
+    const token = await this._token(scope);
+    return perfFetch(token, `${CAMPAIGNS_URL}/search_promo/v2/bids/set`, {
+      method: 'POST',
+      body: { bids },
+    });
   }
 
   /**

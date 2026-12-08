@@ -65,7 +65,7 @@ const LABELS = {
   'analytics-sales': 'Аналитика продаж',
   'analytics-ue': 'Юнит-экономика',
   'analytics-ops': 'Операционка',
-  'ads-dash': 'Реклама',
+  'ads-dash': 'Продвижение',
   'ads-campaigns': 'Кампании',
   'ads-auto': 'Автоставки',
   questions: 'Вопросы',

@@ -31,6 +31,33 @@ function getAdapter(marketplace) {
   return { mp, adapter: adapters[mp] };
 }
 
+function presentCampaign(row, productsCount) {
+  const raw = row.raw && typeof row.raw === 'object' && !Array.isArray(row.raw) ? row.raw : {};
+  const controls =
+    row.external_id === 'active-delivery' || raw.controls === false
+      ? false
+      : raw.controls === 'bids'
+        ? 'bids'
+        : true;
+  return {
+    id: Number(row.id),
+    marketplace: row.marketplace,
+    externalId: row.external_id,
+    name: row.name,
+    status: row.status,
+    campaignType: row.campaign_type,
+    dailyBudget: row.daily_budget != null ? Number(row.daily_budget) : null,
+    bid: row.bid != null ? Number(row.bid) : null,
+    budgetKind: raw.budgetKind === 'weekly' ? 'weekly' : 'daily',
+    bidUnit: raw.bidUnit === 'percent' ? 'percent' : 'rub',
+    paymentType: raw.paymentType || raw.PaymentType || null,
+    controls,
+    productsCount: productsCount != null ? Number(productsCount) || 0 : undefined,
+    syncedAt: row.synced_at,
+    updatedAt: row.updated_at,
+  };
+}
+
 function scopeFromReq(options = {}) {
   return {
     profileId: options.profileId ?? options.profile_id ?? null,
@@ -252,19 +279,7 @@ export async function listCampaigns(options = {}) {
      LIMIT 500`,
     params
   );
-  return (r.rows || []).map((row) => ({
-    id: Number(row.id),
-    marketplace: row.marketplace,
-    externalId: row.external_id,
-    name: row.name,
-    status: row.status,
-    campaignType: row.campaign_type,
-    dailyBudget: row.daily_budget != null ? Number(row.daily_budget) : null,
-    bid: row.bid != null ? Number(row.bid) : null,
-    productsCount: Number(row.products_count) || 0,
-    syncedAt: row.synced_at,
-    updatedAt: row.updated_at,
-  }));
+  return (r.rows || []).map((row) => presentCampaign(row, row.products_count));
 }
 
 export async function getCampaign(campaignId, options = {}) {
@@ -290,27 +305,25 @@ export async function getCampaign(campaignId, options = {}) {
     `SELECT * FROM ads_campaign_products WHERE campaign_id = $1 ORDER BY spend DESC NULLS LAST LIMIT 1000`,
     [id]
   );
+  const presented = presentCampaign(row);
   return {
-    id: Number(row.id),
-    marketplace: row.marketplace,
-    externalId: row.external_id,
-    name: row.name,
-    status: row.status,
-    campaignType: row.campaign_type,
-    dailyBudget: row.daily_budget != null ? Number(row.daily_budget) : null,
-    bid: row.bid != null ? Number(row.bid) : null,
+    ...presented,
     raw: row.raw,
-    products: (products.rows || []).map((p) => ({
-      id: Number(p.id),
-      skuKey: p.sku_key,
-      externalProductId: p.external_product_id,
-      bid: p.bid != null ? Number(p.bid) : null,
-      status: p.status,
-      inActive: p.in_active,
-      spend: Number(p.spend) || 0,
-      revenue: Number(p.revenue) || 0,
-      drrPercent: normalizeAdsPercent(p.drr_percent),
-    })),
+    products: (products.rows || []).map((p) => {
+      const praw = p.raw && typeof p.raw === 'object' ? p.raw : {};
+      return {
+        id: Number(p.id),
+        skuKey: p.sku_key,
+        title: praw.title || null,
+        externalProductId: p.external_product_id,
+        bid: p.bid != null ? Number(p.bid) : null,
+        status: p.status,
+        inActive: p.in_active,
+        spend: Number(p.spend) || 0,
+        revenue: Number(p.revenue) || 0,
+        drrPercent: normalizeAdsPercent(p.drr_percent),
+      };
+    }),
   };
 }
 

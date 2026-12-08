@@ -124,6 +124,18 @@
   font-size: 12px;
 }
 
+.ads-split {
+  display: grid;
+  grid-template-columns: minmax(280px, 1fr) minmax(320px, 1.2fr);
+  gap: 16px;
+}
+
+@media (max-width: 960px) {
+  .ads-split {
+    grid-template-columns: 1fr;
+  }
+}
+
 .ads-form-row input,
 .ads-form-row select {
   min-width: 160px;

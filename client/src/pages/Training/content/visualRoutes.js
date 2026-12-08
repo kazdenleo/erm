@@ -106,7 +106,7 @@ export const SECTION_LINK_LABELS = [
   ['Цены', '/prices'],
   ['Акции', '/prices/promotions'],
   ['Аналитика', '/analytics/sales'],
-  ['Реклама', '/ads'],
+  ['Продвижение', '/ads'],
   ['Вопросы', '/questions'],
   ['Отзывы', '/reviews'],
   ['Задачи', '/tasks'],

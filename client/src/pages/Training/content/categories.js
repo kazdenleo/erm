@@ -53,7 +53,7 @@ export const TRAINING_CATEGORIES = [
   },
   {
     id: 'ads',
-    title: 'Реклама',
+    title: 'Продвижение',
     iconClass: 'pe-7s-graph1',
     lead: 'Кампании и автоматизация рекламы на маркетплейсах.',
   },

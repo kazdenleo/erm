@@ -133,7 +133,7 @@ const menuItems = [
   ]},
   {
     path: '/ads',
-    label: 'Реклама',
+    label: 'Продвижение',
     iconClass: 'pe-7s-graph1',
     sectionKey: 'ads',
     requiresPlanFeature: 'ads',

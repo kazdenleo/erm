@@ -9,8 +9,8 @@ export function AdsLayout() {
       <PageTitle
         iconClass="pe-7s-graph1"
         iconBgClass="bg-happy-itmeo"
-        title="Реклама"
-        subtitle="Статистика ДРР, кампании и автоматизация Ozon / WB / Яндекс.Маркет"
+        title="Продвижение"
+        subtitle="Кампании, ставки и бюджет Ozon, Wildberries и Яндекс.Маркет"
       />
       <nav className="ads-tabs" aria-label="Разделы рекламы">
         <NavLink

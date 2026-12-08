@@ -87,7 +87,7 @@ export const NAV_SECTION_LABELS = {
   warehouse_inventory: 'Склад — инвентаризация',
   warehouse_writeoff: 'Склад — списание',
   prices: 'Цены',
-  ads: 'Реклама',
+  ads: 'Продвижение',
   settings_general: 'Настройки — общие',
   settings_attributes: 'Настройки — атрибуты',
   settings_certificates: 'Настройки — сертификаты',

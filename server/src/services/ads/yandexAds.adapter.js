@@ -26,6 +26,27 @@ import { query } from '../../config/database.js';
 
 const MARKETPLACE = 'yandex';
 const PARTNER_BASE = 'https://api.partner.market.yandex.ru';
+/** Ставка буста в API: проценты × 100 (150 = 1,5%). */
+const YM_BID_SCALE = 100;
+
+function ymApiBidToPercent(bid) {
+  const n = Number(bid);
+  if (!Number.isFinite(n) || n <= 0) return null;
+  return Math.round((n / YM_BID_SCALE) * 100) / 100;
+}
+
+function percentToYmApiBid(percent) {
+  const n = Number(percent);
+  if (!Number.isFinite(n) || n < 0) return null;
+  return Math.round(n * YM_BID_SCALE);
+}
+
+function isBoostCampaign(campaignRow) {
+  return (
+    String(campaignRow?.campaign_type || '') === 'boost' ||
+    String(campaignRow?.external_id || '').startsWith('boost:')
+  );
+}
 
 function readAdsCreds(config) {
   if (!config || typeof config !== 'object') return null;
@@ -160,6 +181,53 @@ function flattenYmOfferStats(data) {
   return rows;
 }
 
+async function syncBoostBids(scope, creds) {
+  if (!creds?.businessId) return { synced: 0, skipped: true };
+  const products = [];
+  let pageToken = '';
+  for (let page = 0; page < 8; page++) {
+    const body = { limit: 200 };
+    if (pageToken) body.pageToken = pageToken;
+    const data = await ymFetch(
+      creds.token,
+      `/v2/businesses/${encodeURIComponent(creds.businessId)}/bids/info`,
+      { method: 'POST', body }
+    );
+    const bids = data?.result?.bids || data?.bids || [];
+    if (Array.isArray(bids)) products.push(...bids);
+    pageToken = data?.result?.paging?.nextPageToken || data?.paging?.nextPageToken || '';
+    if (!pageToken || !bids.length) break;
+    await sleep(200);
+  }
+
+  const campDbId = await upsertCampaign(scope, MARKETPLACE, {
+    externalId: `boost:${creds.businessId}`,
+    name: 'Буст продаж',
+    status: products.some((p) => Number(p.bid) > 0) ? 'RUNNING' : 'PAUSED',
+    campaignType: 'boost',
+    raw: {
+      bidUnit: 'percent',
+      controls: 'bids',
+      businessId: creds.businessId,
+      source: 'ym_boost',
+    },
+  });
+  if (campDbId) {
+    for (const item of products) {
+      const skuKey = normalizeSkuKey(item.sku || item.offerId || item.shopSku);
+      if (!skuKey) continue;
+      const bid = ymApiBidToPercent(item.bid);
+      await upsertCampaignProduct(campDbId, {
+        skuKey,
+        bid,
+        inActive: bid != null && bid > 0,
+        raw: { title: item.title || item.name || null },
+      });
+    }
+  }
+  return { synced: products.length };
+}
+
 export async function syncStats(scope = {}, { days = 14 } = {}) {
   const runId = await startSyncRun({ scope, marketplace: MARKETPLACE, kind: 'stats', days });
   try {
@@ -176,7 +244,7 @@ export async function syncStats(scope = {}, { days = 14 } = {}) {
         [creds.campaignId, ...creds.extraCampaignIds].filter(Boolean).map(String)
       ),
     ];
-    if (!campaignIds.length) {
+    if (!campaignIds.length && !creds.businessId) {
       const result = { ok: false, skipped: true, reason: 'no_campaign_id' };
       await finishSyncRun(runId, { status: 'skipped', meta: result });
       return result;
@@ -195,10 +263,10 @@ export async function syncStats(scope = {}, { days = 14 } = {}) {
     for (const cid of campaignIds) {
       const campDbId = await upsertCampaign(scope, MARKETPLACE, {
         externalId: cid,
-        name: `YM кабинет ${cid}`,
+        name: `Кабинет ${cid}`,
         status: 'RUNNING',
         campaignType: 'market',
-        raw: { campaignId: cid },
+        raw: { campaignId: cid, controls: false, bidUnit: 'rub' },
       });
 
       const statsData = await tryFetchBoostStats(creds, cid, dateFrom, dateTo);
@@ -229,12 +297,21 @@ export async function syncStats(scope = {}, { days = 14 } = {}) {
       }
     }
 
+    let boost = { synced: 0, skipped: true };
+    try {
+      boost = await syncBoostBids(scope, creds);
+    } catch (e) {
+      boost = { synced: 0, error: e?.message || String(e) };
+      logger.warn('[Ads YM] boost bids failed', { message: e?.message || String(e) });
+    }
+
     await markActiveMembership(scope, MARKETPLACE, [...activeSkus]);
 
     const result = {
       ok: true,
       marketplace: MARKETPLACE,
       campaigns: campaignIds.length,
+      boost,
       upserted,
       activeSkus: activeSkus.size,
       dateFrom,
@@ -288,19 +365,66 @@ export async function setCampaignStatus(scope, campaignRow, status, { userId = n
 }
 
 export async function setBid(scope, campaignRow, { skuKey, bid }, { userId = null } = {}) {
-  await logAction({
-    scope,
-    marketplace: MARKETPLACE,
-    campaignId: campaignRow?.id ?? null,
-    userId,
-    action: 'set_bid',
-    payload: { skuKey, bid },
-    ok: false,
-    errorMessage: 'Ставки YM через ERP пока не поддерживаются',
-  });
-  const err = new Error('Изменение ставок Яндекс.Маркет пока доступно в кабинете');
-  err.statusCode = 501;
-  throw err;
+  if (!isBoostCampaign(campaignRow)) {
+    await logAction({
+      scope,
+      marketplace: MARKETPLACE,
+      campaignId: campaignRow?.id ?? null,
+      userId,
+      action: 'set_bid',
+      payload: { skuKey, bid },
+      ok: false,
+      errorMessage: 'Ставки этого кабинета Яндекс.Маркет меняются в кабинете Маркета',
+    });
+    const err = new Error('Ставки этого кабинета меняются в Яндекс.Маркете. Для буста укажите business_id в интеграции.');
+    err.statusCode = 501;
+    throw err;
+  }
+  const cfg = await integrationsService.getMarketplaceConfig('yandex', scope);
+  const creds = readAdsCreds(cfg);
+  const businessId = campaignRow?.raw?.businessId || creds?.businessId;
+  const apiBid = percentToYmApiBid(bid);
+  if (!creds?.token || !businessId || !skuKey || apiBid == null) {
+    const err = new Error('Нужны business_id, SKU и ставка в процентах');
+    err.statusCode = 400;
+    throw err;
+  }
+  try {
+    await ymFetch(creds.token, `/v2/businesses/${encodeURIComponent(businessId)}/bids`, {
+      method: 'PUT',
+      body: { bids: [{ sku: String(skuKey), bid: apiBid }] },
+    });
+    if (campaignRow.id) {
+      await upsertCampaignProduct(campaignRow.id, {
+        skuKey: String(skuKey),
+        bid: Number(bid),
+        inActive: Number(bid) > 0,
+      });
+    }
+    await logAction({
+      scope,
+      marketplace: MARKETPLACE,
+      campaignId: campaignRow.id,
+      userId,
+      action: 'set_bid',
+      payload: { skuKey, bid: Number(bid), apiBid },
+      result: { ok: true },
+      ok: true,
+    });
+    return { ok: true, bid: Number(bid) };
+  } catch (e) {
+    await logAction({
+      scope,
+      marketplace: MARKETPLACE,
+      campaignId: campaignRow?.id ?? null,
+      userId,
+      action: 'set_bid',
+      payload: { skuKey, bid },
+      ok: false,
+      errorMessage: e?.message || String(e),
+    });
+    throw e;
+  }
 }
 
 export async function setBudget(scope, campaignRow, dailyBudget, { userId = null } = {}) {
