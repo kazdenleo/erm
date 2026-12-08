@@ -332,6 +332,27 @@ export class MarketplaceInventorySnapshotsRepositoryPG {
         AND ($2::text IS NULL OR o.marketplace = $2)
         AND o.status IN ('in_transit', 'shipped', 'out_for_delivery')
         AND (o.sales_scheme IS NULL OR o.sales_scheme = 'fbs')
+        AND NOT EXISTS (
+          SELECT 1
+          FROM orders o2
+          JOIN product_skus ps2
+            ON ps2.marketplace = o.marketplace
+           AND TRIM(ps2.sku) = TRIM(o.offer_id)
+          JOIN products p2
+            ON p2.id = ps2.product_id
+           AND p2.profile_id = o2.profile_id
+          WHERE o.order_id IS NOT NULL
+            AND o2.order_id = o.order_id
+            AND o2.marketplace = o.marketplace
+            AND o2.profile_id <> o.profile_id
+            AND NOT EXISTS (
+              SELECT 1
+              FROM product_skus ps1
+              JOIN products p1 ON p1.id = ps1.product_id AND p1.profile_id = o.profile_id
+              WHERE ps1.marketplace = o.marketplace
+                AND TRIM(ps1.sku) = TRIM(o.offer_id)
+            )
+        )
         AND (
           $3::text = 'all'
           OR ($3::text = 'matched' AND COALESCE(p.id, alt.id) IS NOT NULL)
