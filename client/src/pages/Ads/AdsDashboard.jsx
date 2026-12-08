@@ -117,7 +117,7 @@ export function AdsDashboard() {
               <div className="ads-kpi__value">{fmtPct(totals.drrPercent)}</div>
             </div>
             <div className="ads-kpi">
-              <div className="ads-kpi__label">SKU / в рекламе</div>
+              <div className="ads-kpi__label">Позиций / в рекламе</div>
               <div className="ads-kpi__value">
                 {totals.skus || 0} / {totals.activeSkus || 0}
               </div>
@@ -130,7 +130,7 @@ export function AdsDashboard() {
                 <thead>
                   <tr>
                     <th>МП</th>
-                    <th>SKU</th>
+                    <th>Позиций</th>
                     <th>Активных</th>
                     <th>Расход</th>
                     <th>Выручка</th>
@@ -153,13 +153,13 @@ export function AdsDashboard() {
             </div>
           )}
 
-          <h3 style={{ marginTop: 20, marginBottom: 8 }}>SKU</h3>
+          <h3 style={{ marginTop: 20, marginBottom: 8 }}>Товары</h3>
           <div className="ads-table-wrap">
             <table className="ads-table">
               <thead>
                 <tr>
                   <th>МП</th>
-                  <th>SKU</th>
+                  <th>Артикул</th>
                   <th>Товар</th>
                   <th>Расход</th>
                   <th>Выручка</th>
@@ -179,7 +179,7 @@ export function AdsDashboard() {
                   data.skus.map((r) => (
                     <tr key={`${r.marketplace}:${r.skuKey}`}>
                       <td>{r.marketplace}</td>
-                      <td>{r.skuKey}</td>
+                      <td>{r.erpSku || '—'}</td>
                       <td>{r.productName || r.erpSku || '—'}</td>
                       <td>{fmtMoney(r.spend)}</td>
                       <td>{fmtMoney(r.revenue)}</td>

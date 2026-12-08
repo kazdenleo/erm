@@ -175,32 +175,51 @@ export async function getDashboard(options = {}) {
   );
 
   const skus = await query(
-    `SELECT s.marketplace, s.sku_key, s.spend, s.revenue, s.drr_percent,
-            s.views, s.clicks, s.orders, s.in_active_campaign, s.updated_at,
-            p.id AS product_id, p.name AS product_name, p.sku AS erp_sku
-     FROM ads_sku_stats s
-     LEFT JOIN product_skus ps
-       ON (
-         (s.marketplace = 'ozon' AND ps.marketplace = 'ozon' AND (
-            TRIM(COALESCE(ps.marketplace_product_id::text,'')) = s.sku_key
-            OR TRIM(COALESCE(ps.mp_extra->>'ozon_sku','')) = s.sku_key
-            OR TRIM(COALESCE(ps.mp_extra->>'sku','')) = s.sku_key
-         ))
-         OR (s.marketplace = 'wildberries' AND ps.marketplace IN ('wb','wildberries') AND (
-            TRIM(COALESCE(ps.marketplace_product_id::text,'')) = s.sku_key
-            OR TRIM(COALESCE(ps.mp_extra->>'nm_id','')) = s.sku_key
-            OR TRIM(COALESCE(ps.mp_extra->>'nmId','')) = s.sku_key
-         ))
-         OR (s.marketplace = 'yandex' AND ps.marketplace IN ('ym','yandex') AND (
-            TRIM(COALESCE(ps.marketplace_product_id::text,'')) = s.sku_key
-            OR TRIM(COALESCE(ps.mp_extra->>'offer_id','')) = s.sku_key
-         ))
-       )
-     LEFT JOIN products p ON p.id = ps.product_id
-       AND (p.profile_id IS NULL OR p.profile_id = $1)
-     WHERE (s.profile_id = $1 OR s.scope_key = $2 OR s.scope_key LIKE ($1::text || ':%'))
-       ${mpSqlS}
-     ORDER BY s.spend DESC NULLS LAST, s.drr_percent DESC NULLS LAST
+    `SELECT marketplace, sku_key, spend, revenue, drr_percent, views, clicks, orders,
+            in_active_campaign, updated_at, product_id, product_name, erp_sku
+     FROM (
+       SELECT DISTINCT ON (s.id)
+              s.marketplace, s.sku_key, s.spend, s.revenue, s.drr_percent,
+              s.views, s.clicks, s.orders, s.in_active_campaign, s.updated_at,
+              p.id AS product_id, p.name AS product_name, p.sku AS erp_sku
+       FROM ads_sku_stats s
+       LEFT JOIN products p
+         ON (p.profile_id IS NULL OR p.profile_id = $1)
+        AND (
+          (
+            s.marketplace = 'wildberries'
+            AND TRIM(COALESCE(p.wb_draft->>'nmId', p.wb_draft->>'nmID', p.wb_draft->>'nm_id', '')) = s.sku_key
+          )
+          OR EXISTS (
+            SELECT 1 FROM product_skus ps
+            WHERE ps.product_id = p.id
+              AND (
+                (s.marketplace = 'ozon' AND ps.marketplace = 'ozon' AND (
+                   TRIM(COALESCE(ps.marketplace_product_id::text,'')) = s.sku_key
+                   OR TRIM(COALESCE(ps.sku,'')) = s.sku_key
+                   OR TRIM(COALESCE(ps.mp_extra->>'ozon_sku','')) = s.sku_key
+                   OR TRIM(COALESCE(ps.mp_extra->>'sku','')) = s.sku_key
+                ))
+                OR (s.marketplace = 'wildberries' AND ps.marketplace IN ('wb','wildberries') AND (
+                   TRIM(COALESCE(ps.sku,'')) = s.sku_key
+                   OR TRIM(COALESCE(ps.marketplace_product_id::text,'')) = s.sku_key
+                   OR TRIM(COALESCE(ps.mp_extra->>'nm_id','')) = s.sku_key
+                   OR TRIM(COALESCE(ps.mp_extra->>'nmId','')) = s.sku_key
+                   OR TRIM(COALESCE(ps.mp_extra->>'nmID','')) = s.sku_key
+                ))
+                OR (s.marketplace = 'yandex' AND ps.marketplace IN ('ym','yandex') AND (
+                   TRIM(COALESCE(ps.marketplace_product_id::text,'')) = s.sku_key
+                   OR TRIM(COALESCE(ps.sku,'')) = s.sku_key
+                   OR TRIM(COALESCE(ps.mp_extra->>'offer_id','')) = s.sku_key
+                ))
+              )
+          )
+        )
+       WHERE (s.profile_id = $1 OR s.scope_key = $2 OR s.scope_key LIKE ($1::text || ':%'))
+         ${mpSqlS}
+       ORDER BY s.id, (p.id IS NULL), p.id
+     ) linked
+     ORDER BY spend DESC NULLS LAST, drr_percent DESC NULLS LAST
      LIMIT 500`,
     params
   );
@@ -439,21 +458,36 @@ export async function listHighDrrProducts({
           s.spend,
           s.revenue
        FROM ads_sku_stats s
-       INNER JOIN product_skus ps
-         ON (
-           (s.marketplace = 'ozon' AND ps.marketplace = 'ozon' AND (
-              TRIM(COALESCE(ps.marketplace_product_id::text,'')) = s.sku_key
-              OR TRIM(COALESCE(ps.mp_extra->>'ozon_sku','')) = s.sku_key
-           ))
-           OR (s.marketplace = 'wildberries' AND ps.marketplace IN ('wb','wildberries') AND (
-              TRIM(COALESCE(ps.marketplace_product_id::text,'')) = s.sku_key
-              OR TRIM(COALESCE(ps.mp_extra->>'nm_id','')) = s.sku_key
-           ))
-           OR (s.marketplace = 'yandex' AND ps.marketplace IN ('ym','yandex') AND (
-              TRIM(COALESCE(ps.marketplace_product_id::text,'')) = s.sku_key
-           ))
-         )
-       INNER JOIN products p ON p.id = ps.product_id
+       INNER JOIN products p
+         ON (p.profile_id IS NULL OR p.profile_id = $2)
+        AND (
+          (
+            s.marketplace = 'wildberries'
+            AND TRIM(COALESCE(p.wb_draft->>'nmId', p.wb_draft->>'nmID', p.wb_draft->>'nm_id', '')) = s.sku_key
+          )
+          OR EXISTS (
+            SELECT 1 FROM product_skus ps
+            WHERE ps.product_id = p.id
+              AND (
+                (s.marketplace = 'ozon' AND ps.marketplace = 'ozon' AND (
+                   TRIM(COALESCE(ps.marketplace_product_id::text,'')) = s.sku_key
+                   OR TRIM(COALESCE(ps.sku,'')) = s.sku_key
+                   OR TRIM(COALESCE(ps.mp_extra->>'ozon_sku','')) = s.sku_key
+                ))
+                OR (s.marketplace = 'wildberries' AND ps.marketplace IN ('wb','wildberries') AND (
+                   TRIM(COALESCE(ps.sku,'')) = s.sku_key
+                   OR TRIM(COALESCE(ps.marketplace_product_id::text,'')) = s.sku_key
+                   OR TRIM(COALESCE(ps.mp_extra->>'nm_id','')) = s.sku_key
+                   OR TRIM(COALESCE(ps.mp_extra->>'nmId','')) = s.sku_key
+                   OR TRIM(COALESCE(ps.mp_extra->>'nmID','')) = s.sku_key
+                ))
+                OR (s.marketplace = 'yandex' AND ps.marketplace IN ('ym','yandex') AND (
+                   TRIM(COALESCE(ps.marketplace_product_id::text,'')) = s.sku_key
+                   OR TRIM(COALESCE(ps.sku,'')) = s.sku_key
+                ))
+              )
+          )
+        )
        WHERE s.in_active_campaign IS TRUE
          AND s.drr_percent IS NOT NULL
          AND s.drr_percent > $1
