@@ -229,7 +229,9 @@ export class MarketplaceInventorySnapshotsRepositoryPG {
          )
        )
       JOIN products p ON p.id = ps.product_id
+      JOIN marketplace_inventory_snapshots snap ON snap.id = l.snapshot_id
       WHERE l.snapshot_id = $1
+        AND (snap.profile_id IS NULL OR p.profile_id = snap.profile_id)
       GROUP BY l.state
       ORDER BY l.state
     `,
@@ -303,17 +305,27 @@ export class MarketplaceInventorySnapshotsRepositoryPG {
       `
       SELECT
         CASE o.marketplace WHEN 'ym' THEN 'yandex' ELSE o.marketplace END AS marketplace,
-        o.product_id,
+        COALESCE(p.id, alt.id) AS product_id,
         CASE
-          WHEN o.product_id IS NULL THEN COALESCE(NULLIF(TRIM(o.offer_id), ''), '')
+          WHEN COALESCE(p.id, alt.id) IS NULL THEN COALESCE(NULLIF(TRIM(o.offer_id), ''), '')
           ELSE ''
         END AS sku_key,
-        MAX(COALESCE(NULLIF(TRIM(p.sku), ''), NULLIF(TRIM(o.offer_id), ''), '')) AS erp_sku,
-        MAX(COALESCE(NULLIF(TRIM(p.name), ''), NULLIF(TRIM(o.product_name), ''), '')) AS product_name,
+        MAX(COALESCE(NULLIF(TRIM(p.sku), ''), NULLIF(TRIM(alt.sku), ''), NULLIF(TRIM(o.offer_id), ''), '')) AS erp_sku,
+        MAX(COALESCE(NULLIF(TRIM(p.name), ''), NULLIF(TRIM(alt.name), ''), NULLIF(TRIM(o.product_name), ''), '')) AS product_name,
         SUM(GREATEST(0, o.quantity))::int AS qty,
-        SUM(GREATEST(0, o.quantity) * COALESCE(p.cost, 0))::numeric(14,2) AS cost_sum
+        SUM(GREATEST(0, o.quantity) * COALESCE(p.cost, alt.cost, 0))::numeric(14,2) AS cost_sum
       FROM orders o
-      LEFT JOIN products p ON p.id = o.product_id
+      LEFT JOIN products p ON p.id = o.product_id AND p.profile_id = o.profile_id
+      LEFT JOIN LATERAL (
+        SELECT p2.id, p2.sku, p2.name, p2.cost
+        FROM products p2
+        JOIN product_skus ps ON ps.product_id = p2.id
+        WHERE p.id IS NULL
+          AND p2.profile_id = o.profile_id
+          AND TRIM(ps.sku) = TRIM(o.offer_id)
+        ORDER BY (COALESCE(p2.cost, 0) > 0) DESC, p2.id
+        LIMIT 1
+      ) alt ON TRUE
       WHERE o.profile_id = $1
         AND o.archived_at IS NULL
         AND o.marketplace IN ('ozon', 'ym')
@@ -322,13 +334,15 @@ export class MarketplaceInventorySnapshotsRepositoryPG {
         AND (o.sales_scheme IS NULL OR o.sales_scheme = 'fbs')
         AND (
           $3::text = 'all'
-          OR ($3::text = 'matched' AND o.product_id IS NOT NULL)
-          OR ($3::text = 'unmatched' AND o.product_id IS NULL)
+          OR ($3::text = 'matched' AND COALESCE(p.id, alt.id) IS NOT NULL)
+          OR ($3::text = 'unmatched' AND COALESCE(p.id, alt.id) IS NULL)
         )
         AND (
           $4::text IS NULL
           OR p.sku ILIKE $4
           OR p.name ILIKE $4
+          OR alt.sku ILIKE $4
+          OR alt.name ILIKE $4
           OR o.offer_id ILIKE $4
           OR o.product_name ILIKE $4
         )
@@ -358,7 +372,7 @@ export class MarketplaceInventorySnapshotsRepositoryPG {
       `
       WITH latest AS (
         SELECT DISTINCT ON (marketplace)
-          id, marketplace, created_at
+          id, marketplace, created_at, profile_id
         FROM marketplace_inventory_snapshots
         WHERE ($1::bigint IS NULL OR profile_id = $1::bigint)
           AND ($2::bigint IS NULL OR organization_id = $2::bigint)
@@ -388,7 +402,8 @@ export class MarketplaceInventorySnapshotsRepositoryPG {
             COALESCE(p.cost, 0)::numeric AS cost
           FROM product_skus ps
           JOIN products p ON p.id = ps.product_id
-          WHERE ps.marketplace = CASE lower(s.marketplace)
+          WHERE (s.profile_id IS NULL OR p.profile_id = s.profile_id)
+            AND ps.marketplace = CASE lower(s.marketplace)
               WHEN 'wildberries' THEN 'wb'
               WHEN 'yandex' THEN 'ym'
               ELSE lower(s.marketplace)

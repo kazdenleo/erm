@@ -5008,10 +5008,22 @@ class OrdersService {
   }
 
   async resolveProductIdForAssemblyLine(orderRow) {
+    const profileRaw = Number(orderRow.profileId ?? orderRow.profile_id);
+    const profileId = Number.isFinite(profileRaw) && profileRaw > 0 ? profileRaw : null;
     const raw = orderRow.productId ?? orderRow.product_id;
     if (raw != null && String(raw).trim() !== '') {
       const n = Number(raw);
-      return Number.isNaN(n) ? raw : n;
+      if (Number.isNaN(n)) return raw;
+      if (profileId == null) return n;
+      try {
+        const own = await query(
+          `SELECT id FROM products WHERE id = $1 AND profile_id = $2 LIMIT 1`,
+          [n, profileId]
+        );
+        if (own.rows[0]?.id != null) return n;
+      } catch {
+        return n;
+      }
     }
     if (!repositoryFactory.isUsingPostgreSQL()) return null;
     const mp = marketplaceForProductSkus(orderRow.marketplace);
@@ -5022,8 +5034,14 @@ class OrdersService {
       if (!skuVal) return null;
       try {
         const r = await query(
-          `SELECT product_id FROM product_skus WHERE marketplace = $1 AND TRIM(sku) = TRIM($2) LIMIT 1`,
-          [mp, skuVal]
+          `SELECT ps.product_id
+           FROM product_skus ps
+           JOIN products p ON p.id = ps.product_id
+           WHERE ps.marketplace = $1 AND TRIM(ps.sku) = TRIM($2)
+             AND ($3::bigint IS NULL OR p.profile_id = $3::bigint)
+           ORDER BY p.id
+           LIMIT 1`,
+          [mp, skuVal, profileId]
         );
         return r.rows[0]?.product_id ?? null;
       } catch {
@@ -5042,8 +5060,14 @@ class OrdersService {
     if (mp === 'ozon' && msku && /^[0-9]+$/.test(msku)) {
       try {
         const r = await query(
-          `SELECT product_id FROM product_skus WHERE marketplace = 'ozon' AND marketplace_product_id = $1::bigint LIMIT 1`,
-          [msku]
+          `SELECT ps.product_id
+           FROM product_skus ps
+           JOIN products p ON p.id = ps.product_id
+           WHERE ps.marketplace = 'ozon' AND ps.marketplace_product_id = $1::bigint
+             AND ($2::bigint IS NULL OR p.profile_id = $2::bigint)
+           ORDER BY p.id
+           LIMIT 1`,
+          [msku, profileId]
         );
         if (r.rows[0]?.product_id != null) return r.rows[0].product_id;
       } catch {
@@ -5055,8 +5079,10 @@ class OrdersService {
         const r = await query(
           `SELECT id FROM products
            WHERE LOWER(TRIM(COALESCE(mp_wb_vendor_code, ''))) = LOWER(TRIM($1))
+             AND ($2::bigint IS NULL OR profile_id = $2::bigint)
+           ORDER BY id
            LIMIT 1`,
-          [offer]
+          [offer, profileId]
         );
         if (r.rows[0]?.id != null) return r.rows[0].id;
       } catch {
@@ -5088,13 +5114,19 @@ class OrdersService {
       try {
         const r = await query(
           `SELECT id FROM (
-             SELECT id FROM products WHERE TRIM(COALESCE(sku, '')) = TRIM($1)
+             SELECT id FROM products
+             WHERE TRIM(COALESCE(sku, '')) = TRIM($1)
+               AND ($2::bigint IS NULL OR profile_id = $2::bigint)
              UNION ALL
-             SELECT product_id AS id FROM product_skus WHERE TRIM(COALESCE(sku, '')) = TRIM($1)
+             SELECT ps.product_id AS id
+             FROM product_skus ps
+             JOIN products p ON p.id = ps.product_id
+             WHERE TRIM(COALESCE(ps.sku, '')) = TRIM($1)
+               AND ($2::bigint IS NULL OR p.profile_id = $2::bigint)
            ) t
            ORDER BY id ASC
            LIMIT 1`,
-          [v]
+          [v, profileId]
         );
         return r.rows[0]?.id ?? null;
       } catch {
@@ -5126,6 +5158,8 @@ class OrdersService {
         for (const candidate of barcodeCandidates) {
           const prod = await productsRepo.findByBarcode(candidate);
           const id = prod?.id ?? prod?.product_id ?? null;
+          const prodProfile = Number(prod?.profile_id ?? prod?.profileId);
+          if (profileId != null && Number.isFinite(prodProfile) && prodProfile !== profileId) continue;
           if (id != null && Number(id) > 0) return Number(id);
         }
       }
