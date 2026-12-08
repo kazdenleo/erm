@@ -577,6 +577,7 @@ export function Orders() {
   const [syncLoading, setSyncLoading] = useState(false);
   const [syncKind, setSyncKind] = useState(null);
   const [manualImportDays, setManualImportDays] = useState(14);
+  const [importPeriodOpen, setImportPeriodOpen] = useState(false);
   const [syncError, setSyncError] = useState(null);
   const [syncInfo, setSyncInfo] = useState(null);
   /** Пауза фоновой синхронизации с МП + таймер обновления списка на этой странице */
@@ -1335,8 +1336,15 @@ export function Orders() {
     [reloadOrders, loadStatusCounts, statusFilter]
   );
 
-  const handleSync = () => runSync(false, { refreshStatuses: true, daysBack: manualImportDays });
-  const handleImportOrders = () => runSync(false, { force: true, daysBack: manualImportDays });
+  const handleSync = () => runSync(false, { refreshStatuses: true, daysBack: 14 });
+  const openImportPeriod = () => {
+    if (syncLoading) return;
+    setImportPeriodOpen(true);
+  };
+  const confirmImportOrders = () => {
+    setImportPeriodOpen(false);
+    void runSync(false, { force: true, daysBack: manualImportDays });
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -2642,32 +2650,12 @@ export function Orders() {
           >
             {syncLoading && syncKind === 'refresh' ? 'Обновление...' : 'Обновить статусы'}
           </Button>
-          <label
-            className="orders-import-period"
-            style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13 }}
-            title="Период ручного импорта и обновления статусов"
-          >
-            <span className="muted">Период</span>
-            <select
-              className="warehouse-ops-select"
-              value={manualImportDays}
-              disabled={syncLoading}
-              onChange={(e) => setManualImportDays(Number(e.target.value))}
-              style={{ minWidth: 72 }}
-            >
-              {MANUAL_IMPORT_DAYS_OPTIONS.map((d) => (
-                <option key={d} value={d}>
-                  {d} дн.
-                </option>
-              ))}
-            </select>
-          </label>
           <Button
             variant="secondary"
             size="small"
-            onClick={handleImportOrders}
+            onClick={openImportPeriod}
             disabled={syncLoading}
-            title={`Загрузка заказов за ${manualImportDays} дн. с Ozon, Wildberries и Яндекс.Маркет`}
+            title="Загрузка заказов с Ozon, Wildberries и Яндекс.Маркет за выбранный период"
           >
             {syncLoading && syncKind === 'import' ? 'Импорт...' : 'Импортировать заказы'}
           </Button>
@@ -2779,6 +2767,40 @@ export function Orders() {
             : syncInfo.message || 'Синхронизация завершена. Список обновлён.'}
         </div>
       )}
+
+      <Modal
+        isOpen={importPeriodOpen}
+        onClose={() => setImportPeriodOpen(false)}
+        title="Импорт заказов"
+        size="small"
+      >
+        <p className="form-hint" style={{ marginBottom: 12 }}>
+          Загрузить заказы с Ozon, Wildberries и Яндекс.Маркета за выбранный период.
+        </p>
+        <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 14 }}>
+          <span>Период</span>
+          <select
+            className="warehouse-ops-select"
+            value={manualImportDays}
+            onChange={(e) => setManualImportDays(Number(e.target.value))}
+            style={{ minWidth: 88 }}
+          >
+            {MANUAL_IMPORT_DAYS_OPTIONS.map((d) => (
+              <option key={d} value={d}>
+                {d} дн.
+              </option>
+            ))}
+          </select>
+        </label>
+        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 16 }}>
+          <Button variant="secondary" size="small" type="button" onClick={() => setImportPeriodOpen(false)}>
+            Отмена
+          </Button>
+          <Button variant="primary" size="small" type="button" onClick={confirmImportOrders}>
+            Импортировать
+          </Button>
+        </div>
+      </Modal>
 
       <Modal
         isOpen={addOrderOpen && allowPrivateOrders}
@@ -3681,7 +3703,7 @@ export function Orders() {
               <button
                 type="button"
                 className="btn btn-sm btn-primary"
-                onClick={handleImportOrders}
+                onClick={openImportPeriod}
                 disabled={syncLoading}
               >
                 {syncLoading && syncKind === 'import' ? 'Импорт...' : 'Импортировать заказы'}
