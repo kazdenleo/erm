@@ -1538,7 +1538,7 @@ export function OrderSummaryFromList({ orders, marketplace, onReserveChange }) {
           <dt>Маркетплейс</dt><dd>{mpName}</dd>
           <dt>ID заказа</dt><dd>{orders?.[0]?.orderId ?? orders?.[0]?.order_id ?? '—'}</dd>
           <dt>Статус</dt><dd>{getOrderStatusLabel(orders?.[0]?.status)}</dd>
-          <dt>Появился</dt><dd>{orders?.[0]?.createdAt ? new Date(orders[0].createdAt).toLocaleString('ru-RU') : '—'}</dd>
+          <dt>Дата</dt><dd>{orders?.[0]?.createdAt ? new Date(orders[0].createdAt).toLocaleString('ru-RU') : '—'}</dd>
         </dl>
       </section>
       <section className="order-detail-section">

@@ -3754,7 +3754,7 @@ export function Orders() {
                   МП
                 </th>
                 <th className="orders-col-order-id">ID заказа</th>
-                <th>Появился</th>
+                <th>Дата</th>
                 {showMpShipmentColumn ? (
                   <th title="Плановая дата отгрузки с маркетплейса">Отгрузка МП</th>
                 ) : null}
