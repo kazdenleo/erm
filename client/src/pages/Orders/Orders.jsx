@@ -1255,7 +1255,7 @@ export function Orders() {
           if (!lastStatus?.inProgress && (sawInProgress || elapsed >= 5000)) break;
           if (elapsed > 120000 && lastStatus?.inProgress && !silent) {
             setSyncInfo({
-              message: `Импорт всё ещё идёт на сервере (${elapsedSec} с). Можно обновить список или нажать «Сбросить импорт».`
+              message: `Импорт всё ещё идёт на сервере (${elapsedSec} с). Можно обновить список.`
             });
           }
         }
@@ -1337,21 +1337,6 @@ export function Orders() {
 
   const handleSync = () => runSync(false, { refreshStatuses: true, daysBack: manualImportDays });
   const handleImportOrders = () => runSync(false, { force: true, daysBack: manualImportDays });
-
-  const handleResetSync = async () => {
-    try {
-      setSyncLoading(true);
-      await ordersApi.resetSyncFbs();
-      setSyncInfo({ message: 'Блокировка снята. Можно снова нажать «Импортировать заказы».' });
-      setSyncError(null);
-    } catch (e) {
-      setSyncError(e.response?.data?.message || e.message || 'Не удалось сбросить синхронизацию');
-    } finally {
-      syncInFlightRef.current = false;
-      setSyncLoading(false);
-      setSyncKind(null);
-    }
-  };
 
   useEffect(() => {
     let cancelled = false;
@@ -2685,14 +2670,6 @@ export function Orders() {
             title={`Загрузка заказов за ${manualImportDays} дн. с Ozon, Wildberries и Яндекс.Маркет`}
           >
             {syncLoading && syncKind === 'import' ? 'Импорт...' : 'Импортировать заказы'}
-          </Button>
-          <Button
-            variant="secondary"
-            size="small"
-            onClick={() => void handleResetSync()}
-            title="Снять блокировку, если импорт или обновление статусов зависли"
-          >
-            Сбросить импорт
           </Button>
           <Button
             variant="secondary"
