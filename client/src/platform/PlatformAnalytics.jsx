@@ -77,7 +77,10 @@ export function PlatformAnalytics() {
           <section className="card" style={{ marginTop: 18, padding: 16 }}>
             <h2 style={{ marginTop: 0, fontSize: 18 }}>Воронка</h2>
             <div style={{ display: 'grid', gap: 10 }}>
-              {funnel.map((step) => (
+              {funnel.map((step) => {
+                const value = Number(step.value) || 0;
+                const widthPct = value <= 0 ? 0 : Math.max(2, Math.round((100 * value) / maxVal));
+                return (
                 <div key={step.id}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, marginBottom: 4 }}>
                     <span>{step.label}</span>
@@ -94,15 +97,16 @@ export function PlatformAnalytics() {
                   <div style={{ height: 10, background: '#e8eee9', borderRadius: 999, overflow: 'hidden' }}>
                     <div
                       style={{
-                        width: `${Math.max(2, Math.round((100 * (step.value || 0)) / maxVal))}%`,
+                        width: `${widthPct}%`,
                         height: '100%',
-                        background: 'linear-gradient(90deg,#1faa6e,#42d498)',
+                        background: widthPct > 0 ? 'linear-gradient(90deg,#1faa6e,#42d498)' : 'transparent',
                         borderRadius: 999,
                       }}
                     />
                   </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
           </section>
 
