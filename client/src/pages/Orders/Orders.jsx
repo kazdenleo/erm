@@ -3717,7 +3717,8 @@ export function Orders() {
           <>
             <table className="orders-table table">
             <colgroup>
-              <col className="orders-col-select" />
+              <col className="orders-col-check" />
+              <col className="orders-col-num" />
               <col className="orders-col-mp" />
               <col className="orders-col-order-id" />
               <col className="orders-col-arrived" />
@@ -3733,21 +3734,19 @@ export function Orders() {
             </colgroup>
             <thead>
               <tr>
-                <th className="orders-col-select">
-                  <span className="orders-col-select-inner">
-                    <label className="orders-checkbox-label">
-                      <input
-                        type="checkbox"
-                        checked={allFilteredSelected}
-                        onChange={toggleSelectAll}
-                        title={allFilteredSelected ? 'Снять выделение' : 'Выбрать все'}
-                        aria-label={allFilteredSelected ? 'Снять выделение' : 'Выбрать все'}
-                      />
-                    </label>
-                    <span className="orders-col-select-num" title="№">
-                      №
-                    </span>
-                  </span>
+                <th className="orders-col-check">
+                  <label className="orders-checkbox-label">
+                    <input
+                      type="checkbox"
+                      checked={allFilteredSelected}
+                      onChange={toggleSelectAll}
+                      title={allFilteredSelected ? 'Снять выделение' : 'Выбрать все'}
+                      aria-label={allFilteredSelected ? 'Снять выделение' : 'Выбрать все'}
+                    />
+                  </label>
+                </th>
+                <th className="orders-col-num" title="№">
+                  №
                 </th>
                 <th className="orders-col-mp" title="Маркетплейс">
                   МП
@@ -3924,23 +3923,21 @@ export function Orders() {
                   className={`orders-row-clickable ${checked ? 'orders-row-selected' : ''} ${isGroup ? 'orders-row-multi' : ''}`}
                   onClick={onNavigationClick(() => setDetailModalRow(row), {
                     ignoreClosest:
-                      'input, textarea, select, label, .orders-col-select, .orders-col-actions, [data-no-nav-click]',
+                      'input, textarea, select, label, .orders-col-check, .orders-col-num, .orders-col-actions, [data-no-nav-click]',
                   })}
                   title={groupRowTitle ?? 'Открыть карточку заказа'}
                 >
-                  <td className="orders-col-select" onClick={e => e.stopPropagation()}>
-                    <span className="orders-col-select-inner">
-                      <label className="orders-checkbox-label">
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          onChange={() => toggleSelectGroup(row)}
-                          onClick={e => e.stopPropagation()}
-                        />
-                      </label>
-                      <span className="orders-col-select-num">{pageOffset + idx + 1}</span>
-                    </span>
+                  <td className="orders-col-check" onClick={e => e.stopPropagation()}>
+                    <label className="orders-checkbox-label">
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => toggleSelectGroup(row)}
+                        onClick={e => e.stopPropagation()}
+                      />
+                    </label>
                   </td>
+                  <td className="orders-col-num">{pageOffset + idx + 1}</td>
                   <td className="orders-col-mp">
                     {(() => {
                       const mpNorm = normalizeMarketplaceForUI(first.marketplace);

@@ -80,13 +80,17 @@
 }
 
 /* Sticky на thead + overflow-x на обёртке сдвигает шапку относительно строк. */
-.orders-page .orders-table > thead {
+.orders-page .orders-table > thead,
+.orders-page .orders-table > thead > tr > th {
   position: static;
 }
 
-/* Чекбокс + № в одной колонке — не разъезжаются при width:100%. */
-.orders-page .orders-table col.orders-col-select {
-  width: 3.5rem;
+.orders-page .orders-table col.orders-col-check {
+  width: 2.25rem;
+}
+
+.orders-page .orders-table col.orders-col-num {
+  width: 2.75rem;
 }
 
 .orders-page .orders-table col.orders-col-mp {
@@ -166,48 +170,49 @@
   text-decoration: underline;
 }
 
-.orders-col-select {
-  width: 3.5rem;
-  min-width: 3.5rem;
-  max-width: 3.5rem;
+.orders-page .orders-table th.orders-col-check,
+.orders-page .orders-table td.orders-col-check {
+  width: 2.25rem;
+  min-width: 2.25rem;
+  max-width: 2.25rem;
   padding-left: 6px !important;
-  padding-right: 4px !important;
+  padding-right: 2px !important;
+  text-align: center;
   vertical-align: middle;
   white-space: nowrap;
-  overflow: hidden;
   box-sizing: border-box;
 }
 
-.orders-col-select-inner {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35rem;
-}
-
-.orders-col-select-num {
-  color: var(--muted, #666);
+.orders-page .orders-table th.orders-col-num,
+.orders-page .orders-table td.orders-col-num {
+  width: 2.75rem;
+  min-width: 2.75rem;
+  max-width: 2.75rem;
+  padding-left: 2px !important;
+  padding-right: 4px !important;
+  text-align: center;
+  vertical-align: middle;
+  white-space: nowrap;
+  letter-spacing: 0;
   font-variant-numeric: tabular-nums;
-  font-weight: 500;
-  line-height: 1;
-  min-width: 1.1em;
-  text-align: right;
+  box-sizing: border-box;
 }
 
-th.orders-col-select .orders-col-select-num {
-  font-size: 12px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
+.orders-page .orders-table td.orders-col-num {
+  color: var(--muted, #666);
+  font-weight: 500;
 }
 
 /* Бейджи МП: src/styles/mp-badges.css */
-.orders-col-mp {
+.orders-page .orders-table th.orders-col-mp,
+.orders-page .orders-table td.orders-col-mp {
   width: 3rem;
   min-width: 3rem;
   max-width: 3rem;
   padding-left: 4px !important;
   padding-right: 4px !important;
   text-align: center;
+  letter-spacing: 0;
   vertical-align: middle;
   white-space: nowrap;
   overflow: hidden;
@@ -219,12 +224,18 @@ th.orders-col-select .orders-col-select-num {
   width: auto;
 }
 
-.orders-col-order-id {
+.orders-page .orders-table th.orders-col-order-id,
+.orders-page .orders-table td.orders-col-order-id {
+  padding-left: 8px !important;
+  padding-right: 8px !important;
+  text-align: left;
+  letter-spacing: 0;
+  vertical-align: middle;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
   font-variant-numeric: tabular-nums;
-  vertical-align: middle;
+  box-sizing: border-box;
 }
 
 .orders-col-date {
@@ -345,7 +356,7 @@ th.orders-col-select .orders-col-select-num {
   background: rgba(13, 110, 253, 0.08);
 }
 
-.orders-row-clickable td:not(.orders-col-select):not(.orders-col-actions) {
+.orders-row-clickable td:not(.orders-col-check):not(.orders-col-num):not(.orders-col-actions) {
   user-select: text;
 }
 
