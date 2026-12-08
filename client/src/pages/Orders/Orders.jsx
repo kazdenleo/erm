@@ -3763,7 +3763,7 @@ export function Orders() {
                 </th>
                 <th className="orders-col-products">Товары</th>
                 <th
-                  className={`orders-th-sortable${sortByArticle ? ' orders-th-sortable--active' : ''}`}
+                  className={`orders-col-article orders-th-sortable${sortByArticle ? ' orders-th-sortable--active' : ''}`}
                 >
                   <button
                     type="button"

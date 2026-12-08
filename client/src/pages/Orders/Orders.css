@@ -119,7 +119,7 @@
 }
 
 .orders-page .orders-table col.orders-col-article {
-  width: 6.75rem;
+  width: 14rem;
 }
 
 .orders-page .orders-table col.orders-col-qty {
@@ -404,10 +404,12 @@
   vertical-align: middle;
 }
 
-.orders-col-article {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.orders-page .orders-table th.orders-col-article,
+.orders-page .orders-table td.orders-col-article {
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+  overflow-wrap: anywhere;
   vertical-align: middle;
 }
 
@@ -438,11 +440,12 @@ a.orders-product-cell-text.order-detail-product-link:hover {
 .orders-stacked-line--product .orders-product-cell-text {
   max-width: 100%;
 }
-.orders-stacked-line--ellipsis {
-  max-width: 220px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.orders-col-article .orders-stacked-line--ellipsis {
+  max-width: none;
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .orders-page .orders-table th.orders-col-qty,
