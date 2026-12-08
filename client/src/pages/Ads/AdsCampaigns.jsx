@@ -165,19 +165,29 @@ export function AdsCampaigns() {
   return (
     <div>
       <div className="ads-toolbar">
-        <select value={marketplace} onChange={(e) => setMarketplace(e.target.value)}>
-          {MP_OPTIONS.map((o) => (
-            <option key={o.value || 'all'} value={o.value}>
-              {o.label}
-            </option>
-          ))}
-        </select>
-        <button type="button" className="btn btn-primary" onClick={onSync} disabled={syncing || loading}>
-          {syncing ? 'Синхронизация…' : 'Синхронизировать'}
-        </button>
-        <button type="button" className="btn btn-light" onClick={load} disabled={loading}>
-          Обновить
-        </button>
+        <div className="ads-filter-group">
+          <span className="ads-filter-group__label">Маркетплейс</span>
+          <div className="erp-filter-row" role="group" aria-label="Маркетплейс">
+            {MP_OPTIONS.map((o) => (
+              <button
+                key={o.value || 'all'}
+                type="button"
+                className={`erp-filter-btn${marketplace === o.value ? ' erp-filter-btn--active' : ''}`}
+                onClick={() => setMarketplace(o.value)}
+              >
+                {o.label}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="ads-toolbar__actions">
+          <button type="button" className="btn btn-primary" onClick={onSync} disabled={syncing || loading}>
+            {syncing ? 'Синхронизация…' : 'Синхронизировать'}
+          </button>
+          <button type="button" className="btn btn-light" onClick={load} disabled={loading}>
+            Обновить
+          </button>
+        </div>
       </div>
 
       {error && (

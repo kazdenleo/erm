@@ -4,6 +4,13 @@
   gap: 16px;
 }
 
+.ads-page .ads-shell.card {
+  padding: 20px 24px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
 .ads-dash {
   display: flex;
   flex-direction: column;
@@ -26,11 +33,12 @@
   gap: 8px;
   flex-wrap: wrap;
   border-bottom: 1px solid var(--border, #e5e7eb);
-  padding: 2px 2px 10px;
+  margin: 0;
+  padding: 0 0 14px;
 }
 
 .ads-tabs__link {
-  padding: 8px 12px;
+  padding: 8px 16px;
   border-radius: 8px;
   text-decoration: none;
   color: var(--muted, #6b7280);
@@ -38,8 +46,8 @@
 }
 
 .ads-tabs__link--active {
-  background: rgba(59, 130, 246, 0.12);
-  color: var(--text, #111);
+  background: color-mix(in srgb, var(--brand, #1faa6e) 16%, #fff);
+  color: var(--text, #14241c);
   font-weight: 600;
 }
 
@@ -47,7 +55,43 @@
   display: flex;
   flex-wrap: wrap;
   align-items: flex-end;
-  gap: 12px 16px;
+  gap: 16px 24px;
+  margin: 0;
+  padding: 16px 18px;
+  background: var(--bg, #f3f7f5);
+  border: 1px solid var(--border, #d7e3dc);
+  border-radius: 12px;
+}
+
+.ads-filter-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.ads-filter-group__label {
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--muted, #5a6f64);
+  padding-left: 2px;
+}
+
+.ads-toolbar .erp-filter-row {
+  margin-bottom: 0;
+  gap: 8px;
+}
+
+.ads-toolbar .erp-filter-btn {
+  min-height: 36px;
+  padding: 8px 14px;
+}
+
+.ads-toolbar .btn {
+  min-height: 36px;
+  padding: 8px 16px;
+  border-radius: 8px;
 }
 
 .ads-field {

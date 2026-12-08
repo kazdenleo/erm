@@ -67,50 +67,52 @@ export function AdsDashboard() {
 
   return (
     <div className="ads-dash">
-      <div className="ads-summary">
-        <div className="ads-toolbar">
-          <label className="ads-field">
-            <span>Маркетплейс</span>
-            <select
-              className="form-control form-control-sm"
-              value={marketplace}
-              onChange={(e) => setMarketplace(e.target.value)}
-            >
-              {MP_OPTIONS.map((o) => (
-                <option key={o.value || 'all'} value={o.value}>
-                  {o.label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="ads-field ads-field--short">
-            <span>Дней</span>
-            <select
-              className="form-control form-control-sm"
-              value={days}
-              onChange={(e) => setDays(Number(e.target.value))}
-            >
-              {[7, 14, 30].map((d) => (
-                <option key={d} value={d}>
-                  {d}
-                </option>
-              ))}
-            </select>
-          </label>
-          <div className="ads-toolbar__actions">
-            <button type="button" className="btn btn-primary" onClick={onSync} disabled={syncing}>
-              {syncing ? 'Синхронизация…' : 'Синхронизировать'}
-            </button>
-            <button type="button" className="btn btn-light" onClick={load} disabled={loading}>
-              Обновить
-            </button>
+      <div className="ads-toolbar">
+        <div className="ads-filter-group">
+          <span className="ads-filter-group__label">Маркетплейс</span>
+          <div className="erp-filter-row" role="group" aria-label="Маркетплейс">
+            {MP_OPTIONS.map((o) => (
+              <button
+                key={o.value || 'all'}
+                type="button"
+                className={`erp-filter-btn${marketplace === o.value ? ' erp-filter-btn--active' : ''}`}
+                onClick={() => setMarketplace(o.value)}
+              >
+                {o.label}
+              </button>
+            ))}
           </div>
         </div>
+        <div className="ads-filter-group">
+          <span className="ads-filter-group__label">Период</span>
+          <div className="erp-filter-row" role="group" aria-label="Период">
+            {[7, 14, 30].map((d) => (
+              <button
+                key={d}
+                type="button"
+                className={`erp-filter-btn${days === d ? ' erp-filter-btn--active' : ''}`}
+                onClick={() => setDays(d)}
+              >
+                {d} дн.
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="ads-toolbar__actions">
+          <button type="button" className="btn btn-primary" onClick={onSync} disabled={syncing}>
+            {syncing ? 'Синхронизация…' : 'Синхронизировать'}
+          </button>
+          <button type="button" className="btn btn-light" onClick={load} disabled={loading}>
+            Обновить
+          </button>
+        </div>
+      </div>
 
-        {error && <div className="ads-error">{error}</div>}
-        {loading && <div className="ads-muted">Загрузка…</div>}
+      {error && <div className="ads-error">{error}</div>}
+      {loading && <div className="ads-muted">Загрузка…</div>}
 
-        {!loading && data && (
+      {!loading && data && (
+        <>
           <div className="ads-kpi-row">
             <div className="ads-kpi">
               <div className="ads-kpi__label">Расход</div>
@@ -131,11 +133,7 @@ export function AdsDashboard() {
               </div>
             </div>
           </div>
-        )}
-      </div>
 
-      {!loading && data && (
-        <>
           {(data.byMarketplace || []).length > 0 && (
             <div className="ads-table-wrap">
               <table className="ads-table">

@@ -12,34 +12,36 @@ export function AdsLayout() {
         title="Продвижение"
         subtitle="Кампании, ставки и бюджет Ozon, Wildberries и Яндекс.Маркет"
       />
-      <nav className="ads-tabs" aria-label="Разделы рекламы">
-        <NavLink
-          to="/ads"
-          end
-          className={({ isActive }) =>
-            `ads-tabs__link${isActive ? ' ads-tabs__link--active' : ''}`
-          }
-        >
-          Дашборд
-        </NavLink>
-        <NavLink
-          to="/ads/campaigns"
-          className={({ isActive }) =>
-            `ads-tabs__link${isActive ? ' ads-tabs__link--active' : ''}`
-          }
-        >
-          Кампании
-        </NavLink>
-        <NavLink
-          to="/ads/automation"
-          className={({ isActive }) =>
-            `ads-tabs__link${isActive ? ' ads-tabs__link--active' : ''}`
-          }
-        >
-          Автоматизация
-        </NavLink>
-      </nav>
-      <Outlet />
+      <div className="card ads-shell">
+        <nav className="ads-tabs" aria-label="Разделы рекламы">
+          <NavLink
+            to="/ads"
+            end
+            className={({ isActive }) =>
+              `ads-tabs__link${isActive ? ' ads-tabs__link--active' : ''}`
+            }
+          >
+            Дашборд
+          </NavLink>
+          <NavLink
+            to="/ads/campaigns"
+            className={({ isActive }) =>
+              `ads-tabs__link${isActive ? ' ads-tabs__link--active' : ''}`
+            }
+          >
+            Кампании
+          </NavLink>
+          <NavLink
+            to="/ads/automation"
+            className={({ isActive }) =>
+              `ads-tabs__link${isActive ? ' ads-tabs__link--active' : ''}`
+            }
+          >
+            Автоматизация
+          </NavLink>
+        </nav>
+        <Outlet />
+      </div>
     </div>
   );
 }
