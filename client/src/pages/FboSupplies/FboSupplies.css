@@ -2052,6 +2052,29 @@
   font-size: 13px;
 }
 
+.fbs-fbo-candidates__actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.fbs-fbo-candidates__note {
+  margin-bottom: 12px;
+  color: #047857;
+  font-size: 13px;
+}
+
+.fbs-fbo-candidates__mins {
+  min-width: 150px;
+  line-height: 1.35;
+}
+
+.fbs-fbo-candidates__scheme {
+  margin-top: 4px;
+  max-width: 160px;
+  height: 28px;
+}
+
 .fbs-fbo-candidates__suggest {
   font-weight: 600;
   color: #047857;

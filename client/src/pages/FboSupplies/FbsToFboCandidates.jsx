@@ -7,6 +7,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { fboSuppliesApi } from '../../services/fboSupplies.api';
+import { pricesApi } from '../../services/prices.api';
 import { Button } from '../../components/common/Button/Button';
 import { isProfileFbsToFboEnabled } from '../../utils/profileFlags.js';
 import { FboSuppliesSubNav } from './FboSuppliesSubNav.jsx';
@@ -14,6 +15,12 @@ import './FboSupplies.css';
 import './FboSuppliesSubNav.css';
 
 const MP_LABEL = { ozon: 'Ozon', wb: 'Wildberries', ym: 'Яндекс Маркет' };
+
+function formatRub(value) {
+  const n = Number(value);
+  if (!Number.isFinite(n) || n <= 0) return '—';
+  return `${Math.round(n).toLocaleString('ru-RU')} ₽`;
+}
 
 function formatDate(value) {
   if (!value) return '—';
@@ -31,6 +38,8 @@ export function FbsToFboCandidates() {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState(null);
+  const [schemeSaving, setSchemeSaving] = useState(false);
+  const [schemeMsg, setSchemeMsg] = useState(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -56,6 +65,31 @@ export function FbsToFboCandidates() {
   }, [enabled, load]);
 
   const rows = data?.rows || [];
+  const fboTargets = rows.filter(
+    (row) => row.recommendation === 'send_to_fbo' && row.priceScheme !== 'fbo'
+  );
+
+  const applyScheme = async (targets, scheme) => {
+    const items = (targets || []).map((row) => ({
+      productId: row.productId,
+      marketplace: row.marketplace,
+      activePriceScheme: scheme === 'max' ? null : scheme,
+    }));
+    if (!items.length) return;
+    setSchemeSaving(true);
+    setErr(null);
+    setSchemeMsg(null);
+    try {
+      await pricesApi.saveCommercial(items);
+      const label = scheme === 'fbo' ? 'FBO' : scheme === 'fbs' ? 'FBS' : 'максимуму из двух';
+      setSchemeMsg(`Минимум по ${label} сохранён для ${items.length} товаров`);
+      await load();
+    } catch (e) {
+      setErr(e?.response?.data?.message || e?.message || 'Не удалось сохранить схему минимума');
+    } finally {
+      setSchemeSaving(false);
+    }
+  };
 
   if (!enabled) {
     return (
@@ -79,11 +113,21 @@ export function FbsToFboCandidates() {
             Товар попадает в список после {minOrders} продаж FBS за {days} дней. Количество к поставке —
             сколько штук продано за это окно. Кластер — регион покупателей Wildberries, куда товар уезжал чаще.
             Склад приёмки выбирается уже при создании поставки. Если поставка на эту площадку уже открыта, строка не предлагается повторно.
+            Минимум на маркетплейс можно считать по FBS, по FBO или по большей из двух — отдельно для каждого товара.
           </p>
         </div>
-        <Button variant="secondary" onClick={load} disabled={loading}>
-          {loading ? 'Загрузка…' : 'Обновить'}
-        </Button>
+        <div className="fbs-fbo-candidates__actions">
+          <Button
+            variant="primary"
+            onClick={() => applyScheme(fboTargets, 'fbo')}
+            disabled={loading || schemeSaving || fboTargets.length === 0}
+          >
+            {schemeSaving ? 'Сохранение…' : 'Кандидатам минимум FBO'}
+          </Button>
+          <Button variant="secondary" onClick={load} disabled={loading || schemeSaving}>
+            {loading ? 'Загрузка…' : 'Обновить'}
+          </Button>
+        </div>
       </div>
 
       <div className="fbs-fbo-candidates__filters">
@@ -116,6 +160,7 @@ export function FbsToFboCandidates() {
       </div>
 
       {err ? <div className="fbs-fbo-candidates__error">{err}</div> : null}
+      {schemeMsg ? <div className="fbs-fbo-candidates__note">{schemeMsg}</div> : null}
 
       <div className="fbo-supplies-table-wrap">
         <table className="fbo-supplies-table fbs-fbo-candidates__table">
@@ -130,18 +175,19 @@ export function FbsToFboCandidates() {
               <th>К поставке</th>
               <th>Последняя продажа</th>
               <th>Поставщик</th>
+              <th>Минимум</th>
               <th>Решение</th>
             </tr>
           </thead>
           <tbody>
             {loading && rows.length === 0 ? (
               <tr>
-                <td colSpan={10}>Считаем продажи FBS…</td>
+                <td colSpan={11}>Считаем продажи FBS…</td>
               </tr>
             ) : null}
             {!loading && rows.length === 0 ? (
               <tr>
-                <td colSpan={10}>
+                <td colSpan={11}>
                   Нет товаров с {minOrders} продажами FBS за {days} дней. Нужен загруженный отчёт FBS в аналитике.
                 </td>
               </tr>
@@ -159,6 +205,21 @@ export function FbsToFboCandidates() {
                 <td>{row.suggestedQty}</td>
                 <td>{formatDate(row.lastSaleDate)}</td>
                 <td>{row.supplierName || '—'}</td>
+                <td className="fbs-fbo-candidates__mins">
+                  <div>FBS {formatRub(row.minPriceFbs)}</div>
+                  <div>FBO {formatRub(row.minPriceFbo)}</div>
+                  <select
+                    className="fbs-fbo-candidates__scheme"
+                    value={row.priceScheme || 'max'}
+                    disabled={schemeSaving}
+                    aria-label={`Схема минимума ${row.sku || row.productId}`}
+                    onChange={(e) => applyScheme([row], e.target.value)}
+                  >
+                    <option value="max">Макс. из двух</option>
+                    <option value="fbs">Считать по FBS</option>
+                    <option value="fbo">Считать по FBO</option>
+                  </select>
+                </td>
                 <td>
                   {row.inOpenSupply ? (
                     <Link to={`/stock-levels/fbo-supplies/${row.openSupplyId}`}>

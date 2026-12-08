@@ -9,6 +9,8 @@ import {
   resolvePushMarketplacesAllowList,
   isProductInPricePushScope,
   resolvePushFloorForMarketplace,
+  schemeWritesPrimaryMin,
+  primaryMinForActiveScheme,
 } from '../src/utils/pricePushSettings.js';
 
 describe('pricePushSettings', () => {
@@ -182,6 +184,40 @@ describe('pricePushSettings', () => {
       'ozon',
       { pushFbs: true, pushFbo: true }
     )).toBe(1100);
+  });
+
+  it('schemeWritesPrimaryMin keeps the product scheme through a full recalc', () => {
+    expect(schemeWritesPrimaryMin('ozon', 'FBS', null)).toBe(true);
+    expect(schemeWritesPrimaryMin('ozon', 'FBO', null)).toBe(false);
+    expect(schemeWritesPrimaryMin('wb', 'FBO', null)).toBe(true);
+    expect(schemeWritesPrimaryMin('ozon', 'FBO', 'fbo')).toBe(true);
+    expect(schemeWritesPrimaryMin('ozon', 'FBS', 'fbo')).toBe(false);
+    expect(schemeWritesPrimaryMin('wb', 'FBS', 'fbs')).toBe(true);
+    expect(schemeWritesPrimaryMin('wb', 'FBO', 'fbs')).toBe(false);
+  });
+
+  it('primaryMinForActiveScheme uses the product floor, or the higher one', () => {
+    expect(primaryMinForActiveScheme({
+      marketplace: 'ozon',
+      activePriceScheme: 'fbo',
+      minPrice: 933,
+      minPriceFbs: 933,
+      minPriceFbo: 763,
+    })).toBe(763);
+    expect(primaryMinForActiveScheme({
+      marketplace: 'wb',
+      activePriceScheme: 'fbs',
+      minPrice: 3005,
+      minPriceFbs: 3233,
+      minPriceFbo: 3005,
+    })).toBe(3233);
+    expect(primaryMinForActiveScheme({
+      marketplace: 'ozon',
+      activePriceScheme: null,
+      minPrice: 100,
+      minPriceFbs: 933,
+      minPriceFbo: 763,
+    })).toBe(933);
   });
 
   it('resolvePushFloorForMarketplace uses FBO on WB with legacy fallback', () => {

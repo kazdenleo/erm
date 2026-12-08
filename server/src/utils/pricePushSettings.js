@@ -585,6 +585,49 @@ export function normalizeActivePriceScheme(value) {
   return null;
 }
 
+function storedPositiveRub(value) {
+  if (value == null || value === '') return null;
+  const n = Number(value);
+  if (!Number.isFinite(n) || n <= 0) return null;
+  return n;
+}
+
+/**
+ * Писать ли эту схему в рабочую min_price.
+ * Без схемы на товаре — как раньше: Ozon/Яндекс берут FBS, Wildberries берёт FBO.
+ * Если на товаре выбрана схема, рабочий минимум обновляет только она.
+ */
+export function schemeWritesPrimaryMin(marketplace, scheme, activePriceScheme) {
+  const mp = String(marketplace || '').toLowerCase();
+  const sch = String(scheme || '').toUpperCase();
+  if (sch !== 'FBS' && sch !== 'FBO') return false;
+  const active = normalizeActivePriceScheme(activePriceScheme);
+  if (!active) {
+    return (mp === 'wb' && sch === 'FBO') || (mp !== 'wb' && sch === 'FBS');
+  }
+  return active === sch.toLowerCase();
+}
+
+/** Рабочий минимум товара: своя схема, либо большая из двух, если схема не выбрана. */
+export function primaryMinForActiveScheme({
+  marketplace,
+  activePriceScheme,
+  minPrice,
+  minPriceFbs,
+  minPriceFbo,
+} = {}) {
+  const mp = String(marketplace || '').toLowerCase();
+  const active = normalizeActivePriceScheme(activePriceScheme);
+  const fbs = storedPositiveRub(minPriceFbs);
+  const fbo = storedPositiveRub(minPriceFbo);
+  const legacy = storedPositiveRub(minPrice);
+  if (active === 'fbs') return fbs ?? (mp === 'wb' ? null : legacy);
+  if (active === 'fbo') return fbo ?? (mp === 'wb' ? legacy : null);
+  const both = [fbs, fbo].filter((n) => n != null);
+  if (both.length) return Math.max(...both);
+  return legacy;
+}
+
 /**
  * Какую мин. цену отправлять на МП по выбранным схемам (на карточке одна цена).
  * Если у товара задана active_price_scheme — только она (и только если схема включена в аккаунте).

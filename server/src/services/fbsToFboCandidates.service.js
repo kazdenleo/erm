@@ -180,12 +180,18 @@ export async function listFbsToFboCandidates({
        p.sku,
        p.name,
        p.cost,
+       pr.min_price_fbs,
+       pr.min_price_fbo,
+       pr.active_price_scheme,
        sup.name AS supplier_name,
        open_supply.id AS open_supply_id,
        open_supply.status AS open_supply_status,
        open_supply.external_shipment_number AS open_supply_number
      FROM sales
      JOIN products p ON p.id = sales.product_id
+     LEFT JOIN product_marketplace_prices pr
+       ON pr.product_id = sales.product_id
+      AND lower(trim(pr.marketplace)) = sales.marketplace
      LEFT JOIN suppliers sup ON sup.id = p.supplier_id
      LEFT JOIN LATERAL (
        SELECT fs.id, fs.status, fs.external_shipment_number
@@ -218,6 +224,12 @@ export async function listFbsToFboCandidates({
       suggestedQty: Math.max(Number(row.qty) || 0, 1),
       lastSaleDate: row.last_sale_date,
       cost: row.cost != null ? Number(row.cost) : null,
+      minPriceFbs: row.min_price_fbs != null ? Number(row.min_price_fbs) : null,
+      minPriceFbo: row.min_price_fbo != null ? Number(row.min_price_fbo) : null,
+      priceScheme:
+        row.active_price_scheme === 'fbs' || row.active_price_scheme === 'fbo'
+          ? row.active_price_scheme
+          : null,
       inOpenSupply: inSupply,
       openSupplyId: inSupply ? Number(row.open_supply_id) : null,
       openSupplyStatus: inSupply ? row.open_supply_status : null,

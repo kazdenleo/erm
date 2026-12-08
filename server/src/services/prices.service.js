@@ -4549,6 +4549,31 @@ class PricesService {
         if (scheme !== undefined) {
           sets.push(`active_price_scheme = $${i++}`);
           params.push(scheme);
+          try {
+            const floors = await query(
+              `SELECT min_price, min_price_fbs, min_price_fbo
+               FROM product_marketplace_prices
+               WHERE product_id = $1 AND marketplace = $2`,
+              [productId, marketplace]
+            );
+            const row = floors.rows?.[0];
+            if (row) {
+              const { primaryMinForActiveScheme } = await import('../utils/pricePushSettings.js');
+              const nextMin = primaryMinForActiveScheme({
+                marketplace,
+                activePriceScheme: scheme,
+                minPrice: row.min_price,
+                minPriceFbs: row.min_price_fbs,
+                minPriceFbo: row.min_price_fbo,
+              });
+              if (nextMin != null) {
+                sets.push(`min_price = $${i++}`);
+                params.push(Number(nextMin).toFixed(2));
+              }
+            }
+          } catch (floorErr) {
+            if (!String(floorErr?.message || '').includes('min_price_f')) throw floorErr;
+          }
         }
       }
       if (!sets.length) continue;
@@ -4758,11 +4783,32 @@ class PricesService {
       ? scheme.toLowerCase()
       : null;
 
+    let activePriceScheme = null;
+    if (scheme === 'FBS' || scheme === 'FBO') {
+      try {
+        const schemeRow = await query(
+          `SELECT active_price_scheme
+           FROM product_marketplace_prices
+           WHERE product_id = $1 AND marketplace = $2`,
+          [productId, marketplace]
+        );
+        activePriceScheme = schemeRow.rows?.[0]?.active_price_scheme ?? null;
+      } catch (schemeErr) {
+        if (!String(schemeErr?.message || '').includes('active_price_scheme')) throw schemeErr;
+      }
+    }
+    const { schemeWritesPrimaryMin } = await import('../utils/pricePushSettings.js');
+    const writePrimary =
+      alsoPrimary &&
+      (scheme === 'FBS' || scheme === 'FBO'
+        ? schemeWritesPrimaryMin(marketplace, scheme, activePriceScheme)
+        : isPrimaryScheme);
+
     try {
       if (scheme === 'FBS' || scheme === 'FBO') {
         const priceCol = scheme === 'FBS' ? 'min_price_fbs' : 'min_price_fbo';
         const detailsCol = scheme === 'FBS' ? 'calculation_details_fbs' : 'calculation_details_fbo';
-        if (alsoPrimary && isPrimaryScheme) {
+        if (writePrimary) {
           await query(
             `INSERT INTO product_marketplace_prices
                (product_id, marketplace, min_price, calculation_details, ${priceCol}, ${detailsCol}, updated_at)
