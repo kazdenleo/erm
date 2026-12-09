@@ -14,12 +14,34 @@ import { FboSuppliesSubNav } from './FboSuppliesSubNav.jsx';
 import './FboSupplies.css';
 import './FboSuppliesSubNav.css';
 
-const MP_LABEL = { ozon: 'Ozon', wb: 'Wildberries', ym: 'Яндекс Маркет' };
+const MP_CHIPS = [
+  { id: '', label: 'Все' },
+  { id: 'ozon', label: 'Ozon' },
+  { id: 'wb', label: 'Wildberries' },
+  { id: 'ym', label: 'Яндекс Маркет' },
+];
+
+const MP_BADGE = { ozon: 'OZ', wb: 'WB', ym: 'YM' };
 
 function formatRub(value) {
   const n = Number(value);
   if (!Number.isFinite(n) || n <= 0) return '—';
   return `${Math.round(n).toLocaleString('ru-RU')} ₽`;
+}
+
+function workingFloor(row) {
+  if (row.priceScheme === 'fbs' || row.priceScheme === 'fbo') return row.priceScheme;
+  const fbs = Number(row.minPriceFbs);
+  const fbo = Number(row.minPriceFbo);
+  const fbsOk = Number.isFinite(fbs) && fbs > 0;
+  const fboOk = Number.isFinite(fbo) && fbo > 0;
+  if (fbsOk && fboOk) {
+    if (fbs === fbo) return 'both';
+    return fbs > fbo ? 'fbs' : 'fbo';
+  }
+  if (fbsOk) return 'fbs';
+  if (fboOk) return 'fbo';
+  return null;
 }
 
 function formatDate(value) {
@@ -95,145 +117,204 @@ export function FbsToFboCandidates() {
     return (
       <div className="fbo-supplies-page">
         <FboSuppliesSubNav />
-        <h1 className="fbo-supplies-page__title">С FBS на склад</h1>
-        <p className="fbs-fbo-candidates__lead">
-          Раздел доступен только аккаунту «Автолюбитель» и только когда суперадминистратор включил его в настройках аккаунта.
+        <p className="fbo-forecast-note">
+          Раздел доступен аккаунту «Автолюбитель», когда суперадминистратор включил его в настройках аккаунта.
         </p>
       </div>
     );
   }
 
+  const suggestCount = data?.suggestCount ?? 0;
+
   return (
     <div className="fbo-supplies-page">
       <FboSuppliesSubNav />
-      <div className="fbs-fbo-candidates__head">
-        <div>
-          <h1 className="fbo-supplies-page__title">С FBS на склад</h1>
-          <p className="fbs-fbo-candidates__lead">
-            Товар попадает в список после {minOrders} продаж FBS за {days} дней. Количество к поставке —
-            сколько штук продано за это окно. Кластер — регион покупателей Wildberries, куда товар уезжал чаще.
-            Склад приёмки выбирается уже при создании поставки. Если поставка на эту площадку уже открыта, строка не предлагается повторно.
-            Минимум на маркетплейс можно считать по FBS, по FBO или по большей из двух — отдельно для каждого товара.
-          </p>
+
+      <div className="fbo-supplies-toolbar">
+        <div className="fbo-forecast-period-chips" role="tablist" aria-label="Площадка">
+          {MP_CHIPS.map((mp) => (
+            <button
+              key={mp.id || 'all'}
+              type="button"
+              role="tab"
+              aria-selected={marketplace === mp.id}
+              className={`fbo-forecast-period-chip${marketplace === mp.id ? ' is-active' : ''}`}
+              disabled={loading || schemeSaving}
+              onClick={() => {
+                if (mp.id !== marketplace) setMarketplace(mp.id);
+              }}
+            >
+              {mp.label}
+            </button>
+          ))}
         </div>
-        <div className="fbs-fbo-candidates__actions">
-          <Button
-            variant="primary"
-            onClick={() => applyScheme(fboTargets, 'fbo')}
-            disabled={loading || schemeSaving || fboTargets.length === 0}
-          >
-            {schemeSaving ? 'Сохранение…' : 'Кандидатам минимум FBO'}
-          </Button>
-          <Button variant="secondary" onClick={load} disabled={loading || schemeSaving}>
-            {loading ? 'Загрузка…' : 'Обновить'}
-          </Button>
-        </div>
+        <div className="fbo-supplies-toolbar__spacer" />
+        <Button
+          variant="primary"
+          onClick={() => applyScheme(fboTargets, 'fbo')}
+          disabled={loading || schemeSaving || fboTargets.length === 0}
+        >
+          {schemeSaving ? 'Сохранение…' : 'Кандидатам минимум FBO'}
+        </Button>
+        <Button variant="secondary" onClick={load} disabled={loading || schemeSaving}>
+          {loading ? 'Загрузка…' : 'Обновить'}
+        </Button>
       </div>
 
-      <div className="fbs-fbo-candidates__filters">
+      {err ? (
+        <div className="alert alert-danger" role="alert">
+          {err}
+        </div>
+      ) : null}
+      {schemeMsg ? <div className="fbs-fbo-candidates__note">{schemeMsg}</div> : null}
+
+      <div className="fbo-forecast-meta">
+        <span>
+          Окно: <strong>{days} дн.</strong>
+        </span>
+        <span>
+          От <strong>{minOrders}</strong> продаж FBS
+        </span>
+        <span>
+          В списке: <strong>{rows.length}</strong>
+        </span>
+        <span>
+          К поставке: <strong>{suggestCount}</strong>
+        </span>
+      </div>
+
+      <div className="fbo-forecast-filters">
         <label>
           Окно, дней
-          <select value={days} onChange={(e) => setDays(Number(e.target.value))}>
+          <select
+            className="form-select form-select-sm"
+            value={days}
+            onChange={(e) => setDays(Number(e.target.value))}
+          >
             <option value={14}>14</option>
             <option value={30}>30</option>
           </select>
         </label>
         <label>
           Минимум заказов
-          <select value={minOrders} onChange={(e) => setMinOrders(Number(e.target.value))}>
+          <select
+            className="form-select form-select-sm"
+            value={minOrders}
+            onChange={(e) => setMinOrders(Number(e.target.value))}
+          >
             <option value={2}>2</option>
             <option value={3}>3</option>
           </select>
         </label>
-        <label>
-          Площадка
-          <select value={marketplace} onChange={(e) => setMarketplace(e.target.value)}>
-            <option value="">Все</option>
-            <option value="ozon">Ozon</option>
-            <option value="wb">Wildberries</option>
-            <option value="ym">Яндекс Маркет</option>
-          </select>
-        </label>
-        <span className="fbs-fbo-candidates__count">
-          К поставке: {data?.suggestCount ?? 0}
-        </span>
       </div>
 
-      {err ? <div className="fbs-fbo-candidates__error">{err}</div> : null}
-      {schemeMsg ? <div className="fbs-fbo-candidates__note">{schemeMsg}</div> : null}
+      {loading && rows.length === 0 ? (
+        <p className="text-muted">Считаем продажи FBS…</p>
+      ) : !loading && rows.length === 0 ? (
+        <p className="text-muted">
+          Нет товаров с {minOrders} продажами FBS за {days} дней. Нужен загруженный отчёт FBS в аналитике.
+        </p>
+      ) : (
+        <div className="fbo-forecast-table-wrap">
+          <table className="fbo-forecast-table">
+            <thead>
+              <tr>
+                <th>Артикул</th>
+                <th className="fbo-forecast-col-name">Товар</th>
+                <th>МП</th>
+                <th>Кластер</th>
+                <th className="num">Заказы</th>
+                <th className="num">Штук</th>
+                <th className="num">К поставке</th>
+                <th>Продажа</th>
+                <th>Поставщик</th>
+                <th>Минимум</th>
+                <th>Статус</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((row) => {
+                const floor = workingFloor(row);
+                const scheme = row.priceScheme || 'max';
+                return (
+                  <tr key={`${row.marketplace}-${row.productId}`}>
+                    <td className="fbs-fbo-candidates__sku">{row.sku || '—'}</td>
+                    <td className="fbo-forecast-col-name">
+                      <div className="fbo-forecast-name" title={row.name || undefined}>
+                        {row.name || '—'}
+                      </div>
+                    </td>
+                    <td>
+                      <span className={`mp-badge ${row.marketplace}`} title={MP_CHIPS.find((c) => c.id === row.marketplace)?.label}>
+                        {MP_BADGE[row.marketplace] || row.marketplace}
+                      </span>
+                    </td>
+                    <td className="fbs-fbo-candidates__cluster" title={row.clusterHint || undefined}>
+                      {row.cluster || '—'}
+                    </td>
+                    <td className="num">{row.ordersCount}</td>
+                    <td className="num">{row.qty}</td>
+                    <td className="num fbo-forecast-supply-cell">{row.suggestedQty}</td>
+                    <td>{formatDate(row.lastSaleDate)}</td>
+                    <td className="fbs-fbo-candidates__supplier">{row.supplierName || '—'}</td>
+                    <td className="fbs-fbo-candidates__mins">
+                      <div
+                        className="fbs-fbo-candidates__scheme"
+                        role="group"
+                        aria-label={`Схема минимума ${row.sku || row.productId}`}
+                      >
+                        {[
+                          ['max', 'макс'],
+                          ['fbs', 'FBS'],
+                          ['fbo', 'FBO'],
+                        ].map(([value, label]) => (
+                          <button
+                            key={value}
+                            type="button"
+                            className={scheme === value ? 'is-on' : ''}
+                            disabled={schemeSaving}
+                            onClick={() => {
+                              if (scheme !== value) applyScheme([row], value);
+                            }}
+                          >
+                            {label}
+                          </button>
+                        ))}
+                      </div>
+                      <div className="fbs-fbo-candidates__min-lines">
+                        <span className={floor === 'fbs' || floor === 'both' ? 'is-on' : ''}>
+                          FBS {formatRub(row.minPriceFbs)}
+                        </span>
+                        <span className={floor === 'fbo' || floor === 'both' ? 'is-on' : ''}>
+                          FBO {formatRub(row.minPriceFbo)}
+                        </span>
+                      </div>
+                    </td>
+                    <td>
+                      {row.inOpenSupply ? (
+                        <Link
+                          className="fbs-fbo-candidates__supply-link"
+                          to={`/stock-levels/fbo-supplies/${row.openSupplyId}`}
+                        >
+                          В поставке {row.openSupplyNumber || `#${row.openSupplyId}`}
+                        </Link>
+                      ) : (
+                        <span className="fbo-status-badge fbo-status-badge--ready_for_supply">К поставке</span>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
 
-      <div className="fbo-supplies-table-wrap">
-        <table className="fbo-supplies-table fbs-fbo-candidates__table">
-          <thead>
-            <tr>
-              <th>Артикул</th>
-              <th>Товар</th>
-              <th>Площадка</th>
-              <th>Кластер</th>
-              <th>Заказы</th>
-              <th>Штук</th>
-              <th>К поставке</th>
-              <th>Последняя продажа</th>
-              <th>Поставщик</th>
-              <th>Минимум</th>
-              <th>Решение</th>
-            </tr>
-          </thead>
-          <tbody>
-            {loading && rows.length === 0 ? (
-              <tr>
-                <td colSpan={11}>Считаем продажи FBS…</td>
-              </tr>
-            ) : null}
-            {!loading && rows.length === 0 ? (
-              <tr>
-                <td colSpan={11}>
-                  Нет товаров с {minOrders} продажами FBS за {days} дней. Нужен загруженный отчёт FBS в аналитике.
-                </td>
-              </tr>
-            ) : null}
-            {rows.map((row) => (
-              <tr key={`${row.marketplace}-${row.productId}`}>
-                <td>{row.sku || '—'}</td>
-                <td>{row.name || '—'}</td>
-                <td>{MP_LABEL[row.marketplace] || row.marketplace}</td>
-                <td className="fbs-fbo-candidates__cluster" title={row.clusterHint || undefined}>
-                  {row.cluster || '—'}
-                </td>
-                <td>{row.ordersCount}</td>
-                <td>{row.qty}</td>
-                <td>{row.suggestedQty}</td>
-                <td>{formatDate(row.lastSaleDate)}</td>
-                <td>{row.supplierName || '—'}</td>
-                <td className="fbs-fbo-candidates__mins">
-                  <div>FBS {formatRub(row.minPriceFbs)}</div>
-                  <div>FBO {formatRub(row.minPriceFbo)}</div>
-                  <select
-                    className="fbs-fbo-candidates__scheme"
-                    value={row.priceScheme || 'max'}
-                    disabled={schemeSaving}
-                    aria-label={`Схема минимума ${row.sku || row.productId}`}
-                    onChange={(e) => applyScheme([row], e.target.value)}
-                  >
-                    <option value="max">Макс. из двух</option>
-                    <option value="fbs">Считать по FBS</option>
-                    <option value="fbo">Считать по FBO</option>
-                  </select>
-                </td>
-                <td>
-                  {row.inOpenSupply ? (
-                    <Link to={`/stock-levels/fbo-supplies/${row.openSupplyId}`}>
-                      Уже в поставке {row.openSupplyNumber || `#${row.openSupplyId}`}
-                    </Link>
-                  ) : (
-                    <span className="fbs-fbo-candidates__suggest">Отправить на склад</span>
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      <p className="fbo-forecast-note">
+        В список попадают товары с продажами FBS за окно, по которым ещё нет открытой поставки.
+        К поставке — штуки за это окно. Кластер есть у Wildberries: регион, куда товар уезжал чаще.
+        Минимум на площадку считается по FBS, по FBO или по большей из двух.
+      </p>
     </div>
   );
 }
