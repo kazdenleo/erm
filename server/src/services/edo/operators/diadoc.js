@@ -34,9 +34,10 @@ function diadocApiClientId(cfg) {
 }
 
 function authHeader(clientId, token) {
-  const id = encodeURIComponent(String(clientId || '').trim());
+  const id = String(clientId || '').trim();
   if (!token) return `DiadocAuth ddauth_api_client_id=${id}`;
-  return `DiadocAuth ddauth_api_client_id=${id},ddauth_token=${encodeURIComponent(token)}`;
+  // Токен — base64 с «+/=». Кодировать его нельзя: Диадок отвечает Invalid auth token.
+  return `DiadocAuth ddauth_api_client_id=${id},ddauth_token=${String(token).trim()}`;
 }
 
 async function authenticate(cfg) {
