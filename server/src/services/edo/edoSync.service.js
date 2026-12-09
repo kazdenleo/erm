@@ -154,6 +154,7 @@ export async function testOrganizationConnection(operatorCode, { profileId, orga
     const result = await adapter.testConnection(cfg);
     const patch = {
       last_test_at: new Date().toISOString(),
+      last_test_ok: true,
       last_test_message: result.message || 'Подключение установлено',
       last_error: null,
     };
@@ -163,6 +164,7 @@ export async function testOrganizationConnection(operatorCode, { profileId, orga
   } catch (err) {
     await persistConnectionConfig(row, {
       last_test_at: new Date().toISOString(),
+      last_test_ok: false,
       last_test_message: err.message,
       last_error: err.message,
     });

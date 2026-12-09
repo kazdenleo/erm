@@ -138,7 +138,15 @@ describe('edo public config', () => {
       password: 'secret-pass',
       api_client_id: 'client-1234',
     });
-    expect(pub.configured).toBe(true);
+    expect(pub.credentials_complete).toBe(true);
+    expect(pub.configured).toBe(false);
+    const checked = toPublicEdoConfig('edo_diadoc', {
+      login: 'box',
+      password: 'secret-pass',
+      api_client_id: 'client-1234',
+      last_test_ok: true,
+    });
+    expect(checked.configured).toBe(true);
     expect(pub.login).toBe('box');
     expect(pub.password).toBeUndefined();
     expect(pub.password_set).toBe(true);

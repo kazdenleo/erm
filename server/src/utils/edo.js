@@ -129,6 +129,20 @@ export function trimBaseUrl(value, fallback) {
   return raw.replace(/\/+$/, '');
 }
 
+export function edoCredentialsComplete(operatorId, cfg) {
+  const c = cfg && typeof cfg === 'object' ? cfg : {};
+  const login = String(c.login || '').trim();
+  const password = String(c.password || '').trim();
+  const apiKey = String(c.api_key || '').trim();
+  const apiClientId = String(c.api_client_id || '').trim();
+  const integratorId = String(c.integrator_id || '').trim();
+  if (operatorId === 'diadoc') return Boolean(apiClientId && login && password);
+  if (operatorId === 'sbis') return Boolean(login && password);
+  if (operatorId === 'taxcom') return Boolean(integratorId && login && password);
+  if (operatorId === 'astral') return Boolean(apiKey || (login && password));
+  return false;
+}
+
 export function toPublicEdoConfig(operatorCode, config) {
   const id = operatorIdFromCode(operatorCode);
   const meta = EDO_OPERATORS[id] || null;
@@ -139,14 +153,14 @@ export function toPublicEdoConfig(operatorCode, config) {
   const apiClientId = String(cfg.api_client_id || '').trim();
   const integratorId = String(cfg.integrator_id || '').trim();
   const appClientId = String(cfg.app_client_id || '').trim();
-  const configured = Boolean(
-    login || password || apiKey || apiClientId || integratorId
-  );
+  const credentialsComplete = edoCredentialsComplete(id, cfg);
+  const configured = credentialsComplete && cfg.last_test_ok === true;
   return {
     operator: id || null,
     name: meta?.name || '',
     code: meta?.code || '',
     configured,
+    credentials_complete: credentialsComplete,
     is_active: cfg.is_active !== false,
     login,
     password_set: Boolean(password),

@@ -236,6 +236,12 @@ export function tokenExpiryIso(token) {
   return new Date(exp * 1000).toISOString();
 }
 
+function isExpiryPast(iso, nowMs = Date.now()) {
+  if (!iso) return false;
+  const ts = new Date(iso).getTime();
+  return Number.isFinite(ts) && ts <= nowMs;
+}
+
 export function isTokenExpired(token, nowMs = Date.now()) {
   const payload = parseJwtPayload(token);
   const exp = payload?.exp != null ? Number(payload.exp) : NaN;
@@ -292,6 +298,7 @@ export function toPublicChestnyZnakConfig(config) {
       : [],
     operations: normalizeOperations(cfg.operations),
     operationOptions: CHESTNY_ZNAK_OPERATIONS,
+    configured: Boolean(token) && !isTokenExpired(token) && !isExpiryPast(expiresAt),
     token_set: Boolean(token),
     token_preview: token ? `••••${last4}` : '',
     token_expires_at: expiresAt || null,

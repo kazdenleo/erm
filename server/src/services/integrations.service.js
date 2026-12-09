@@ -1647,10 +1647,7 @@ class IntegrationsService {
           other[code] = toPublicEdoConfig(code, row.config || {});
           return;
         }
-        other[code] = {
-          ...toPublicChestnyZnakConfig(row.config || {}),
-          configured: true,
-        };
+        other[code] = toPublicChestnyZnakConfig(row.config || {});
       });
 
       if (profileId != null && profileId !== '') {

@@ -84,6 +84,7 @@ describe('chestnyZnak utils', () => {
     });
     expect(pub.token).toBeUndefined();
     expect(pub.token_set).toBe(true);
+    expect(pub.configured).toBe(true);
     expect(pub.token_preview).toMatch(/^••••/);
     expect(pub.sandbox).toBe(true);
     expect(pub.product_groups).toEqual(['tires']);

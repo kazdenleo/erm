@@ -459,10 +459,10 @@ export function Integrations() {
               {item.ready && String(item.id).startsWith('edo_') && configs.other?.[item.id]?.configured && (
                 <span className="integration-badge integration-badge--ok">Подключено</span>
               )}
-              {item.ready && item.id === 'chestny_znak' && configs.other?.chestny_znak?.token_set && (
+              {item.ready && item.id === 'chestny_znak' && configs.other?.chestny_znak?.configured && (
                 <span className="integration-badge integration-badge--ok">Подключено</span>
               )}
-              {item.ready && item.id === 'gigachat' && configs.other?.gigachat?.configured && (
+              {item.ready && item.id === 'gigachat' && configs.other?.gigachat?.connected && (
                 <span className="integration-badge integration-badge--ok">Подключено</span>
               )}
             </button>

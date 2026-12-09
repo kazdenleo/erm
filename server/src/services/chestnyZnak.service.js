@@ -81,10 +81,7 @@ class ChestnyZnakService {
       }
       throw err;
     }
-    return {
-      ...toPublicChestnyZnakConfig(parseIntegrationConfig(row?.config)),
-      configured: Boolean(row),
-    };
+    return toPublicChestnyZnakConfig(parseIntegrationConfig(row?.config));
   }
 
   async saveConfig(body, { profileId, organizationId } = {}) {

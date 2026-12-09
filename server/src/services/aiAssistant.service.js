@@ -8,6 +8,7 @@ import { gigachatChatCompletions, gigachatListModels } from './gigachat.client.j
 import {
   assertAiReady,
   mergeAiSettings,
+  parseAiSettings,
   toPublicAiSettings,
   aiHttpError,
 } from '../utils/aiSettings.js';
@@ -261,17 +262,31 @@ class AiAssistantService {
   }
 
   async testConnection(profileId) {
+    const repo = repositoryFactory.getProfilesRepository();
     const row = await this._loadProfile(profileId);
-    const settings = assertAiReady(row.ai_settings ?? row.aiSettings);
-    const models = await gigachatListModels(settings);
-    const ids = (models?.data || []).map((m) => m.id || m).filter(Boolean);
-    return {
-      ok: true,
-      message: ids.length
-        ? `Подключение успешно. Доступны модели: ${ids.slice(0, 8).join(', ')}`
-        : 'Подключение успешно.',
-      models: ids,
-    };
+    const raw = row.ai_settings ?? row.aiSettings;
+    try {
+      const settings = assertAiReady(raw);
+      const models = await gigachatListModels(settings);
+      const ids = (models?.data || []).map((m) => m.id || m).filter(Boolean);
+      const next = parseAiSettings(raw);
+      next.verified = true;
+      await repo.update(profileId, { ai_settings: next });
+      return {
+        ok: true,
+        message: ids.length
+          ? `Подключение успешно. Доступны модели: ${ids.slice(0, 8).join(', ')}`
+          : 'Подключение успешно.',
+        models: ids,
+      };
+    } catch (err) {
+      if (parseAiSettings(raw).credentials) {
+        const next = parseAiSettings(raw);
+        next.verified = false;
+        await repo.update(profileId, { ai_settings: next });
+      }
+      throw err;
+    }
   }
 
   async _runTool(name, args, { profileId, pageContext }) {

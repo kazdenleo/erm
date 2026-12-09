@@ -115,6 +115,7 @@ export function parseAiSettings(raw) {
     model,
     apiBase,
     enabled,
+    verified: src.verified === true,
     editorTemplates: normalizeAiEditorTemplates(src.editorTemplates ?? src.editor_templates),
   };
 }
@@ -125,6 +126,7 @@ export function toPublicAiSettings(raw) {
   return {
     provider: AI_PROVIDER_GIGACHAT,
     configured: credentialsSet,
+    connected: credentialsSet && s.verified === true,
     credentialsSet,
     credentials: credentialsSet ? CREDENTIALS_PLACEHOLDER : '',
     enabled: credentialsSet ? s.enabled : false,
@@ -171,6 +173,7 @@ export function mergeAiSettings(existingRaw, incoming = {}) {
         key = Buffer.from(key, 'utf8').toString('base64');
       }
       next.credentials = key;
+      if (key !== existing.credentials) next.verified = false;
     }
   }
   if (incoming.editorTemplates !== undefined || incoming.editor_templates !== undefined) {
