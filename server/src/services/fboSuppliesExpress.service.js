@@ -10,6 +10,10 @@ import fboSuppliesPackingService from './fboSuppliesPacking.service.js';
 import fboSupplyReserveService from './fboSupplyReserve.service.js';
 import purchasesService from './purchases.service.js';
 import { looksLikeCis } from '../utils/chestnyZnak.js';
+import {
+  isExpressBlockedByPackedAhead,
+  packingNotCollectedMessage,
+} from '../utils/fboPackingCollectGate.js';
 
 function normalizeBarcode(v) {
   return String(v || '').trim();
@@ -207,33 +211,47 @@ class FboSuppliesExpressService {
     const planned = Math.max(0, parseInt(resolved.item.quantity, 10) || 0);
     const collected = Math.max(0, parseInt(resolved.item.collected_quantity, 10) || 0);
 
-    // Предпроверка overage упаковки — до приёмки/сборки.
-    if (!allowOverage) {
-      const packedR = await query(
-        `SELECT COALESCE(SUM(cc.quantity), 0)::int AS packed
-         FROM fbo_supply_cargo_contents cc
-         INNER JOIN fbo_supply_cargo_units cu ON cu.id = cc.cargo_unit_id
-         WHERE cu.fbo_supply_id = $1 AND cc.fbo_supply_item_id = $2`,
-        [supplyId, itemId]
+    // До приёмки и сборки: не увеличивать «собрано», если коробка уже впереди
+    // и этот скан (сборка + упаковка) разрыв не закроет.
+    const packedR = await query(
+      `SELECT COALESCE(SUM(cc.quantity), 0)::int AS packed
+       FROM fbo_supply_cargo_contents cc
+       INNER JOIN fbo_supply_cargo_units cu ON cu.id = cc.cargo_unit_id
+       WHERE cu.fbo_supply_id = $1 AND cc.fbo_supply_item_id = $2`,
+      [supplyId, itemId]
+    );
+    const packed = Math.max(0, Number(packedR.rows?.[0]?.packed) || 0);
+    const itemLabel =
+      resolved.item.product_name || resolved.item.name || resolved.item.sku || 'товар';
+    if (isExpressBlockedByPackedAhead(packed, collected)) {
+      const err = new Error(packingNotCollectedMessage(itemLabel, packed, collected));
+      err.statusCode = 409;
+      err.code = 'PACKING_NOT_COLLECTED';
+      err.details = {
+        supplyItemId: itemId,
+        productName: itemLabel,
+        sku: resolved.item.sku || null,
+        planned,
+        packed,
+        collected,
+      };
+      throw err;
+    }
+
+    if (!allowOverage && packed >= planned) {
+      const err = new Error(
+        `Лишний товар: «${itemLabel}». В поставке ${planned} шт., уже упаковано ${packed} шт. Добавить ещё 1 шт.?`
       );
-      const packed = Math.max(0, Number(packedR.rows?.[0]?.packed) || 0);
-      if (packed >= planned) {
-        const name =
-          resolved.item.product_name || resolved.item.name || resolved.item.sku || 'товар';
-        const err = new Error(
-          `Лишний товар: «${name}». В поставке ${planned} шт., уже упаковано ${packed} шт. Добавить ещё 1 шт.?`
-        );
-        err.statusCode = 409;
-        err.code = 'PACKING_OVERAGE';
-        err.details = {
-          supplyItemId: itemId,
-          productName: name,
-          sku: resolved.item.sku || null,
-          planned,
-          packed,
-        };
-        throw err;
-      }
+      err.statusCode = 409;
+      err.code = 'PACKING_OVERAGE';
+      err.details = {
+        supplyItemId: itemId,
+        productName: itemLabel,
+        sku: resolved.item.sku || null,
+        planned,
+        packed,
+      };
+      throw err;
     }
 
     let received = false;

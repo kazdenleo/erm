@@ -23,6 +23,10 @@ import {
   ozonPlacementZonesConflict,
 } from '../constants/ozonPlacementZones.js';
 import { looksLikeCis, productLookupCodesFromScan } from '../utils/chestnyZnak.js';
+import {
+  isPackingBlockedByCollect,
+  packingNotCollectedMessage,
+} from '../utils/fboPackingCollectGate.js';
 import { findProductIdByScanCode } from '../utils/scanProductLookup.js';
 import chestnyZnakOps from './chestnyZnakOps.service.js';
 import { formatCargoBarcodeLabel, normalizeWbCargoQrPayload } from '../utils/wbCargoQr.js';
@@ -827,33 +831,61 @@ class FboSuppliesPackingService {
         }
       }
 
-      if (!allowOverage) {
-        const packedR = await query(
-          `SELECT COALESCE(SUM(cc.quantity), 0)::int AS packed
-           FROM fbo_supply_cargo_contents cc
-           INNER JOIN fbo_supply_cargo_units cu ON cu.id = cc.cargo_unit_id
-           WHERE cu.fbo_supply_id = $1 AND cc.fbo_supply_item_id = $2`,
-          [supplyId, supplyItem.id]
+      const packStatsR = await query(
+        `SELECT
+           COALESCE((
+             SELECT SUM(cc.quantity)::int
+             FROM fbo_supply_cargo_contents cc
+             INNER JOIN fbo_supply_cargo_units cu ON cu.id = cc.cargo_unit_id
+             WHERE cu.fbo_supply_id = $1 AND cc.fbo_supply_item_id = i.id
+           ), 0)::int AS packed,
+           COALESCE(i.collected_quantity, 0)::int AS collected,
+           COALESCE(i.quantity, 0)::int AS planned
+         FROM fbo_supply_items i
+         WHERE i.id = $2 AND i.fbo_supply_id = $1`,
+        [supplyId, supplyItem.id]
+      );
+      const packed = Math.max(0, Number(packStatsR.rows?.[0]?.packed) || 0);
+      const collected = Math.max(0, Number(packStatsR.rows?.[0]?.collected) || 0);
+      const planned = Math.max(
+        0,
+        Number(packStatsR.rows?.[0]?.planned ?? supplyItem.quantity) || 0
+      );
+      const itemLabel = supplyItem.product_name || supplyItem.name || supplyItem.sku || 'товар';
+      // Упаковка не обгоняет сборку. allowOverage это не снимает: лишняя штука
+      // сверх плана тоже сначала должна быть отмечена собранной.
+      // Экспресс пишет сборку до этого скана, поэтому собранная только что единица проходит.
+      if (isPackingBlockedByCollect(packed, collected)) {
+        const err = new Error(packingNotCollectedMessage(itemLabel, packed, collected));
+        err.statusCode = 409;
+        err.code = 'PACKING_NOT_COLLECTED';
+        err.details = {
+          supplyItemId: supplyItem.id,
+          productName: itemLabel,
+          sku: supplyItem.sku || null,
+          barcode: supplyItem.barcode || code,
+          planned,
+          packed,
+          collected,
+        };
+        throw err;
+      }
+
+      if (!allowOverage && packed >= planned) {
+        const err = new Error(
+          `Лишний товар: «${itemLabel}». В поставке ${planned} шт., уже упаковано ${packed} шт. Добавить ещё 1 шт.?`
         );
-        const packed = Math.max(0, Number(packedR.rows?.[0]?.packed) || 0);
-        const planned = Math.max(0, Number(supplyItem.quantity) || 0);
-        if (packed >= planned) {
-          const name = supplyItem.product_name || supplyItem.name || supplyItem.sku || 'товар';
-          const err = new Error(
-            `Лишний товар: «${name}». В поставке ${planned} шт., уже упаковано ${packed} шт. Добавить ещё 1 шт.?`
-          );
-          err.statusCode = 409;
-          err.code = 'PACKING_OVERAGE';
-          err.details = {
-            supplyItemId: supplyItem.id,
-            productName: name,
-            sku: supplyItem.sku || null,
-            barcode: supplyItem.barcode || code,
-            planned,
-            packed,
-          };
-          throw err;
-        }
+        err.statusCode = 409;
+        err.code = 'PACKING_OVERAGE';
+        err.details = {
+          supplyItemId: supplyItem.id,
+          productName: itemLabel,
+          sku: supplyItem.sku || null,
+          barcode: supplyItem.barcode || code,
+          planned,
+          packed,
+        };
+        throw err;
       }
 
       const upsert = await query(
