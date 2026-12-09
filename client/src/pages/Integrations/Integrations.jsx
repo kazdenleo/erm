@@ -56,6 +56,42 @@ function isMaskedSecret(value) {
   return s.startsWith(SECRET_MASK_PREFIX) || s.startsWith('***MASKED***');
 }
 
+function hasSavedValue(value) {
+  return String(value ?? '').trim() !== '';
+}
+
+function marketplaceConfigReady(type, cfg) {
+  const c = cfg && typeof cfg === 'object' ? cfg : {};
+  if (type === 'ozon') {
+    return hasSavedValue(c.client_id || c.clientId) && hasSavedValue(c.api_key || c.apiKey);
+  }
+  if (type === 'wildberries') return hasSavedValue(c.api_key || c.apiKey);
+  if (type === 'yandex') {
+    return hasSavedValue(c.api_key || c.apiKey) && hasSavedValue(c.campaign_id || c.campaignId);
+  }
+  return false;
+}
+
+function marketplaceConnected(type, cabinets, config) {
+  const fromCabinet = (cabinets || []).some((cab) => {
+    if (cab?.marketplace_type !== type) return false;
+    if (cab.is_active === false) return false;
+    return marketplaceConfigReady(type, cab.config);
+  });
+  return fromCabinet || marketplaceConfigReady(type, config);
+}
+
+function supplierConnected(type, cfg) {
+  const c = cfg && typeof cfg === 'object' ? cfg : {};
+  if (type === 'mikado') return hasSavedValue(c.user_id) && hasSavedValue(c.password);
+  if (type === 'moskvorechie') {
+    const portal = c.portalApiKey || c.portal_api_key || c.password;
+    const orders = c.apiKey || c.v1ApiKey || c.api_key;
+    return hasSavedValue(c.user_id) && (hasSavedValue(portal) || hasSavedValue(orders));
+  }
+  return false;
+}
+
 function maskedSecretTail(value) {
   if (!isMaskedSecret(value)) return '';
   const s = String(value);
@@ -455,6 +491,12 @@ export function Integrations() {
               <span className="integration-card__name">{item.name}</span>
               {!item.ready && (
                 <span className="integration-badge integration-badge--soon">В разработке</span>
+              )}
+              {item.ready && activeTab === 'marketplaces' && marketplaceConnected(item.id, cabinets, configs.marketplaces?.[item.id]) && (
+                <span className="integration-badge integration-badge--ok">Подключено</span>
+              )}
+              {item.ready && activeTab === 'suppliers' && supplierConnected(item.id, configs.suppliers?.[item.id]) && (
+                <span className="integration-badge integration-badge--ok">Подключено</span>
               )}
               {item.ready && String(item.id).startsWith('edo_') && configs.other?.[item.id]?.configured && (
                 <span className="integration-badge integration-badge--ok">Подключено</span>
