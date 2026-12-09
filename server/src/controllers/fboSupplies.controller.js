@@ -463,6 +463,23 @@ class FboSuppliesController {
     }
   }
 
+  async listOzonDropOffPoints(req, res, next) {
+    try {
+      const profileId = resolveFboProfileId(req) ?? req.user?.profileId ?? null;
+      const data = await fboSupplyCreateService.listOzonDropOffPoints({
+        profileId,
+        organizationId: resolveOrganizationIdFromRequest(req),
+        search: req.query?.q ?? req.query?.search,
+      });
+      return res.status(200).json({ ok: true, data });
+    } catch (e) {
+      if (e.statusCode === 400 || e.statusCode === 429 || e.statusCode === 502) {
+        return res.status(e.statusCode === 429 ? 400 : e.statusCode).json({ ok: false, message: e.message });
+      }
+      next(e);
+    }
+  }
+
   async prepareOzonCreateDraft(req, res, next) {
     try {
       const profileId = resolveFboProfileId(req) ?? req.user?.profileId ?? null;
@@ -471,6 +488,9 @@ class FboSuppliesController {
         organizationId: resolveOrganizationIdFromRequest(req),
         clusterId: req.body?.clusterId,
         lines: req.body?.lines,
+        supplyType: req.body?.supplyType,
+        dropOffWarehouseId: req.body?.dropOffWarehouseId,
+        dropOffWarehouseType: req.body?.dropOffWarehouseType,
       });
       return res.status(200).json({ ok: true, data });
     } catch (e) {
@@ -490,6 +510,7 @@ class FboSuppliesController {
         draftId: req.body?.draftId,
         clusterId: req.body?.clusterId,
         warehouseId: req.body?.warehouseId,
+        supplyType: req.body?.supplyType,
       });
       return res.status(200).json({ ok: true, data });
     } catch (e) {
@@ -514,6 +535,8 @@ class FboSuppliesController {
         warehouseName: req.body?.warehouseName,
         timeslot: req.body?.timeslot,
         lines: req.body?.lines,
+        supplyType: req.body?.supplyType,
+        dropOffName: req.body?.dropOffName,
       });
       return res.status(201).json({ ok: true, data });
     } catch (e) {

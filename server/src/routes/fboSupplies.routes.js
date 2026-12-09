@@ -98,6 +98,10 @@ router.get(
   '/create/ozon/clusters',
   wrapAsync(fboSuppliesController.listOzonCreateClusters.bind(fboSuppliesController))
 );
+router.get(
+  '/create/ozon/dropoff',
+  wrapAsync(fboSuppliesController.listOzonDropOffPoints.bind(fboSuppliesController))
+);
 router.post(
   '/create/ozon/draft',
   wrapAsync(fboSuppliesController.prepareOzonCreateDraft.bind(fboSuppliesController))

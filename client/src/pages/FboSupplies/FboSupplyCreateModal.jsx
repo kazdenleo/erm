@@ -43,6 +43,10 @@ export function FboSupplyCreateModal({
   const seedKeyRef = useRef('');
   const [clusters, setClusters] = useState([]);
   const [clusterId, setClusterId] = useState('');
+  const [supplyType, setSupplyType] = useState('direct');
+  const [dropOffQuery, setDropOffQuery] = useState('');
+  const [dropOffPoints, setDropOffPoints] = useState([]);
+  const [dropOffId, setDropOffId] = useState('');
   const [draft, setDraft] = useState(null);
   const [warehouseId, setWarehouseId] = useState('');
   const [timeslots, setTimeslots] = useState([]);
@@ -143,6 +147,34 @@ export function FboSupplyCreateModal({
     setQuery('');
   };
 
+  const selectedDropOff =
+    dropOffPoints.find((row) => String(row.warehouseId) === String(dropOffId)) || null;
+  const ozonSupplyType = supplyType === 'crossdock' ? 'CROSSDOCK' : 'DIRECT';
+
+  const searchDropOff = async () => {
+    const text = dropOffQuery.trim();
+    if (text.length < 4) {
+      setErr('Для поиска точки введите хотя бы 4 символа');
+      return;
+    }
+    setBusy('dropoff');
+    setErr(null);
+    try {
+      const rows = await fboSuppliesApi.listOzonDropOffPoints(text);
+      const list = Array.isArray(rows) ? rows : [];
+      setDropOffPoints(list);
+      setDropOffId(list[0] ? String(list[0].warehouseId) : '');
+      resetPlan();
+      if (!list.length) setErr('Точки не найдены. Укажите город или название.');
+    } catch (error) {
+      setDropOffPoints([]);
+      setDropOffId('');
+      setErr(apiMessage(error, 'Не удалось найти точки отгрузки'));
+    } finally {
+      setBusy(null);
+    }
+  };
+
   const showWarehouses = async () => {
     setBusy('draft');
     setErr(null);
@@ -151,6 +183,9 @@ export function FboSupplyCreateModal({
       const data = await fboSuppliesApi.prepareOzonCreateDraft({
         clusterId: Number(clusterId),
         lines: payloadLines,
+        supplyType: ozonSupplyType,
+        dropOffWarehouseId: selectedDropOff?.warehouseId,
+        dropOffWarehouseType: selectedDropOff?.warehouseType,
       });
       setDraft(data);
       const first = (data?.warehouses || []).find((row) => row.open) || data?.warehouses?.[0];
@@ -175,6 +210,7 @@ export function FboSupplyCreateModal({
         draftId,
         clusterId: Number(clusterId),
         warehouseId: Number(nextWarehouseId),
+        supplyType: ozonSupplyType,
       });
       const list = Array.isArray(rows) ? rows : [];
       setTimeslots(list);
@@ -223,6 +259,10 @@ export function FboSupplyCreateModal({
         warehouseName: warehouse.name,
         timeslot: { from: slot.from, to: slot.to },
         lines: payloadLines,
+        supplyType: ozonSupplyType,
+        dropOffName: selectedDropOff
+          ? [selectedDropOff.name, selectedDropOff.address].filter(Boolean).join(', ')
+          : null,
       });
       onCreated?.(data?.supply || data);
     } catch (error) {
@@ -263,10 +303,29 @@ export function FboSupplyCreateModal({
             <option value="wb">Wildberries</option>
           </select>
         </label>
+        {activeMarketplace === 'ozon' ? (
+          <label className="fbo-create__field">
+            Способ
+            <select
+              value={supplyType}
+              disabled={!!busy}
+              onChange={(event) => {
+                setSupplyType(event.target.value);
+                resetPlan();
+                setErr(null);
+              }}
+            >
+              <option value="direct">Прямая поставка</option>
+              <option value="crossdock">Кросс-докинг</option>
+            </select>
+          </label>
+        ) : null}
         <p className="fbo-create__hint">
-          {activeMarketplace === 'ozon'
-            ? 'Ozon: прямая поставка в выбранный кластер. Заявка сразу появится в кабинете и в списке поставок.'
-            : 'Wildberries: в кабинете появится черновик. Склад, тип упаковки и дату там ещё нужно выбрать вручную. Яндекс Маркет заявку через API не создаёт.'}
+          {activeMarketplace !== 'ozon'
+            ? 'Wildberries: в кабинете появится черновик. Склад, тип упаковки и дату там ещё нужно выбрать вручную. Яндекс Маркет заявку через API не создаёт.'
+            : supplyType === 'crossdock'
+              ? 'Кросс-докинг: товар сдаёте в точку Ozon, до склада кластера его везёт Ozon. Заявка появится в кабинете и в списке поставок.'
+              : 'Прямая поставка: товар везёте сразу на склад выбранного кластера. Заявка появится в кабинете и в списке поставок.'}
         </p>
 
         <ProductSearchInput
@@ -354,6 +413,47 @@ export function FboSupplyCreateModal({
           </label>
         ) : null}
 
+        {activeMarketplace === 'ozon' && supplyType === 'crossdock' ? (
+          <div className="fbo-create__field">
+            Точка отгрузки
+            <div className="fbo-create__search">
+              <input
+                value={dropOffQuery}
+                disabled={!!busy}
+                placeholder="Город или название, от 4 букв"
+                onChange={(event) => setDropOffQuery(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') {
+                    event.preventDefault();
+                    searchDropOff();
+                  }
+                }}
+              />
+              <Button variant="secondary" onClick={searchDropOff} disabled={!!busy}>
+                {busy === 'dropoff' ? 'Ищем…' : 'Найти'}
+              </Button>
+            </div>
+            {dropOffPoints.length ? (
+              <select
+                value={dropOffId}
+                disabled={!!busy}
+                onChange={(event) => {
+                  setDropOffId(event.target.value);
+                  resetPlan();
+                }}
+              >
+                {dropOffPoints.map((point) => (
+                  <option key={point.warehouseId} value={point.warehouseId}>
+                    {point.name}
+                    {point.warehouseTypeLabel ? ` · ${point.warehouseTypeLabel}` : ''}
+                    {point.address ? ` — ${point.address}` : ''}
+                  </option>
+                ))}
+              </select>
+            ) : null}
+          </div>
+        ) : null}
+
         {draft?.warehouses?.length ? (
           <label className="fbo-create__field">
             Склад
@@ -426,7 +526,9 @@ export function FboSupplyCreateModal({
             <Button
               variant="primary"
               onClick={showWarehouses}
-              disabled={!!busy || !lines.length || !clusterId}
+              disabled={
+                !!busy || !lines.length || !clusterId || (supplyType === 'crossdock' && !selectedDropOff)
+              }
             >
               {busy === 'draft' ? 'Считаем склады…' : 'Показать склады'}
             </Button>
@@ -437,7 +539,11 @@ export function FboSupplyCreateModal({
               onClick={submitOzon}
               disabled={!!busy || activeTimeKey === '' || !warehouseId}
             >
-              {busy === 'create' ? 'Создаём…' : 'Создать поставку на Ozon'}
+              {busy === 'create'
+                ? 'Создаём…'
+                : supplyType === 'crossdock'
+                  ? 'Создать кросс-докинг'
+                  : 'Создать поставку на Ozon'}
             </Button>
           ) : null}
           {activeMarketplace === 'wb' ? (

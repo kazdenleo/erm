@@ -243,6 +243,14 @@ export const fboSuppliesApi = {
     return response.data?.data ?? [];
   },
 
+  listOzonDropOffPoints: async (search) => {
+    const response = await api.get('/fbo-supplies/create/ozon/dropoff', {
+      params: { q: search },
+      timeout: 30000,
+    });
+    return response.data?.data ?? [];
+  },
+
   prepareOzonCreateDraft: async (payload) => {
     const response = await api.post('/fbo-supplies/create/ozon/draft', payload, { timeout: 180000 });
     return response.data?.data ?? response.data;

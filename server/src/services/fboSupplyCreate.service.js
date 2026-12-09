@@ -23,6 +23,27 @@ function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+function normalizeSupplyType(value) {
+  const raw = String(value || '').trim().toUpperCase();
+  if (raw === 'CROSSDOCK' || raw === 'CROSS_DOCK' || raw === 'XDOCK') return 'CROSSDOCK';
+  return 'DIRECT';
+}
+
+function ozonDropOffType(value) {
+  const raw = String(value || '').trim().toUpperCase();
+  if (!raw) return '';
+  if (raw.startsWith('WAREHOUSE_TYPE_')) return raw.slice('WAREHOUSE_TYPE_'.length);
+  return raw;
+}
+
+const DROP_OFF_TYPE_LABEL = {
+  DELIVERY_POINT: 'Пункт выдачи',
+  ORDERS_RECEIVING_POINT: 'Пункт приёма',
+  SORTING_CENTER: 'Сортировочный центр',
+  CROSS_DOCK: 'Кросс-док',
+  FULL_FILLMENT: 'Фулфилмент',
+};
+
 function ymd(date) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 }
@@ -362,7 +383,41 @@ class FboSupplyCreateService {
     return clusters;
   }
 
-  async prepareOzonDraft({ profileId, organizationId, clusterId, lines } = {}) {
+  async listOzonDropOffPoints({ profileId, organizationId, search } = {}) {
+    const queryText = String(search || '').trim();
+    if (queryText.length < 4) {
+      throw httpError('Введите хотя бы 4 символа: город или название точки');
+    }
+    const opts = await ozonOpts(profileId, organizationId);
+    const data = await ozonPost(
+      '/v1/warehouse/fbo/list',
+      { filter_by_supply_type: ['CREATE_TYPE_CROSSDOCK'], search: queryText },
+      opts
+    );
+    const rows = data?.search ?? data?.result?.search ?? [];
+    return (Array.isArray(rows) ? rows : [])
+      .map((row) => {
+        const warehouseType = ozonDropOffType(row?.warehouse_type);
+        return {
+          warehouseId: positiveInt(row?.warehouse_id),
+          name: String(row?.name || '').trim(),
+          address: String(row?.address || '').trim(),
+          warehouseType,
+          warehouseTypeLabel: DROP_OFF_TYPE_LABEL[warehouseType] || warehouseType,
+        };
+      })
+      .filter((row) => row.warehouseId && row.name);
+  }
+
+  async prepareOzonDraft({
+    profileId,
+    organizationId,
+    clusterId,
+    lines,
+    supplyType,
+    dropOffWarehouseId,
+    dropOffWarehouseType,
+  } = {}) {
     const macrolocalClusterId = positiveInt(clusterId);
     if (!macrolocalClusterId) throw httpError('Выберите кластер Ozon');
     const opts = await ozonOpts(profileId, organizationId);
@@ -387,14 +442,36 @@ class FboSupplyCreateService {
         `Нет SKU Ozon у товаров: ${missing.slice(0, 5).join(', ')}. Подтяните карточку Ozon.`
       );
     }
-    const created = await ozonPost(
-      '/v1/draft/direct/create',
-      {
-        cluster_info: { macrolocal_cluster_id: macrolocalClusterId, items },
-        deletion_sku_mode: 'PARTIAL',
-      },
-      opts
-    );
+    const type = normalizeSupplyType(supplyType);
+    let created;
+    if (type === 'CROSSDOCK') {
+      const dropOffId = positiveInt(dropOffWarehouseId);
+      const dropOffType = ozonDropOffType(dropOffWarehouseType);
+      if (!dropOffId || !dropOffType) {
+        throw httpError('Выберите точку, куда сдадите товар');
+      }
+      created = await ozonPost(
+        '/v1/draft/crossdock/create',
+        {
+          cluster_info: { macrolocal_cluster_id: macrolocalClusterId, items },
+          deletion_sku_mode: 'PARTIAL',
+          delivery_info: {
+            type: 'DROPOFF',
+            drop_off_warehouse: { warehouse_id: dropOffId, warehouse_type: dropOffType },
+          },
+        },
+        opts
+      );
+    } else {
+      created = await ozonPost(
+        '/v1/draft/direct/create',
+        {
+          cluster_info: { macrolocal_cluster_id: macrolocalClusterId, items },
+          deletion_sku_mode: 'PARTIAL',
+        },
+        opts
+      );
+    }
     const draftError = formatOzonDraftErrors(created?.errors);
     const draftId = positiveInt(created?.draft_id);
     if (!draftId) throw httpError(draftError || 'Ozon не вернул черновик поставки');
@@ -407,6 +484,7 @@ class FboSupplyCreateService {
     return {
       draftId,
       clusterId: macrolocalClusterId,
+      supplyType: type,
       warehouses,
       warning: infoError || draftError || null,
     };
@@ -418,6 +496,7 @@ class FboSupplyCreateService {
     draftId,
     clusterId,
     warehouseId,
+    supplyType,
   } = {}) {
     const opts = await ozonOpts(profileId, organizationId);
     const draft = positiveInt(draftId);
@@ -433,7 +512,7 @@ class FboSupplyCreateService {
         draft_id: draft,
         date_from: ymd(from),
         date_to: ymd(to),
-        supply_type: 'DIRECT',
+        supply_type: normalizeSupplyType(supplyType),
         selected_cluster_warehouses: [
           { macrolocal_cluster_id: cluster, storage_warehouse_id: warehouse },
         ],
@@ -459,6 +538,8 @@ class FboSupplyCreateService {
     warehouseName,
     timeslot,
     lines,
+    supplyType,
+    dropOffName,
   } = {}) {
     const opts = await ozonOpts(profileId, organizationId);
     const draft = positiveInt(draftId);
@@ -474,7 +555,7 @@ class FboSupplyCreateService {
       '/v2/draft/supply/create',
       {
         draft_id: draft,
-        supply_type: 'DIRECT',
+        supply_type: normalizeSupplyType(supplyType),
         selected_cluster_warehouses: [
           { macrolocal_cluster_id: cluster, storage_warehouse_id: warehouse },
         ],
@@ -511,6 +592,10 @@ class FboSupplyCreateService {
         mpProductId: ozonSkuFromProductRow(product),
       };
     });
+    const type = normalizeSupplyType(supplyType);
+    const dropOffNote = type === 'CROSSDOCK' && String(dropOffName || '').trim()
+      ? ` Точка отгрузки: ${String(dropOffName).trim()}.`
+      : '';
     const externalShipmentNumber = String(orderNumber || `OZ-${orderId}`).trim();
     const supply = await fboSuppliesService.create(
       {
@@ -525,7 +610,7 @@ class FboSupplyCreateService {
         status: 'new',
         source: 'api',
         deductStock: true,
-        note: `Создано из MySell. Заявка Ozon ${orderId}.`,
+        note: `Создано из MySell${type === 'CROSSDOCK' ? ', кросс-докинг' : ''}. Заявка Ozon ${orderId}.${dropOffNote}`,
         items,
       },
       { profileId, userId, lightReturn: true }

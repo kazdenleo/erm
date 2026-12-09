@@ -204,6 +204,21 @@
   color: #64748b;
 }
 
+.fbo-create__search {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.fbo-create__search input {
+  flex: 1;
+  min-width: 0;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  padding: 6px 8px;
+  font-size: 14px;
+}
+
 .fbo-create__table {
   width: 100%;
 }
