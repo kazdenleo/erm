@@ -33,6 +33,7 @@ import mobilePushController from '../controllers/mobilePush.controller.js';
 import catalogParserController from '../controllers/catalogParser.controller.js';
 import supplierStocksRoutes from './supplierStocks.routes.js';
 import integrationsRoutes from './integrations.routes.js';
+import edoRoutes from './edo.routes.js';
 import { categoriesRoutes } from './categories.routes.js';
 import { brandsRoutes } from './brands.routes.js';
 import { employeeTasksRoutes } from './employeeTasks.routes.js';
@@ -377,6 +378,7 @@ router.use('/supplier-stocks', supplierStocksRoutes);
 
 // Integrations API (настройки маркетплейсов и поставщиков)
 router.use('/integrations', integrationsRoutes);
+router.use('/edo', edoRoutes);
 
 // Categories API
 router.use('/categories', categoriesRoutes);

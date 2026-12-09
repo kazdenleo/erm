@@ -32,6 +32,7 @@ import {
   rankDirectoryBrands as rankWbBrands,
 } from '../utils/marketplaceBrandDirectory.js';
 import { toPublicChestnyZnakConfig } from '../utils/chestnyZnak.js';
+import { operatorIdFromCode, toPublicEdoConfig } from '../utils/edo.js';
 import { toPublicAiSettings } from '../utils/aiSettings.js';
 import {
   decryptConfigSecrets,
@@ -1642,6 +1643,10 @@ class IntegrationsService {
       });
       const other = {};
       otherByCode.forEach((row, code) => {
+        if (operatorIdFromCode(code)) {
+          other[code] = toPublicEdoConfig(code, row.config || {});
+          return;
+        }
         other[code] = {
           ...toPublicChestnyZnakConfig(row.config || {}),
           configured: true,

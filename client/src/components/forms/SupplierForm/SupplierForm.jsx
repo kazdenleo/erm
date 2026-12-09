@@ -23,6 +23,8 @@ import { appNotify } from '../../../utils/uiFeedback.js';
 export function SupplierForm({ supplier, onSubmit, onCancel }) {
   const [formData, setFormData] = useState({
     name: '',
+    inn: '',
+    kpp: '',
     active: true,
     prefixes: [],
     warehouses: [],
@@ -49,6 +51,8 @@ export function SupplierForm({ supplier, onSubmit, onCancel }) {
       const auto = autoOrderSettingsFromApiConfig(apiCfg);
       setFormData({
         name: supplier.name || '',
+        inn: supplier.inn || '',
+        kpp: supplier.kpp || '',
         active: supplier.isActive !== undefined ? supplier.isActive : (supplier.active !== undefined ? supplier.active : true),
         prefixes: supplierPrefixesFromApiConfig(apiCfg),
         warehouses: warehouses.map(mapSupplierWarehouseFromApi),
@@ -190,6 +194,8 @@ export function SupplierForm({ supplier, onSubmit, onCancel }) {
 
     const payload = {
       name: formData.name.trim(),
+      inn: String(formData.inn || '').replace(/\D/g, '').slice(0, 12),
+      kpp: String(formData.kpp || '').replace(/\D/g, '').slice(0, 9),
       isActive: formData.active,
       apiConfig: autoOrderSettingsToApiConfig(
         {
@@ -224,6 +230,32 @@ export function SupplierForm({ supplier, onSubmit, onCancel }) {
           required
         />
         {errors.name && <div className="error">{errors.name}</div>}
+      </div>
+
+      <div className="col-md-4">
+        <label className="form-label" htmlFor="supplierInn">ИНН</label>
+        <input
+          id="supplierInn"
+          type="text"
+          className="form-control form-control-sm"
+          inputMode="numeric"
+          placeholder="10 или 12 цифр"
+          value={formData.inn}
+          onChange={(e) => handleChange('inn', e.target.value.replace(/\D/g, '').slice(0, 12))}
+        />
+      </div>
+
+      <div className="col-md-4">
+        <label className="form-label" htmlFor="supplierKpp">КПП</label>
+        <input
+          id="supplierKpp"
+          type="text"
+          className="form-control form-control-sm"
+          inputMode="numeric"
+          placeholder="9 цифр"
+          value={formData.kpp}
+          onChange={(e) => handleChange('kpp', e.target.value.replace(/\D/g, '').slice(0, 9))}
+        />
       </div>
 
       <div className="col-md-4 d-flex align-items-end">

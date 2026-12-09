@@ -80,6 +80,8 @@ class SuppliersRepositoryPG {
         id: rest.id,
         name: rest.name,
         code: rest.code,
+        inn: rest.inn || null,
+        kpp: rest.kpp || null,
         created_at: rest.created_at,
         updated_at: rest.updated_at,
         apiConfig: apiConfig,
@@ -167,15 +169,17 @@ class SuppliersRepositoryPG {
   async create(supplierData) {
     const profileId = normalizeProfileId(supplierData.profile_id ?? supplierData.profileId);
     const result = await query(`
-      INSERT INTO suppliers (name, code, api_config, is_active, profile_id)
-      VALUES ($1, $2, $3, $4, $5)
+      INSERT INTO suppliers (name, code, api_config, is_active, profile_id, inn, kpp)
+      VALUES ($1, $2, $3, $4, $5, $6, $7)
       RETURNING *
     `, [
       supplierData.name,
       supplierData.code,
       JSON.stringify(supplierData.api_config || supplierData.apiConfig || {}),
       supplierData.is_active !== undefined ? supplierData.is_active : (supplierData.isActive !== undefined ? supplierData.isActive : true),
-      profileId
+      profileId,
+      supplierData.inn || null,
+      supplierData.kpp || null,
     ]);
     
     const row = result.rows[0];
@@ -211,7 +215,7 @@ class SuppliersRepositoryPG {
       patch.api_config = patch.apiConfig;
     }
 
-    const allowedFields = ['name', 'code', 'api_config', 'is_active'];
+    const allowedFields = ['name', 'code', 'api_config', 'is_active', 'inn', 'kpp'];
     
     for (const field of allowedFields) {
       if (Object.prototype.hasOwnProperty.call(patch, field)) {

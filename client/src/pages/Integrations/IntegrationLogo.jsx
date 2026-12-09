@@ -2,6 +2,19 @@
  * Логотипы интеграций (упрощённые брендовые знаки для плашек).
  */
 
+function logoMark(size, style, fill, letters) {
+  return (
+    <div className="int-logo" style={style} aria-hidden>
+      <svg viewBox="0 0 56 56" width={size} height={size}>
+        <rect width="56" height="56" rx="12" fill={fill} />
+        <text x="28" y="34" textAnchor="middle" fill="#fff" fontSize="16" fontWeight="700" fontFamily="system-ui,sans-serif">
+          {letters}
+        </text>
+      </svg>
+    </div>
+  );
+}
+
 export function IntegrationLogo({ type, size = 56 }) {
   const style = { width: size, height: size };
 
@@ -172,6 +185,14 @@ export function IntegrationLogo({ type, size = 56 }) {
           </svg>
         </div>
       );
+    case 'edo_diadoc':
+      return logoMark(size, style, '#1F4B99', 'ДД');
+    case 'edo_sbis':
+      return logoMark(size, style, '#E30613', 'СБ');
+    case 'edo_taxcom':
+      return logoMark(size, style, '#0B6B3A', 'ТК');
+    case 'edo_astral':
+      return logoMark(size, style, '#5B2C83', 'АС');
     case 'chestny_znak':
       return (
         <div className="int-logo int-logo--chestny" style={style} aria-hidden>

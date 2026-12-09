@@ -14,6 +14,8 @@ const warehouseTimeSchema = z
  */
 export const createSupplierSchema = z.object({
   name: z.string().min(1, 'Название поставщика обязательно').max(200),
+  inn: z.string().max(12).optional().nullable(),
+  kpp: z.string().max(9).optional().nullable(),
   isActive: z.boolean().optional().default(true),
   type: z.enum(['mikado', 'moskvorechie', 'other']).optional(),
   settings: z.record(z.any()).optional(),

@@ -13,6 +13,10 @@ export const STOCK_SECTION_HEADERS = {
     title: '🧾 Закупка',
     subtitle: 'Ожидание поставки (incoming) и приёмки по закупкам',
   },
+  edo: {
+    title: '📄 Входящие ЭДО',
+    subtitle: 'УПД, счета и акты из Диадок, СБИС, Такском и Астрал',
+  },
   receipts_list: {
     title: '📑 Приёмка',
     subtitle: 'Список приёмок и оформление поступлений товара на склад',
@@ -66,6 +70,9 @@ export function resolveStockSectionHeader(pathname, search = '') {
 
   if (path.startsWith('/stock-levels/purchases')) {
     return STOCK_SECTION_HEADERS.purchases;
+  }
+  if (path.startsWith('/stock-levels/edo')) {
+    return STOCK_SECTION_HEADERS.edo;
   }
   if (path.startsWith('/stock-levels/marking')) {
     return STOCK_SECTION_HEADERS.marking;

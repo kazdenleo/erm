@@ -6,6 +6,11 @@
 import repositoryFactory from '../config/repository-factory.js';
 import { normalizeSupplierApiConfig } from '../utils/supplierWarehouseArrival.js';
 
+function partyDigits(value, maxLen) {
+  const d = String(value || '').replace(/\D/g, '').slice(0, maxLen);
+  return d || null;
+}
+
 class SuppliersService {
   constructor() {
     this.repository = repositoryFactory.getSuppliersRepository();
@@ -76,7 +81,9 @@ class SuppliersService {
         code: data.code || name.toLowerCase().replace(/\s+/g, '_'),
         api_config: apiConfig,
         is_active: data.isActive !== undefined ? data.isActive : true,
-        profile_id: data.profile_id ?? data.profileId ?? profileId ?? null
+        profile_id: data.profile_id ?? data.profileId ?? profileId ?? null,
+        inn: partyDigits(data.inn, 12),
+        kpp: partyDigits(data.kpp, 9),
       });
     } else {
       return await this.repository.create({
@@ -122,6 +129,8 @@ class SuppliersService {
         });
       }
       if (data.isActive !== undefined) updates.is_active = data.isActive;
+      if (data.inn !== undefined) updates.inn = partyDigits(data.inn, 12);
+      if (data.kpp !== undefined) updates.kpp = partyDigits(data.kpp, 9);
       
       const updated = await this.repository.update(id, updates, profileId);
       if (!updated) {

@@ -19,6 +19,7 @@ import { getApiErrorMessage } from '../../utils/apiErrorMessage.js';
 import { INTEGRATION_CATALOG, INTEGRATION_TABS, findIntegration } from './integrationCatalog';
 import { IntegrationLogo } from './IntegrationLogo';
 import { ChestnyZnakTab } from './ChestnyZnakTab';
+import { EdoOperatorTab } from './EdoOperatorTab';
 import { GigaChatTab } from './GigaChatTab';
 import './Integrations.css';
 
@@ -354,6 +355,19 @@ export function Integrations() {
       );
     }
 
+    if (activeTab === 'other' && String(selectedIntegration.id || '').startsWith('edo_')) {
+      return (
+        <EdoOperatorTab
+          operatorCode={selectedIntegration.id}
+          name={selectedIntegration.name}
+          organizations={organizations}
+          selectedOrgId={selectedOrgId}
+          onSelectOrg={(id) => setSelectedOrganizationId(id != null && id !== '' ? String(id) : null)}
+          onConfigChange={loadConfigs}
+        />
+      );
+    }
+
     if (activeTab === 'other' && selectedIntegration.id === 'chestny_znak') {
       return (
         <ChestnyZnakTab
@@ -441,6 +455,9 @@ export function Integrations() {
               <span className="integration-card__name">{item.name}</span>
               {!item.ready && (
                 <span className="integration-badge integration-badge--soon">В разработке</span>
+              )}
+              {item.ready && String(item.id).startsWith('edo_') && configs.other?.[item.id]?.configured && (
+                <span className="integration-badge integration-badge--ok">Подключено</span>
               )}
               {item.ready && item.id === 'chestny_znak' && configs.other?.chestny_znak?.token_set && (
                 <span className="integration-badge integration-badge--ok">Подключено</span>

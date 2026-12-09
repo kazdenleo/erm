@@ -29,6 +29,10 @@ export const INTEGRATION_CATALOG = {
     { id: 'rossko', name: 'Росско', ready: false },
   ],
   other: [
+    { id: 'edo_diadoc', name: 'Диадок', ready: true },
+    { id: 'edo_sbis', name: 'СБИС', ready: true },
+    { id: 'edo_taxcom', name: 'Такском', ready: true },
+    { id: 'edo_astral', name: 'Калуга Астрал', ready: true },
     { id: '1c', name: '1С', ready: false },
     { id: 'chestny_znak', name: 'Честный знак', ready: true },
     { id: 'gigachat', name: 'GigaChat', ready: true },

@@ -40,6 +40,7 @@ const stockWarehouseChildren = [
     sectionKey: 'warehouse_stock',
   },
   { path: '/stock-levels/purchases', label: '🧾 Закупка', iconClass: 'pe-7s-cart', sectionKey: 'warehouse_purchases' },
+  { path: '/stock-levels/edo', label: '📄 Входящие ЭДО', iconClass: 'pe-7s-note2', sectionKey: 'warehouse_purchases' },
   { path: '/production', label: '🔧 Производство', iconClass: 'pe-7s-tools', requiresProduction: true, sectionKey: 'warehouse_production' },
   {
     path: opsByKey.receipts_list?.to || '/stock-levels/warehouse?op=receipts_list',

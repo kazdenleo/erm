@@ -102,6 +102,19 @@ function getQuestionsSyncCronExpression() {
   return c && String(c).trim() ? String(c).trim() : '*/10 * * * *';
 }
 
+/** Входящие ЭДО. Выкл: EDO_SYNC_ENABLED=0 */
+function isEdoSyncEnabled() {
+  const v = process.env.EDO_SYNC_ENABLED;
+  if (v == null || String(v).trim() === '') return true;
+  return !/^(0|false|no|off)$/i.test(String(v).trim());
+}
+
+/** Cron (Europe/Moscow). По умолчанию каждые 10 минут; EDO_SYNC_CRON */
+function getEdoSyncCronExpression() {
+  const c = process.env.EDO_SYNC_CRON;
+  return c && String(c).trim() ? String(c).trim() : '*/10 * * * *';
+}
+
 /** Фоновая синхронизация заявок на возврат (Ozon/WB/Яндекс). Выкл: RETURN_CLAIMS_SYNC_ENABLED=0 */
 function isReturnClaimsSyncEnabled() {
   const v = process.env.RETURN_CLAIMS_SYNC_ENABLED;
@@ -1134,6 +1147,32 @@ class SchedulerService {
         logger.info('[Scheduler] Return claims background sync disabled (RETURN_CLAIMS_SYNC_ENABLED)');
       }
 
+      let edoSyncJob = null;
+      const edoSyncCron = getEdoSyncCronExpression();
+      if (isEdoSyncEnabled()) {
+        edoSyncJob = cron.schedule(
+          edoSyncCron,
+          async () => {
+            logger.info('[Scheduler] EDO incoming sync (cron)...');
+            try {
+              const { syncAllEdoConnections } = await import('./edo/edoSync.service.js');
+              const out = await syncAllEdoConnections();
+              logger.info('[Scheduler] EDO incoming sync done', {
+                skipped: out.skipped,
+                connections: out.connections,
+              });
+            } catch (error) {
+              logger.warn('[Scheduler] EDO incoming sync failed', {
+                message: error?.message || String(error),
+              });
+            }
+          },
+          { scheduled: false, timezone: 'Europe/Moscow' }
+        );
+      } else {
+        logger.info('[Scheduler] EDO incoming sync disabled (EDO_SYNC_ENABLED)');
+      }
+
       let competitorsSyncJob = null;
       const competitorsCron = getCompetitorsSyncCronExpression();
       if (isCompetitorsSyncEnabled()) {
@@ -1800,6 +1839,16 @@ class SchedulerService {
         });
       }
 
+      if (edoSyncJob) {
+        this.jobs.push({
+          name: 'edo-incoming-sync',
+          job: edoSyncJob,
+          schedule: edoSyncCron,
+          description:
+            'Входящие документы ЭДО (Диадок, СБИС, Такском, Астрал). Интервал: EDO_SYNC_CRON, по умолчанию */10 * * * *',
+        });
+      }
+
       if (competitorsSyncJob) {
         this.jobs.push({
           name: 'competitors-sync',
@@ -1966,6 +2015,9 @@ class SchedulerService {
       }
       if (returnClaimsSyncJob) {
         returnClaimsSyncJob.start();
+      }
+      if (edoSyncJob) {
+        edoSyncJob.start();
       }
       if (competitorsSyncJob) {
         competitorsSyncJob.start();

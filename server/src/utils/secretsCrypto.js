@@ -34,6 +34,9 @@ export const SECRET_CONFIG_KEYS = Object.freeze([
   'apiKeyV1',
   'portalApiKey',
   'portal_api_key',
+  'api_client_id',
+  'integrator_id',
+  'app_client_id',
 ]);
 
 let cachedKey = null;

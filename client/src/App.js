@@ -72,6 +72,7 @@ import { StockLevelsLayout } from './pages/StockLevels/StockLevelsLayout';
 import { WarehouseStocks } from './pages/StockLevels/WarehouseStocks';
 import { AddressStorage } from './pages/AddressStorage/AddressStorage';
 import { Purchases } from './pages/StockLevels/Purchases';
+import { EdoInbox } from './pages/StockLevels/EdoInbox';
 import { ChestnyZnakMarking } from './pages/StockLevels/ChestnyZnakMarking';
 import { FboSupplies } from './pages/FboSupplies/FboSupplies';
 import { FboSupplyDetail } from './pages/FboSupplies/FboSupplyDetail';
@@ -347,6 +348,7 @@ function App() {
             <Route path="purchases/:purchaseId/receipts/:receiptId" element={<Purchases />} />
             <Route path="purchases/:purchaseId" element={<Purchases />} />
             <Route path="purchases" element={<Purchases />} />
+            <Route path="edo" element={<EdoInbox />} />
             <Route path="marking" element={<ChestnyZnakMarking />} />
             <Route path="address-storage" element={<AddressStorage />} />
             <Route path="fbo-supplies/purchase-calc" element={<FboPurchaseCalculation />} />

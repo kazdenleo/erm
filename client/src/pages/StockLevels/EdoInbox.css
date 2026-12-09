@@ -1,0 +1,53 @@
+.edo-inbox {
+  display: grid;
+  grid-template-columns: minmax(260px, 360px) 1fr;
+  gap: 16px;
+  align-items: start;
+}
+
+.edo-inbox__list,
+.edo-inbox__detail {
+  border: 1px solid var(--border-color, #e5e7eb);
+  border-radius: 8px;
+  padding: 12px;
+}
+
+.edo-inbox__item {
+  display: block;
+  width: 100%;
+  text-align: left;
+  border: 0;
+  border-bottom: 1px solid var(--border-color, #eee);
+  background: transparent;
+  padding: 8px 4px;
+  cursor: pointer;
+}
+
+.edo-inbox__item.is-active {
+  background: rgba(33, 150, 243, 0.08);
+}
+
+.edo-inbox__meta {
+  color: #6b7280;
+  font-size: 12px;
+}
+
+.edo-inbox__lines {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.edo-inbox__lines th,
+.edo-inbox__lines td {
+  border-bottom: 1px solid #eee;
+  padding: 6px 4px;
+  text-align: left;
+  vertical-align: top;
+}
+
+@media (max-width: 900px) {
+  .edo-inbox {
+    grid-template-columns: 1fr;
+  }
+}
