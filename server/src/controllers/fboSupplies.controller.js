@@ -537,6 +537,7 @@ class FboSuppliesController {
         lines: req.body?.lines,
         supplyType: req.body?.supplyType,
         dropOffName: req.body?.dropOffName,
+        dropOffWarehouseId: req.body?.dropOffWarehouseId,
       });
       return res.status(201).json({ ok: true, data });
     } catch (e) {

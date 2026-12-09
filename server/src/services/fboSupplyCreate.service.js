@@ -63,6 +63,11 @@ function positiveInt(value) {
   return Number.isFinite(n) && n > 0 ? Math.round(n) : null;
 }
 
+function supplyWarehouseId(value, supplyType) {
+  if (normalizeSupplyType(supplyType) === 'CROSSDOCK' && Number(value) === 0) return 0;
+  return positiveInt(value);
+}
+
 export function ozonSkuFromProductRow(row) {
   const extra = parseExtra(row?.mp_extra);
   const fromExtra = positiveInt(extra?.ozonSku ?? extra?.ozon_sku ?? extra?.sku);
@@ -133,6 +138,31 @@ function mapClusterRows(clusters) {
     byId.set(id, { id, name });
   }
   return [...byId.values()].sort((a, b) => a.name.localeCompare(b.name, 'ru'));
+}
+
+function crossdockClusterOption(info, fallbackClusterId) {
+  const clusters = Array.isArray(info?.clusters) ? info.clusters : [];
+  const cluster =
+    clusters.find((row) => positiveInt(row?.macrolocal_cluster_id) === fallbackClusterId) ||
+    clusters[0];
+  if (!cluster) return [];
+  const warehouses = Array.isArray(cluster.warehouses) ? cluster.warehouses : [];
+  const open = warehouses.filter((warehouse) => warehouseIsOpen(warehouse));
+  if (warehouses.length && !open.length) return [];
+  const clusterId = positiveInt(cluster?.macrolocal_cluster_id) || fallbackClusterId;
+  const clusterName = String(cluster?.cluster_name || cluster?.name || '').trim();
+  return [
+    {
+      warehouseId: 0,
+      name: clusterName || 'Склад кластера',
+      address: '',
+      clusterId,
+      clusterName,
+      open: true,
+      state: 'FULL_AVAILABLE',
+      assignedByOzon: true,
+    },
+  ];
 }
 
 function mapDraftWarehouses(info, fallbackClusterId) {
@@ -477,9 +507,17 @@ class FboSupplyCreateService {
     if (!draftId) throw httpError(draftError || 'Ozon не вернул черновик поставки');
     const info = await pollOzonDraft(draftId, opts);
     const infoError = formatOzonDraftErrors(info?.errors);
-    const warehouses = mapDraftWarehouses(info, macrolocalClusterId);
+    const warehouses = type === 'CROSSDOCK'
+      ? crossdockClusterOption(info, macrolocalClusterId)
+      : mapDraftWarehouses(info, macrolocalClusterId);
     if (!warehouses.length) {
-      throw httpError(infoError || draftError || 'Ozon не предложил склад для этого кластера');
+      throw httpError(
+        infoError ||
+          draftError ||
+          (type === 'CROSSDOCK'
+            ? 'Ozon не принимает кросс-докинг в этот кластер'
+            : 'Ozon не предложил склад для этого кластера')
+      );
     }
     return {
       draftId,
@@ -501,8 +539,8 @@ class FboSupplyCreateService {
     const opts = await ozonOpts(profileId, organizationId);
     const draft = positiveInt(draftId);
     const cluster = positiveInt(clusterId);
-    const warehouse = positiveInt(warehouseId);
-    if (!draft || !cluster || !warehouse) throw httpError('Выберите склад поставки');
+    const warehouse = supplyWarehouseId(warehouseId, supplyType);
+    if (!draft || !cluster || warehouse == null) throw httpError('Выберите склад поставки');
     const from = new Date();
     const to = new Date();
     to.setDate(to.getDate() + 14);
@@ -540,14 +578,15 @@ class FboSupplyCreateService {
     lines,
     supplyType,
     dropOffName,
+    dropOffWarehouseId,
   } = {}) {
     const opts = await ozonOpts(profileId, organizationId);
     const draft = positiveInt(draftId);
     const cluster = positiveInt(clusterId);
-    const warehouse = positiveInt(warehouseId);
+    const warehouse = supplyWarehouseId(warehouseId, supplyType);
     const from = timeslot?.from;
     const to = timeslot?.to;
-    if (!draft || !cluster || !warehouse || !from || !to) {
+    if (!draft || !cluster || warehouse == null || !from || !to) {
       throw httpError('Выберите склад и окно поставки');
     }
     const { ids, byId } = await loadProducts(profileId, (lines || []).map((line) => line.productId));
@@ -596,6 +635,7 @@ class FboSupplyCreateService {
     const dropOffNote = type === 'CROSSDOCK' && String(dropOffName || '').trim()
       ? ` Точка отгрузки: ${String(dropOffName).trim()}.`
       : '';
+    const savedWarehouseId = warehouse || positiveInt(dropOffWarehouseId);
     const externalShipmentNumber = String(orderNumber || `OZ-${orderId}`).trim();
     const supply = await fboSuppliesService.create(
       {
@@ -604,7 +644,7 @@ class FboSupplyCreateService {
         externalShipmentNumber,
         externalSupplyId: supplyId != null ? String(supplyId) : String(orderId),
         placementCluster: clusterName || null,
-        marketplaceWarehouseId: String(warehouse),
+        marketplaceWarehouseId: savedWarehouseId ? String(savedWarehouseId) : null,
         marketplaceWarehouseName: warehouseName || null,
         readyAt: String(from).slice(0, 10),
         status: 'new',

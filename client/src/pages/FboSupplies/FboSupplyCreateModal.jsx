@@ -256,10 +256,13 @@ export function FboSupplyCreateModal({
         clusterId: Number(clusterId),
         clusterName: cluster?.name || warehouse.clusterName || null,
         warehouseId: warehouse.warehouseId,
-        warehouseName: warehouse.name,
+        warehouseName: warehouse.assignedByOzon
+          ? [selectedDropOff?.name, selectedDropOff?.address].filter(Boolean).join(', ') || warehouse.name
+          : warehouse.name,
         timeslot: { from: slot.from, to: slot.to },
         lines: payloadLines,
         supplyType: ozonSupplyType,
+        dropOffWarehouseId: selectedDropOff?.warehouseId,
         dropOffName: selectedDropOff
           ? [selectedDropOff.name, selectedDropOff.address].filter(Boolean).join(', ')
           : null,
@@ -454,7 +457,13 @@ export function FboSupplyCreateModal({
           </div>
         ) : null}
 
-        {draft?.warehouses?.length ? (
+        {draft?.warehouses?.some((row) => row.assignedByOzon) ? (
+          <p className="fbo-create__hint">
+            Склад кластера назначает Ozon. Выберите дату, когда сдадите товар в точку.
+          </p>
+        ) : null}
+
+        {draft?.warehouses?.length && !draft.warehouses.some((row) => row.assignedByOzon) ? (
           <label className="fbo-create__field">
             Склад
             <select
@@ -530,14 +539,18 @@ export function FboSupplyCreateModal({
                 !!busy || !lines.length || !clusterId || (supplyType === 'crossdock' && !selectedDropOff)
               }
             >
-              {busy === 'draft' ? 'Считаем склады…' : 'Показать склады'}
+              {busy === 'draft'
+                ? 'Считаем…'
+                : supplyType === 'crossdock'
+                  ? 'Показать окна'
+                  : 'Показать склады'}
             </Button>
           ) : null}
           {activeMarketplace === 'ozon' && draft ? (
             <Button
               variant="primary"
               onClick={submitOzon}
-              disabled={!!busy || activeTimeKey === '' || !warehouseId}
+              disabled={!!busy || activeTimeKey === '' || warehouseId === ''}
             >
               {busy === 'create'
                 ? 'Создаём…'
