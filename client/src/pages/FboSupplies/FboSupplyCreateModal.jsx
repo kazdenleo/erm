@@ -3,7 +3,7 @@
  * Ozon — заявка. Wildberries — черновик в кабинете.
  */
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Modal } from '../../components/common/Modal/Modal';
 import { Button } from '../../components/common/Button/Button';
 import { ProductSearchInput } from '../../components/common/ProductSearchInput/ProductSearchInput';
@@ -14,11 +14,19 @@ function apiMessage(error, fallback) {
   return error?.response?.data?.message || error?.message || fallback;
 }
 
-export function FboSupplyCreateModal({ open, onClose, onCreated }) {
+export function FboSupplyCreateModal({
+  open,
+  onClose,
+  onCreated,
+  initialMarketplace = null,
+  initialLines = null,
+  lockMarketplace = false,
+}) {
   const { selectedOrganizationId } = useAuth();
   const [marketplace, setMarketplace] = useState('ozon');
   const [query, setQuery] = useState('');
   const [lines, setLines] = useState([]);
+  const seedKeyRef = useRef('');
   const [clusters, setClusters] = useState([]);
   const [clusterId, setClusterId] = useState('');
   const [draft, setDraft] = useState(null);
@@ -28,6 +36,10 @@ export function FboSupplyCreateModal({ open, onClose, onCreated }) {
   const [clustersLoading, setClustersLoading] = useState(false);
   const [busy, setBusy] = useState(null);
   const [err, setErr] = useState(null);
+  const activeMarketplace =
+    lockMarketplace && (initialMarketplace === 'ozon' || initialMarketplace === 'wb')
+      ? initialMarketplace
+      : marketplace;
 
   const resetPlan = () => {
     setDraft(null);
@@ -37,9 +49,37 @@ export function FboSupplyCreateModal({ open, onClose, onCreated }) {
   };
 
   useEffect(() => {
+    if (!open) {
+      seedKeyRef.current = '';
+      return;
+    }
+    if (!Array.isArray(initialLines) || initialLines.length === 0) return;
+    const seedKey = `${initialMarketplace || ''}|${initialLines
+      .map((line) => `${line.productId}:${line.quantity}`)
+      .join(',')}`;
+    if (seedKeyRef.current === seedKey) return;
+    seedKeyRef.current = seedKey;
+    setMarketplace(initialMarketplace === 'wb' ? 'wb' : 'ozon');
+    setLines(
+      initialLines.map((line) => ({
+        productId: line.productId,
+        sku: line.sku || '',
+        name: line.name || '',
+        quantity: Math.max(1, parseInt(line.quantity, 10) || 1),
+      }))
+    );
+    setDraft(null);
+    setWarehouseId('');
+    setTimeslots([]);
+    setTimeslotKey('');
+    setQuery('');
+    setErr(null);
+  }, [open, initialMarketplace, initialLines]);
+
+  useEffect(() => {
     if (!open) return undefined;
     setErr(null);
-    if (marketplace !== 'ozon') return undefined;
+    if (activeMarketplace !== 'ozon') return undefined;
     let cancelled = false;
     setClustersLoading(true);
     fboSuppliesApi
@@ -59,7 +99,7 @@ export function FboSupplyCreateModal({ open, onClose, onCreated }) {
     return () => {
       cancelled = true;
     };
-  }, [open, marketplace]);
+  }, [open, activeMarketplace]);
 
   const payloadLines = lines.map((line) => ({ productId: line.productId, quantity: line.quantity }));
 
@@ -176,20 +216,20 @@ export function FboSupplyCreateModal({ open, onClose, onCreated }) {
         <label className="fbo-create__field">
           Площадка
           <select
-            value={marketplace}
+            value={activeMarketplace}
             onChange={(event) => {
               setMarketplace(event.target.value);
               resetPlan();
               setErr(null);
             }}
-            disabled={!!busy}
+            disabled={!!busy || lockMarketplace}
           >
             <option value="ozon">Ozon</option>
             <option value="wb">Wildberries</option>
           </select>
         </label>
         <p className="fbo-create__hint">
-          {marketplace === 'ozon'
+          {activeMarketplace === 'ozon'
             ? 'Ozon: прямая поставка в выбранный кластер. Заявка сразу появится в кабинете и в списке поставок.'
             : 'Wildberries: в кабинете появится черновик. Склад, тип упаковки и дату там ещё нужно выбрать вручную. Яндекс Маркет заявку через API не создаёт.'}
         </p>
@@ -255,7 +295,7 @@ export function FboSupplyCreateModal({ open, onClose, onCreated }) {
           <p className="fbo-create__hint">Добавьте товары, которые поедут на склад.</p>
         )}
 
-        {marketplace === 'ozon' ? (
+        {activeMarketplace === 'ozon' ? (
           <label className="fbo-create__field">
             Кластер
             <select
@@ -326,7 +366,7 @@ export function FboSupplyCreateModal({ open, onClose, onCreated }) {
           <Button variant="secondary" onClick={onClose} disabled={!!busy}>
             Закрыть
           </Button>
-          {marketplace === 'ozon' && !draft ? (
+          {activeMarketplace === 'ozon' && !draft ? (
             <Button
               variant="primary"
               onClick={showWarehouses}
@@ -335,7 +375,7 @@ export function FboSupplyCreateModal({ open, onClose, onCreated }) {
               {busy === 'draft' ? 'Считаем склады…' : 'Показать склады'}
             </Button>
           ) : null}
-          {marketplace === 'ozon' && draft ? (
+          {activeMarketplace === 'ozon' && draft ? (
             <Button
               variant="primary"
               onClick={submitOzon}
@@ -344,7 +384,7 @@ export function FboSupplyCreateModal({ open, onClose, onCreated }) {
               {busy === 'create' ? 'Создаём…' : 'Создать поставку на Ozon'}
             </Button>
           ) : null}
-          {marketplace === 'wb' ? (
+          {activeMarketplace === 'wb' ? (
             <Button variant="primary" onClick={submitWb} disabled={!!busy || !lines.length}>
               {busy === 'create' ? 'Создаём…' : 'Создать черновик в Wildberries'}
             </Button>

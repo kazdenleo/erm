@@ -57,6 +57,10 @@ router.get(
   wrapAsync(fboSuppliesController.getFbsToFboCandidates.bind(fboSuppliesController))
 );
 router.get(
+  '/fbs-candidates/export/excel',
+  wrapAsync(fboSuppliesController.exportFbsToFboCandidatesExcel.bind(fboSuppliesController))
+);
+router.get(
   '/forecast/wb',
   wrapAsync(fboSuppliesController.getWbForecast.bind(fboSuppliesController))
 );

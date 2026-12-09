@@ -2009,6 +2009,12 @@
   font-size: 13px;
 }
 
+.fbo-forecast-table th.fbs-fbo-candidates__check,
+.fbo-forecast-table td.fbs-fbo-candidates__check {
+  width: 36px;
+  text-align: center;
+}
+
 .fbs-fbo-candidates__sku {
   font-weight: 600;
   font-variant-numeric: tabular-nums;

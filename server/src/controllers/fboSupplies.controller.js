@@ -184,6 +184,37 @@ class FboSuppliesController {
     }
   }
 
+  async exportFbsToFboCandidatesExcel(req, res, next) {
+    try {
+      const tid = resolveFboProfileId(req);
+      if (tid === TENANT_LIST_EMPTY) {
+        return res.status(400).json({ ok: false, message: 'Не выбран профиль' });
+      }
+      if (!(await isProfileFbsToFboEnabled(tid))) {
+        return res.status(403).json({ ok: false, message: 'Раздел недоступен для этого аккаунта' });
+      }
+      const data = await listFbsToFboCandidates({
+        profileId: tid,
+        days: req.query?.days,
+        minOrders: req.query?.minOrders,
+        marketplace: req.query?.marketplace,
+      });
+      const buffer = await fboSuppliesExportService.buildFbsToFboCandidatesExportBuffer(data.rows);
+      const date = new Date().toISOString().slice(0, 10);
+      const filename = `fbs_na_sklad_${date}.xlsx`;
+      res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+      res.setHeader('Pragma', 'no-cache');
+      setAttachmentXlsx(res, filename);
+      res.send(buffer);
+    } catch (e) {
+      if (e.statusCode === 400 || e.statusCode === 403) {
+        return res.status(e.statusCode).json({ ok: false, message: e.message });
+      }
+      next(e);
+    }
+  }
+
   async getWbForecast(req, res, next) {
     try {
       const tid = resolveFboProfileId(req);

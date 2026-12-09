@@ -4,13 +4,14 @@
  */
 
 import React, { useCallback, useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { fboSuppliesApi } from '../../services/fboSupplies.api';
 import { pricesApi } from '../../services/prices.api';
 import { Button } from '../../components/common/Button/Button';
 import { isProfileFbsToFboEnabled } from '../../utils/profileFlags.js';
 import { FboSuppliesSubNav } from './FboSuppliesSubNav.jsx';
+import { FboSupplyCreateModal } from './FboSupplyCreateModal.jsx';
 import './FboSupplies.css';
 import './FboSuppliesSubNav.css';
 
@@ -44,6 +45,26 @@ function workingFloor(row) {
   return null;
 }
 
+function downloadXlsxBuffer(buffer, filename) {
+  const blob = new Blob([buffer], {
+    type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+function rowKey(row) {
+  return `${row.marketplace}:${row.productId}`;
+}
+
+function canSupply(row) {
+  return !row.inOpenSupply && (row.marketplace === 'ozon' || row.marketplace === 'wb');
+}
+
 function formatDate(value) {
   if (!value) return '—';
   const d = new Date(value);
@@ -52,6 +73,7 @@ function formatDate(value) {
 }
 
 export function FbsToFboCandidates() {
+  const navigate = useNavigate();
   const { user } = useAuth();
   const enabled = isProfileFbsToFboEnabled(user?.profile);
   const [days, setDays] = useState(30);
@@ -62,6 +84,9 @@ export function FbsToFboCandidates() {
   const [err, setErr] = useState(null);
   const [schemeSaving, setSchemeSaving] = useState(false);
   const [schemeMsg, setSchemeMsg] = useState(null);
+  const [exporting, setExporting] = useState(false);
+  const [selectedKeys, setSelectedKeys] = useState(() => new Set());
+  const [createSeed, setCreateSeed] = useState(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -87,6 +112,11 @@ export function FbsToFboCandidates() {
   }, [enabled, load]);
 
   const rows = data?.rows || [];
+  const eligible = rows.filter(canSupply);
+  const selectedRows = eligible.filter((row) => selectedKeys.has(rowKey(row)));
+  const selectedMarkets = [...new Set(selectedRows.map((row) => row.marketplace))];
+  const selectedMarket = selectedMarkets.length === 1 ? selectedMarkets[0] : null;
+  const wbClusters = new Set(selectedRows.map((row) => row.cluster).filter(Boolean));
   const fboTargets = rows.filter(
     (row) => row.recommendation === 'send_to_fbo' && row.priceScheme !== 'fbo'
   );
@@ -110,6 +140,60 @@ export function FbsToFboCandidates() {
       setErr(e?.response?.data?.message || e?.message || 'Не удалось сохранить схему минимума');
     } finally {
       setSchemeSaving(false);
+    }
+  };
+
+  const toggleRow = (row) => {
+    const key = rowKey(row);
+    setSelectedKeys((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  };
+
+  const toggleAllEligible = () => {
+    setSelectedKeys((prev) => {
+      const allOn = eligible.length > 0 && eligible.every((row) => prev.has(rowKey(row)));
+      if (allOn) {
+        const next = new Set(prev);
+        eligible.forEach((row) => next.delete(rowKey(row)));
+        return next;
+      }
+      const next = new Set(prev);
+      eligible.forEach((row) => next.add(rowKey(row)));
+      return next;
+    });
+  };
+
+  const openCreate = () => {
+    if (!selectedMarket || selectedRows.length === 0) return;
+    setCreateSeed({
+      marketplace: selectedMarket,
+      lines: selectedRows.map((row) => ({
+        productId: row.productId,
+        sku: row.sku || '',
+        name: row.name || '',
+        quantity: Math.max(1, Number(row.suggestedQty) || Number(row.qty) || 1),
+      })),
+    });
+  };
+
+  const exportExcel = async () => {
+    setExporting(true);
+    setErr(null);
+    try {
+      const { buffer, filename } = await fboSuppliesApi.exportFbsToFboCandidatesExcel({
+        days,
+        minOrders,
+        marketplace: marketplace || undefined,
+      });
+      downloadXlsxBuffer(buffer, filename);
+    } catch (e) {
+      setErr(e?.message || 'Не удалось выгрузить Excel');
+    } finally {
+      setExporting(false);
     }
   };
 
@@ -139,7 +223,7 @@ export function FbsToFboCandidates() {
               role="tab"
               aria-selected={marketplace === mp.id}
               className={`fbo-forecast-period-chip${marketplace === mp.id ? ' is-active' : ''}`}
-              disabled={loading || schemeSaving}
+              disabled={loading || schemeSaving || exporting}
               onClick={() => {
                 if (mp.id !== marketplace) setMarketplace(mp.id);
               }}
@@ -151,12 +235,41 @@ export function FbsToFboCandidates() {
         <div className="fbo-supplies-toolbar__spacer" />
         <Button
           variant="primary"
+          onClick={openCreate}
+          disabled={
+            loading || schemeSaving || exporting || !selectedMarket || selectedRows.length === 0
+          }
+          title={
+            selectedRows.length > 0 && !selectedMarket
+              ? 'В одну поставку попадают товары одной площадки'
+              : selectedMarket === 'wb' && wbClusters.size > 1
+                ? 'Несколько кластеров: черновик один, склад выбирается в кабинете Wildberries'
+                : undefined
+          }
+        >
+          {!selectedRows.length
+            ? 'Создать поставку'
+            : selectedMarket === 'ozon'
+              ? `Поставка Ozon (${selectedRows.length})`
+              : selectedMarket === 'wb'
+                ? `Черновик WB (${selectedRows.length})`
+                : 'Создать поставку'}
+        </Button>
+        <Button
+          variant="secondary"
           onClick={() => applyScheme(fboTargets, 'fbo')}
-          disabled={loading || schemeSaving || fboTargets.length === 0}
+          disabled={loading || schemeSaving || exporting || fboTargets.length === 0}
         >
           {schemeSaving ? 'Сохранение…' : 'Кандидатам минимум FBO'}
         </Button>
-        <Button variant="secondary" onClick={load} disabled={loading || schemeSaving}>
+        <Button
+          variant="secondary"
+          onClick={exportExcel}
+          disabled={loading || schemeSaving || exporting || rows.length === 0}
+        >
+          {exporting ? 'Выгрузка…' : 'В Excel'}
+        </Button>
+        <Button variant="secondary" onClick={load} disabled={loading || schemeSaving || exporting}>
           {loading ? 'Загрузка…' : 'Обновить'}
         </Button>
       </div>
@@ -181,6 +294,15 @@ export function FbsToFboCandidates() {
         <span>
           К поставке: <strong>{suggestCount}</strong>
         </span>
+        {selectedRows.length > 0 ? (
+          <span>
+            Выбрано: <strong>{selectedRows.length}</strong>
+            {!selectedMarket ? <span className="fbo-forecast-meta__muted"> — одна площадка на поставку</span> : null}
+            {selectedMarket === 'wb' && wbClusters.size > 1 ? (
+              <span className="fbo-forecast-meta__muted"> — несколько кластеров, склад выберете в кабинете</span>
+            ) : null}
+          </span>
+        ) : null}
       </div>
 
       <div className="fbo-forecast-filters">
@@ -219,6 +341,15 @@ export function FbsToFboCandidates() {
           <table className="fbo-forecast-table">
             <thead>
               <tr>
+                <th className="fbs-fbo-candidates__check">
+                  <input
+                    type="checkbox"
+                    checked={eligible.length > 0 && eligible.every((row) => selectedKeys.has(rowKey(row)))}
+                    disabled={eligible.length === 0}
+                    aria-label="Выбрать товары, из которых можно создать поставку"
+                    onChange={toggleAllEligible}
+                  />
+                </th>
                 <th>Артикул</th>
                 <th className="fbo-forecast-col-name">Товар</th>
                 <th>МП</th>
@@ -238,6 +369,22 @@ export function FbsToFboCandidates() {
                 const scheme = row.priceScheme || 'max';
                 return (
                   <tr key={`${row.marketplace}-${row.productId}`}>
+                    <td className="fbs-fbo-candidates__check">
+                      <input
+                        type="checkbox"
+                        checked={canSupply(row) && selectedKeys.has(rowKey(row))}
+                        disabled={!canSupply(row)}
+                        aria-label={`Выбрать ${row.sku || row.name || 'товар'}`}
+                        title={
+                          row.inOpenSupply
+                            ? 'Товар уже в открытой поставке'
+                            : row.marketplace === 'ym'
+                              ? 'Яндекс Маркет заявку через программу не создаёт'
+                              : 'Включить в поставку'
+                        }
+                        onChange={() => toggleRow(row)}
+                      />
+                    </td>
                     <td className="fbs-fbo-candidates__sku">{row.sku || '—'}</td>
                     <td className="fbo-forecast-col-name">
                       <div className="fbo-forecast-name" title={row.name || undefined}>
@@ -314,7 +461,21 @@ export function FbsToFboCandidates() {
         В список попадают товары с продажами FBS за окно, по которым ещё нет открытой поставки.
         К поставке — штуки за это окно. Кластер есть у Wildberries: регион, куда товар уезжал чаще.
         Минимум на площадку считается по FBS, по FBO или по большей из двух.
+        Отмеченные товары Ozon уходят в заявку, Wildberries — в черновик. Яндекс Маркет через программу не создаётся.
       </p>
+
+      <FboSupplyCreateModal
+        open={!!createSeed}
+        initialMarketplace={createSeed?.marketplace}
+        initialLines={createSeed?.lines}
+        lockMarketplace
+        onClose={() => setCreateSeed(null)}
+        onCreated={(supply) => {
+          setCreateSeed(null);
+          setSelectedKeys(new Set());
+          if (supply?.id) navigate(`/stock-levels/fbo-supplies/${supply.id}`);
+        }}
+      />
     </div>
   );
 }

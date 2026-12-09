@@ -70,6 +70,17 @@ function purchaseRowDisplayName(row) {
   return first;
 }
 
+function reservedForPurchaseSupplies(row) {
+  if (!row || row.rowType === 'kit' || row.isKitHeader) return '';
+  const onHand = Number(row.onHand) || 0;
+  if (row.stockForPurchase != null && row.stockForPurchase !== '') {
+    const stock = Math.max(onHand, Number(row.stockForPurchase) || 0);
+    return Math.max(0, stock - onHand);
+  }
+  const explicit = Number(row.reservedForSupplies);
+  return Number.isFinite(explicit) ? Math.max(0, explicit) : 0;
+}
+
 function formatPurchaseToPurchaseCell(row) {
   if (row?.rowType === 'kit' || row?.isKitHeader) return '';
   const qty = Number(row?.remainingToPurchase ?? row?.toPurchase) || 0;
@@ -193,6 +204,7 @@ class FboSuppliesExportService {
       'В поставках',
       'К закупке',
       'Наличие',
+      'Резерв',
       'В пути',
       ...supplies.map((s) => s.label || `Поставка #${s.id}`),
       'Себест.',
@@ -217,6 +229,7 @@ class FboSuppliesExportService {
         isKitHeader ? '' : supplyQtyTotal,
         formatPurchaseToPurchaseCell(row),
         isKitHeader ? '' : Number(row.onHand) || 0,
+        reservedForPurchaseSupplies(row),
         isKitHeader ? '' : Number(row.incoming) || 0,
         ...supplyValues,
         isKitHeader ? '' : Number(row.cost) || 0,
@@ -246,7 +259,8 @@ class FboSuppliesExportService {
     ws.getColumn(4).width = 14;
     ws.getColumn(5).width = 10;
     ws.getColumn(6).width = 10;
-    for (let c = 7; c <= 6 + supplies.length; c += 1) {
+    ws.getColumn(7).width = 10;
+    for (let c = 8; c <= 7 + supplies.length; c += 1) {
       ws.getColumn(c).width = 14;
     }
     ws.getColumn(lastCol - 1).width = 12;
@@ -290,6 +304,92 @@ class FboSuppliesExportService {
     const buffer = await wb.xlsx.writeBuffer();
     return Buffer.isBuffer(buffer) ? buffer : Buffer.from(buffer);
   }
+
+  async buildFbsToFboCandidatesExportBuffer(rows) {
+    const items = Array.isArray(rows) ? rows : [];
+    if (!items.length) {
+      const err = new Error('Нет товаров для выгрузки');
+      err.statusCode = 400;
+      throw err;
+    }
+
+    const wb = new ExcelJS.Workbook();
+    wb.creator = 'ERM';
+    const ws = wb.addWorksheet('С FBS на склад');
+    const headers = [
+      'Артикул',
+      'Товар',
+      'Площадка',
+      'Кластер',
+      'Заказы',
+      'Штук',
+      'К поставке',
+      'Последняя продажа',
+      'Поставщик',
+      'Мин. FBS',
+      'Мин. FBO',
+      'Схема минимума',
+      'Статус',
+    ];
+    writeRow(ws, 1, headers, { bold: true });
+
+    items.forEach((row, i) => {
+      const supplyNo = row.openSupplyNumber || (row.openSupplyId ? `#${row.openSupplyId}` : '');
+      const status = row.inOpenSupply ? `В поставке ${supplyNo}`.trim() : 'К поставке';
+      const sale = saleDateOrEmpty(row.lastSaleDate);
+      writeRow(ws, i + 2, [
+        row.sku || '',
+        row.name || '',
+        MP_EXPORT_LABEL[row.marketplace] || row.marketplace || '',
+        row.cluster || '',
+        Number(row.ordersCount) || 0,
+        Number(row.qty) || 0,
+        Number(row.suggestedQty) || 0,
+        sale,
+        row.supplierName || '',
+        rubOrEmpty(row.minPriceFbs),
+        rubOrEmpty(row.minPriceFbo),
+        schemeExportLabel(row.priceScheme),
+        status,
+      ]);
+      if (sale instanceof Date) {
+        ws.getRow(i + 2).getCell(8).numFmt = 'dd.mm.yyyy';
+      }
+    });
+
+    [16, 36, 18, 28, 10, 10, 12, 18, 22, 12, 12, 18, 22].forEach((width, index) => {
+      ws.getColumn(index + 1).width = width;
+    });
+    ws.views = [{ state: 'frozen', ySplit: 1 }];
+    ws.autoFilter = {
+      from: { row: 1, column: 1 },
+      to: { row: items.length + 1, column: headers.length },
+    };
+
+    const buffer = await wb.xlsx.writeBuffer();
+    return Buffer.isBuffer(buffer) ? buffer : Buffer.from(buffer);
+  }
+}
+
+const MP_EXPORT_LABEL = { ozon: 'Ozon', wb: 'Wildberries', ym: 'Яндекс Маркет' };
+
+function schemeExportLabel(scheme) {
+  if (scheme === 'fbs') return 'FBS';
+  if (scheme === 'fbo') return 'FBO';
+  return 'Макс. из двух';
+}
+
+function rubOrEmpty(value) {
+  const n = Number(value);
+  if (!Number.isFinite(n) || n <= 0) return '';
+  return Math.round(n);
+}
+
+function saleDateOrEmpty(value) {
+  if (!value) return '';
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return String(value).slice(0, 10);
+  return d;
 }
 
 export default new FboSuppliesExportService();

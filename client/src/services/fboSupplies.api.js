@@ -166,6 +166,20 @@ export const fboSuppliesApi = {
     return response.data?.data ?? response.data;
   },
 
+  exportFbsToFboCandidatesExcel: async (params = {}) => {
+    try {
+      const response = await api.get('/fbo-supplies/fbs-candidates/export/excel', {
+        params,
+        responseType: 'arraybuffer',
+      });
+      const date = new Date().toISOString().slice(0, 10);
+      const filename = parseXlsxFilename(response, `fbs_na_sklad_${date}.xlsx`);
+      return { buffer: response.data, filename };
+    } catch (e) {
+      throw new Error(parseApiErrorPayload(e, 'Не удалось выгрузить Excel'));
+    }
+  },
+
   getWbForecast: async (params = {}) => {
     const response = await api.get('/fbo-supplies/forecast/wb', { params });
     return response.data?.data ?? response.data;
