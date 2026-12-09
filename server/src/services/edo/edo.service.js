@@ -76,7 +76,7 @@ export async function saveConnection(operatorCode, body, { profileId, organizati
   const existing = await repo().findByCode(meta.code, pid, oid);
   const prev = existing?.config || {};
   const next = mergeEdoConfig(prev, body || {});
-  const credKeys = ['login', 'password', 'api_key', 'api_client_id', 'integrator_id', 'app_client_id', 'api_url'];
+  const credKeys = ['login', 'password', 'api_key', 'api_client_id', 'client_secret', 'integrator_id', 'app_client_id', 'api_url'];
   const credsChanged = credKeys.some((key) => String(prev[key] || '') !== String(next[key] || ''));
   if (credsChanged) next.last_test_ok = false;
   const isActive = next.is_active !== false;

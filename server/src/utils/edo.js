@@ -136,7 +136,7 @@ export function edoCredentialsComplete(operatorId, cfg) {
   const apiKey = String(c.api_key || '').trim();
   const apiClientId = String(c.api_client_id || '').trim();
   const integratorId = String(c.integrator_id || '').trim();
-  if (operatorId === 'diadoc') return Boolean(apiClientId && login && password);
+  if (operatorId === 'diadoc') return Boolean(String(c.client_secret || '').trim() && login && password);
   if (operatorId === 'sbis') return Boolean(login && password);
   if (operatorId === 'taxcom') return Boolean(integratorId && login && password);
   if (operatorId === 'astral') return Boolean(apiKey || (login && password));
@@ -153,6 +153,7 @@ export function toPublicEdoConfig(operatorCode, config) {
   const apiClientId = String(cfg.api_client_id || '').trim();
   const integratorId = String(cfg.integrator_id || '').trim();
   const appClientId = String(cfg.app_client_id || '').trim();
+  const clientSecret = String(cfg.client_secret || '').trim();
   const credentialsComplete = edoCredentialsComplete(id, cfg);
   const configured = credentialsComplete && cfg.last_test_ok === true;
   return {
@@ -169,6 +170,8 @@ export function toPublicEdoConfig(operatorCode, config) {
     api_key_preview: apiKey ? maskTail(apiKey) : '',
     api_client_id_set: Boolean(apiClientId),
     api_client_id_preview: apiClientId ? maskTail(apiClientId) : '',
+    client_secret_set: Boolean(clientSecret),
+    client_secret_preview: clientSecret ? maskTail(clientSecret) : '',
     integrator_id_set: Boolean(integratorId),
     integrator_id_preview: integratorId ? maskTail(integratorId) : '',
     app_client_id_set: Boolean(appClientId),
@@ -195,7 +198,7 @@ export function mergeEdoConfig(existing, incoming) {
     out.is_active = next.is_active !== false && next.is_active !== 'false';
   }
 
-  const secretKeys = ['password', 'api_key', 'api_client_id', 'integrator_id', 'app_client_id'];
+  const secretKeys = ['password', 'api_key', 'api_client_id', 'client_secret', 'integrator_id', 'app_client_id'];
   for (const key of secretKeys) {
     if (next[key] === undefined) continue;
     if (isSecretPlaceholder(next[key])) continue;
@@ -212,7 +215,7 @@ export function assertEdoCredentials(operatorId, cfg) {
     if (!String(c[key] || '').trim()) throw edoError(`Укажите ${label}`);
   };
   if (operatorId === 'diadoc') {
-    need('api_client_id', 'Client ID Диадок');
+    need('client_secret', 'Client Secret Диадок');
     need('login', 'логин');
     need('password', 'пароль');
   } else if (operatorId === 'sbis') {

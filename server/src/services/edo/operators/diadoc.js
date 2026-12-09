@@ -29,6 +29,10 @@ function baseUrl(cfg) {
   return trimBaseUrl(cfg?.api_url, 'https://diadoc-api.kontur.ru');
 }
 
+function diadocApiClientId(cfg) {
+  return String(cfg?.client_secret || cfg?.api_client_id || '').trim();
+}
+
 function authHeader(clientId, token) {
   const id = encodeURIComponent(String(clientId || '').trim());
   if (!token) return `DiadocAuth ddauth_api_client_id=${id}`;
@@ -36,14 +40,15 @@ function authHeader(clientId, token) {
 }
 
 async function authenticate(cfg) {
-  const key = `${cfg.api_client_id}:${cfg.login}`;
+  const apiClientId = diadocApiClientId(cfg);
+  const key = `${apiClientId}:${cfg.login}`;
   const hit = tokenCache.get(key);
   if (hit && hit.exp > Date.now()) return hit.token;
   const url = `${baseUrl(cfg)}/V3/Authenticate?type=password`;
   const res = await edoRequest(url, {
     method: 'POST',
     headers: {
-      Authorization: authHeader(cfg.api_client_id),
+      Authorization: authHeader(apiClientId),
       'Content-Type': 'application/json',
     },
     body: { login: cfg.login, password: cfg.password },
@@ -72,7 +77,7 @@ async function authorized(cfg, method, path, extra = {}) {
   const res = await edoRequest(url, {
     method,
     headers: {
-      Authorization: authHeader(cfg.api_client_id, token),
+      Authorization: authHeader(diadocApiClientId(cfg), token),
       ...(extra.headers || {}),
     },
     body: extra.body,

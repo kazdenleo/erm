@@ -6,6 +6,7 @@ import { getApiErrorMessage } from '../../utils/apiErrorMessage.js';
 
 const FIELDS = {
   edo_diadoc: [
+    { key: 'client_secret', label: 'Client Secret', secret: true, setKey: 'client_secret_set' },
     { key: 'api_client_id', label: 'Client ID', secret: true, setKey: 'api_client_id_set', placeholder: 'kkk_…' },
     { key: 'login', label: 'Логин Диадока (почта)' },
     { key: 'password', label: 'Пароль Диадока', secret: true, setKey: 'password_set' },
@@ -33,7 +34,7 @@ const FIELDS = {
 };
 
 const HINTS = {
-  edo_diadoc: 'Client ID — значение kkk_… из кабинета Контура. Client Secret сохраните у себя: в эту форму его вставлять не нужно. Логин и пароль — почта и пароль, которыми входите в Диадок без сертификата.',
+  edo_diadoc: 'Диадок принимает Client Secret, не Client ID (kkk_…). Вставьте секрет из кабинета Контура. Если окно уже закрыли, откройте ту же интеграцию и перевыпустите Client Secret. Логин и пароль — почта и пароль входа в Диадок без сертификата.',
   edo_sbis: 'Логин и пароль online.sbis.ru. Если кабинет требует приложение — укажите его идентификатор.',
   edo_taxcom: 'Идентификатор интегратора и логин кабинета. Кабинет только по сертификату покажет ошибку проверки.',
   edo_astral: 'Адрес API из кабинета Астрал.ЭДО и ключ либо логин с паролем.',
