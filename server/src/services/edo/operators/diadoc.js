@@ -78,6 +78,7 @@ async function authorized(cfg, method, path, extra = {}) {
   const res = await edoRequest(url, {
     method,
     headers: {
+      Accept: 'application/json',
       Authorization: authHeader(diadocApiClientId(cfg), token),
       ...(extra.headers || {}),
     },
@@ -208,7 +209,9 @@ export const diadocOperator = {
       messageId: String(messageId),
       entityId: String(entityId),
     });
-    const res = await authorized(cfg, 'GET', `/V4/GetEntityContent?${params.toString()}`);
+    const res = await authorized(cfg, 'GET', `/V4/GetEntityContent?${params.toString()}`, {
+      headers: { Accept: '*/*' },
+    });
     if (!res.ok) {
       throw edoError(`Диадок не отдал файл документа: ${failBody(res)}`);
     }
