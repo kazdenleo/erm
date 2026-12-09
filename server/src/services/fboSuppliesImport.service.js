@@ -1080,6 +1080,9 @@ function resolveOzonMacrolocalClusterName(supply, order, detailsRaw, macrolocalB
   return null;
 }
 
+const ozonClusterMapCache = new Map();
+const OZON_CLUSTER_MAP_TTL_MS = 10 * 60 * 1000;
+
 async function fetchOzonClusterMaps(ozonApiOpts) {
   const warehouseById = new Map();
   const macrolocalById = new Map();
@@ -1097,18 +1100,34 @@ async function fetchOzonClusterMaps(ozonApiOpts) {
   };
   const ingestClusters = (clusters) => {
     for (const cluster of clusters || []) {
-      const clusterName = String(cluster?.name ?? cluster?.cluster_name ?? '').trim();
+      const data = cluster?.data && typeof cluster.data === 'object' ? cluster.data : null;
+      const clusterName = String(
+        cluster?.name ??
+          cluster?.cluster_name ??
+          data?.macrolocal_cluster?.name ??
+          data?.name ??
+          ''
+      ).trim();
       if (!clusterName) continue;
-      addMacrolocal(clusterName, cluster?.macrolocal_cluster_id ?? cluster?.macrolocalClusterId);
+      addMacrolocal(
+        clusterName,
+        cluster?.macrolocal_cluster_id ??
+          cluster?.macrolocalClusterId ??
+          data?.macrolocal_cluster_id ??
+          cluster?.id
+      );
       const logistic = cluster?.logistic_clusters ?? cluster?.logisticClusters ?? [];
       for (const lc of logistic) {
         const lcName = String(lc?.name ?? clusterName).trim() || clusterName;
-        addMacrolocal(lcName, lc?.macrolocal_cluster_id ?? lc?.macrolocalClusterId ?? cluster?.macrolocal_cluster_id);
+        addMacrolocal(lcName, lc?.macrolocal_cluster_id ?? lc?.macrolocalClusterId);
         for (const wh of lc?.warehouses ?? []) {
           addWarehouse(lcName, wh);
         }
       }
       for (const wh of cluster?.warehouses ?? []) {
+        addWarehouse(clusterName, wh);
+      }
+      for (const wh of data?.fulfillments ?? []) {
         addWarehouse(clusterName, wh);
       }
     }
@@ -1124,6 +1143,23 @@ async function fetchOzonClusterMaps(ozonApiOpts) {
     }
   }
   return { warehouseById, macrolocalById };
+}
+
+async function fetchOzonClusterMapsCached(ozonApiOpts) {
+  const key = `${ozonApiOpts?.profileId ?? ''}:${ozonApiOpts?.organizationId ?? ''}`;
+  const hit = ozonClusterMapCache.get(key);
+  if (
+    hit &&
+    Date.now() - hit.at < OZON_CLUSTER_MAP_TTL_MS &&
+    (hit.maps.macrolocalById.size || hit.maps.warehouseById.size)
+  ) {
+    return hit.maps;
+  }
+  const maps = await fetchOzonClusterMaps(ozonApiOpts);
+  if (maps.macrolocalById.size || maps.warehouseById.size) {
+    ozonClusterMapCache.set(key, { at: Date.now(), maps });
+  }
+  return maps;
 }
 
 async function fetchOzonStorageWarehouseClusterMap(ozonApiOpts) {
@@ -2788,7 +2824,7 @@ async function buildOzonConfirmContexts(supplies, profileId) {
       for (const [k, v] of fromList.warehousesById) warehousesById.set(k, v);
     }
 
-    const clusterMaps = await fetchOzonClusterMaps(ozonApiOpts).catch(() => ({
+    const clusterMaps = await fetchOzonClusterMapsCached(ozonApiOpts).catch(() => ({
       warehouseById: new Map(),
       macrolocalById: new Map(),
     }));
@@ -2860,7 +2896,7 @@ async function hydrateOzonImportRow(row, { profileId, ozonCtx = null } = {}) {
   const supplyOrderId = ozonSupplyOrderId(order);
   const detailsCache = ozonCtx?.detailsCache ?? new Map();
   const orderDetails = await getOzonOrderDetailsCached(supplyOrderId, ozonApiOpts, detailsCache);
-  const clusterMaps = ozonCtx?.clusterMaps ?? (await fetchOzonClusterMaps(ozonApiOpts).catch(() => ({
+  const clusterMaps = ozonCtx?.clusterMaps ?? (await fetchOzonClusterMapsCached(ozonApiOpts).catch(() => ({
     warehouseById: new Map(),
     macrolocalById: new Map(),
   })));
@@ -2988,11 +3024,18 @@ class FboSuppliesImportService {
 
     let ozonOrders;
     let ozonWarehousesById;
+    let ozonClusterMaps = { warehouseById: new Map(), macrolocalById: new Map() };
     try {
-      // Без cluster/list в превью — меньше 429 и очередь не конкурирует с пушем остатков.
-      const fetched = await fetchOzonSupplyOrdersByIds(orderIds, ozonApiOpts);
+      const [fetched, clusterMaps] = await Promise.all([
+        fetchOzonSupplyOrdersByIds(orderIds, ozonApiOpts),
+        fetchOzonClusterMapsCached(ozonApiOpts).catch(() => ({
+          warehouseById: new Map(),
+          macrolocalById: new Map(),
+        })),
+      ]);
       ozonOrders = fetched.orders;
       ozonWarehousesById = fetched.warehousesById;
+      ozonClusterMaps = clusterMaps;
     } catch (e) {
       const err = new Error(e?.message || 'Не удалось загрузить детали поставок Ozon');
       err.statusCode = 400;
@@ -3039,8 +3082,14 @@ class FboSuppliesImportService {
         order.warehouse_info ??
         {};
       const shippingCluster =
-        resolveOzonMacrolocalClusterName(supply, order, null, null) ||
-        resolveOzonShippingCluster(order, supply, ozonWarehousesById, null, null) ||
+        resolveOzonMacrolocalClusterName(supply, order, null, ozonClusterMaps.macrolocalById) ||
+        resolveOzonShippingCluster(
+          order,
+          supply,
+          ozonWarehousesById,
+          ozonClusterMaps.warehouseById,
+          null
+        ) ||
         wh.cluster_name ||
         wh.macrocluster_name ||
         null;
