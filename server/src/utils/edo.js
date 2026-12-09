@@ -198,7 +198,7 @@ export function assertEdoCredentials(operatorId, cfg) {
     if (!String(c[key] || '').trim()) throw edoError(`Укажите ${label}`);
   };
   if (operatorId === 'diadoc') {
-    need('api_client_id', 'ключ интегратора Диадок');
+    need('api_client_id', 'Client ID Диадок');
     need('login', 'логин');
     need('password', 'пароль');
   } else if (operatorId === 'sbis') {

@@ -6,9 +6,9 @@ import { getApiErrorMessage } from '../../utils/apiErrorMessage.js';
 
 const FIELDS = {
   edo_diadoc: [
-    { key: 'api_client_id', label: 'Ключ интегратора (ddauth_api_client_id)', secret: true, setKey: 'api_client_id_set' },
-    { key: 'login', label: 'Логин ящика' },
-    { key: 'password', label: 'Пароль', secret: true, setKey: 'password_set' },
+    { key: 'api_client_id', label: 'Client ID', secret: true, setKey: 'api_client_id_set', placeholder: 'kkk_…' },
+    { key: 'login', label: 'Логин Диадока (почта)' },
+    { key: 'password', label: 'Пароль Диадока', secret: true, setKey: 'password_set' },
     { key: 'box_id', label: 'BoxId (необязательно, подставится при проверке)' },
     { key: 'api_url', label: 'Адрес API', placeholder: 'https://diadoc-api.kontur.ru' },
   ],
@@ -33,7 +33,7 @@ const FIELDS = {
 };
 
 const HINTS = {
-  edo_diadoc: 'Ключ интегратора Контура и логин ящика. Вход по сертификату в этой версии не используется.',
+  edo_diadoc: 'Client ID — значение kkk_… из кабинета Контура. Client Secret сохраните у себя: в эту форму его вставлять не нужно. Логин и пароль — почта и пароль, которыми входите в Диадок без сертификата.',
   edo_sbis: 'Логин и пароль online.sbis.ru. Если кабинет требует приложение — укажите его идентификатор.',
   edo_taxcom: 'Идентификатор интегратора и логин кабинета. Кабинет только по сертификату покажет ошибку проверки.',
   edo_astral: 'Адрес API из кабинета Астрал.ЭДО и ключ либо логин с паролем.',
