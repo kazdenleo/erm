@@ -141,6 +141,16 @@
   border-radius: 8px;
 }
 
+.platform-inq-row {
+  cursor: pointer;
+}
+
+.platform-inq-row:hover,
+.platform-inq-row:focus-visible {
+  background: color-mix(in srgb, var(--brand, #1faa6e) 8%, transparent);
+  outline: none;
+}
+
 .platform-inq-detail {
   max-height: 70vh;
   overflow: auto;

@@ -192,12 +192,24 @@ export function PlatformInquiries() {
                 <th>Текст</th>
                 <th>Ответ</th>
                 <th>Статус</th>
-                <th />
               </tr>
             </thead>
             <tbody>
               {list.map((row) => (
-                <tr key={row.id}>
+                <tr
+                  key={row.id}
+                  className="platform-inq-row"
+                  onClick={() => openDetail(row.id)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      openDetail(row.id);
+                    }
+                  }}
+                  tabIndex={0}
+                  role="button"
+                  aria-label={`Открыть обращение ${row.id}`}
+                >
                   <td className="text-nowrap small">{formatDate(row.created_at)}</td>
                   <td>
                     <span className={row.kind === 'idea' ? 'text-success' : undefined}>{kindLabel(row.kind)}</span>
@@ -223,26 +235,7 @@ export function PlatformInquiries() {
                       <span className="text-muted">нет</span>
                     )}
                   </td>
-                  <td style={{ minWidth: 140 }}>
-                    <select
-                      className="form-select form-select-sm"
-                      value={row.status}
-                      disabled={savingId === row.id}
-                      onChange={(e) => changeStatus(row.id, e.target.value)}
-                      aria-label="Статус обращения"
-                    >
-                      {STATUS_OPTIONS.map((o) => (
-                        <option key={o.value} value={o.value}>
-                          {o.label}
-                        </option>
-                      ))}
-                    </select>
-                  </td>
-                  <td>
-                    <Button type="button" variant="secondary" size="small" onClick={() => openDetail(row.id)}>
-                      Открыть
-                    </Button>
-                  </td>
+                  <td className="text-nowrap">{statusLabel(row.status)}</td>
                 </tr>
               ))}
             </tbody>
