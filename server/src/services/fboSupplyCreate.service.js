@@ -138,6 +138,43 @@ function mapDraftWarehouses(info, fallbackClusterId) {
   return open.length ? open : rows;
 }
 
+const SLOT_MONTHS = [
+  'января',
+  'февраля',
+  'марта',
+  'апреля',
+  'мая',
+  'июня',
+  'июля',
+  'августа',
+  'сентября',
+  'октября',
+  'ноября',
+  'декабря',
+];
+const SLOT_WEEKDAYS = ['вс', 'пн', 'вт', 'ср', 'чт', 'пт', 'сб'];
+
+function parseSlotStamp(value) {
+  const match = String(value || '')
+    .trim()
+    .match(/^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})/);
+  if (!match) return null;
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const hour = Number(match[4]);
+  const minute = Number(match[5]);
+  if (month < 1 || month > 12 || day < 1 || day > 31 || hour > 23 || minute > 59) return null;
+  const pad = (n) => String(n).padStart(2, '0');
+  const dateKey = `${match[1]}-${match[2]}-${match[3]}`;
+  const weekday = SLOT_WEEKDAYS[new Date(Date.UTC(Number(match[1]), month - 1, day)).getUTCDay()];
+  return {
+    dateKey,
+    dateLabel: `${day} ${SLOT_MONTHS[month - 1]}, ${weekday}`,
+    time: `${pad(hour)}:${pad(minute)}`,
+    sortKey: `${dateKey}T${pad(hour)}:${pad(minute)}`,
+  };
+}
+
 function flattenTimeslots(data) {
   const block =
     data?.result?.drop_off_warehouse_timeslots ??
@@ -149,19 +186,35 @@ function flattenTimeslots(data) {
       ? block.flatMap((item) => item?.days || [])
       : [];
   const slots = [];
+  const seen = new Set();
   for (const day of days) {
     for (const slot of day?.timeslots || []) {
       const from = slot?.from_in_timezone;
       const to = slot?.to_in_timezone;
-      if (!from || !to) continue;
+      const start = parseSlotStamp(from);
+      const end = parseSlotStamp(to);
+      if (!from || !to || !start || !end) continue;
+      const key = `${start.sortKey}|${end.sortKey}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const sameDay = start.dateKey === end.dateKey;
+      const timeLabel = sameDay ? `${start.time}–${end.time}` : `${start.time}–${end.dateLabel} ${end.time}`;
       slots.push({
         from,
         to,
-        label: `${String(from).replace('T', ' ').slice(0, 16)} — ${String(to).replace('T', ' ').slice(11, 16)}`,
+        dateKey: start.dateKey,
+        dateLabel: start.dateLabel,
+        timeLabel,
+        label: sameDay ? `${start.dateLabel} · ${timeLabel}` : `${start.dateLabel} ${start.time} – ${end.dateLabel} ${end.time}`,
       });
     }
   }
-  return slots.slice(0, 40);
+  slots.sort((a, b) => {
+    const left = parseSlotStamp(a.from)?.sortKey || '';
+    const right = parseSlotStamp(b.from)?.sortKey || '';
+    return left.localeCompare(right) || String(a.to).localeCompare(String(b.to));
+  });
+  return slots;
 }
 
 async function ozonOpts(profileId, organizationId) {

@@ -14,6 +14,20 @@ function apiMessage(error, fallback) {
   return error?.response?.data?.message || error?.message || fallback;
 }
 
+function slotDateKey(slot) {
+  if (slot?.dateKey) return slot.dateKey;
+  const match = String(slot?.from || '').match(/^(\d{4}-\d{2}-\d{2})/);
+  return match ? match[1] : '';
+}
+
+function slotDateLabel(slot) {
+  return slot?.dateLabel || slotDateKey(slot) || 'Дата';
+}
+
+function slotTimeLabel(slot) {
+  return slot?.timeLabel || slot?.label || '';
+}
+
 export function FboSupplyCreateModal({
   open,
   onClose,
@@ -33,6 +47,7 @@ export function FboSupplyCreateModal({
   const [warehouseId, setWarehouseId] = useState('');
   const [timeslots, setTimeslots] = useState([]);
   const [timeslotKey, setTimeslotKey] = useState('');
+  const [slotDayKey, setSlotDayKey] = useState('');
   const [clustersLoading, setClustersLoading] = useState(false);
   const [busy, setBusy] = useState(null);
   const [err, setErr] = useState(null);
@@ -46,6 +61,7 @@ export function FboSupplyCreateModal({
     setWarehouseId('');
     setTimeslots([]);
     setTimeslotKey('');
+    setSlotDayKey('');
   };
 
   useEffect(() => {
@@ -72,6 +88,7 @@ export function FboSupplyCreateModal({
     setWarehouseId('');
     setTimeslots([]);
     setTimeslotKey('');
+    setSlotDayKey('');
     setQuery('');
     setErr(null);
   }, [open, initialMarketplace, initialLines]);
@@ -169,9 +186,27 @@ export function FboSupplyCreateModal({
     }
   };
 
+  const slotDays = [];
+  const slotDayIndex = new Map();
+  timeslots.forEach((slot, index) => {
+    const key = slotDateKey(slot) || `slot-${index}`;
+    if (!slotDayIndex.has(key)) {
+      slotDayIndex.set(key, slotDays.length);
+      slotDays.push({ key, label: slotDateLabel(slot), slots: [] });
+    }
+    slotDays[slotDayIndex.get(key)].slots.push({ slot, index });
+  });
+  const activeDay =
+    slotDays.find((day) => day.key === slotDayKey) || slotDays[0] || null;
+  const activeTimeKey = activeDay?.slots.some((row) => String(row.index) === timeslotKey)
+    ? timeslotKey
+    : activeDay?.slots[0]
+      ? String(activeDay.slots[0].index)
+      : '';
+
   const submitOzon = async () => {
     const warehouse = (draft?.warehouses || []).find((row) => String(row.warehouseId) === warehouseId);
-    const slot = timeslots[Number(timeslotKey)];
+    const slot = timeslots[Number(activeTimeKey)];
     const cluster = clusters.find((row) => String(row.id) === String(clusterId));
     if (!draft?.draftId || !warehouse || !slot) {
       setErr('Выберите склад и окно поставки');
@@ -342,21 +377,42 @@ export function FboSupplyCreateModal({
           </label>
         ) : null}
 
-        {timeslots.length ? (
-          <label className="fbo-create__field">
-            Окно поставки
-            <select
-              value={timeslotKey}
-              disabled={!!busy}
-              onChange={(event) => setTimeslotKey(event.target.value)}
-            >
-              {timeslots.map((slot, index) => (
-                <option key={`${slot.from}-${slot.to}`} value={String(index)}>
-                  {slot.label}
-                </option>
-              ))}
-            </select>
-          </label>
+        {activeDay ? (
+          <>
+            <label className="fbo-create__field">
+              Дата
+              <select
+                value={activeDay.key}
+                disabled={!!busy}
+                onChange={(event) => {
+                  const next = event.target.value;
+                  setSlotDayKey(next);
+                  const day = slotDays.find((row) => row.key === next);
+                  if (day?.slots[0]) setTimeslotKey(String(day.slots[0].index));
+                }}
+              >
+                {slotDays.map((day) => (
+                  <option key={day.key} value={day.key}>
+                    {day.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="fbo-create__field">
+              Время
+              <select
+                value={activeTimeKey}
+                disabled={!!busy}
+                onChange={(event) => setTimeslotKey(event.target.value)}
+              >
+                {activeDay.slots.map(({ slot, index }) => (
+                  <option key={`${slot.from}-${slot.to}`} value={String(index)}>
+                    {slotTimeLabel(slot)}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </>
         ) : null}
 
         {draft?.warning ? <p className="fbo-create__hint">{draft.warning}</p> : null}
@@ -379,7 +435,7 @@ export function FboSupplyCreateModal({
             <Button
               variant="primary"
               onClick={submitOzon}
-              disabled={!!busy || timeslotKey === '' || !warehouseId}
+              disabled={!!busy || activeTimeKey === '' || !warehouseId}
             >
               {busy === 'create' ? 'Создаём…' : 'Создать поставку на Ozon'}
             </Button>
