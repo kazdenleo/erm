@@ -149,6 +149,7 @@ export function FboPurchaseCalculation() {
   const [filterSupplierId, setFilterSupplierId] = useState('');
   const [restoringCell, setRestoringCell] = useState(null);
   const [search, setSearch] = useState('');
+  const [suppliesOpen, setSuppliesOpen] = useState(false);
 
   const load = useCallback(async () => {
     if (!sessionIdFromUrl && !supplyIds.length) {
@@ -927,20 +928,6 @@ export function FboPurchaseCalculation() {
         </div>
       ) : null}
 
-      {calc?.fboWarehouse ? (
-        <p className="fbo-packing-hint">
-          Склад: <strong>{calc.fboWarehouse.label}</strong>. Колонка «В поставках» — сумма по
-          поставкам. «Доступно» — свободный остаток на FBO (наличие минус весь резерв). «Резерв» —
-          сумма по поставкам этой строки. В ячейке поставки «рез.» — сколько зарезервировано
-          именно под неё, без чужих поставок и других комплектов. К закупке = в поставках −
-          (свободные + резерв этих поставок) − в пути − уже оформлено.
-          Позиция уходит вниз, только когда во всех поставках 0. Удалённую (0) позицию можно
-          восстановить кнопкой ↶. Отметьте галочками позиции и создайте закупку у нужного
-          поставщика; можно несколько закупок на одну сессию. Комплекты показаны отдельной строкой;
-          ниже — комплектующие к закупке.
-        </p>
-      ) : null}
-
       <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center', marginBottom: 12 }}>
         <input
           type="search"
@@ -1004,23 +991,38 @@ export function FboPurchaseCalculation() {
                 </th>
                 <th className="fbo-pc-sticky-col">Товар</th>
                 <th>Артикул</th>
-                <th title="Сумма количеств по всем поставкам">В поставках</th>
-                <th>К закупке</th>
-                <th title="Сколько уже оформили закупками в этой сессии расчёта">Закуплено</th>
+                <th title="Сумма количеств по всем поставкам">
+                  <button
+                    type="button"
+                    className="fbo-pc-supplies-toggle"
+                    aria-expanded={suppliesOpen}
+                    title={suppliesOpen ? 'Скрыть поставки' : 'Показать поставки'}
+                    onClick={() => setSuppliesOpen((open) => !open)}
+                  >
+                    <span className="fbo-pc-supplies-toggle__chevron" aria-hidden>
+                      {suppliesOpen ? '▾' : '▸'}
+                    </span>
+                    В поставках
+                  </button>
+                </th>
+                {suppliesOpen
+                  ? calc.supplies.map((s) => (
+                      <th key={s.id} className="fbo-pc-supply-col" title={s.columnTitle || s.label}>
+                        {s.label}
+                      </th>
+                    ))
+                  : null}
                 <th title="Свободный остаток на складе FBO (наличие минус весь резерв), как в остатках">
                   Доступно
-                </th>
-                <th title="Сумма резерва по поставкам этой строки. В ячейке поставки — резерв только этой поставки.">
-                  Резерв
                 </th>
                 <th title="Свободно в открытых закупках на склад FBO. Часть «в пути» может быть уже занята другими поставками — тогда свободно меньше, чем закуплено">
                   В пути
                 </th>
-                {calc.supplies.map((s) => (
-                  <th key={s.id} className="fbo-pc-supply-col" title={s.columnTitle || s.label}>
-                    {s.label}
-                  </th>
-                ))}
+                <th title="Сумма резерва по поставкам этой строки. В ячейке поставки — резерв только этой поставки.">
+                  Резерв
+                </th>
+                <th>К закупке</th>
+                <th title="Сколько уже оформили закупками в этой сессии расчёта">Закуплено</th>
                 <th>Себест.</th>
                 <th>Итого себест.</th>
               </tr>
@@ -1028,7 +1030,10 @@ export function FboPurchaseCalculation() {
             <tbody ref={rowsBodyRef} onBlur={handleRowsBlur}>
               {(search.trim() || filterSupplierId) && !visibleRows.length ? (
                 <tr>
-                  <td colSpan={11 + calc.supplies.length} className="text-center text-muted">
+                  <td
+                    colSpan={11 + (suppliesOpen ? calc.supplies.length : 0)}
+                    className="text-center text-muted"
+                  >
                     {search.trim()
                       ? 'Ничего не найдено'
                       : 'Нет товаров выбранного поставщика в этом расчёте'}
@@ -1145,45 +1150,8 @@ export function FboPurchaseCalculation() {
                     <strong>{row.supplyQtyTotal ?? 0}</strong>
                     {isKitHeader ? <span className="text-muted small"> компл.</span> : null}
                   </td>
-                  <td>
-                    {isKitHeader ? (
-                      <span className="text-muted">—</span>
-                    ) : (
-                      <>
-                        <strong>{row.remainingToPurchase ?? row.toPurchase}</strong>
-                        {row.isKitComponentRow && row.perKit > 1 ? (
-                          <div className="text-muted small">{row.perKit} шт./компл.</div>
-                        ) : null}
-                      </>
-                    )}
-                  </td>
-                  <td
-                    title={
-                      isKitHeader
-                        ? undefined
-                        : 'Оформлено закупками в этой сессии (не уменьшается, пока не пересчитаете сессию)'
-                    }
-                  >
-                    {isKitHeader ? '—' : row.purchasedQty > 0 ? row.purchasedQty : '—'}
-                  </td>
-                  <td>{isKitHeader ? '—' : row.onHand}</td>
-                  <td>{isKitHeader ? '—' : reservedForPurchaseSupplies(row)}</td>
-                  <td
-                    title={
-                      isKitHeader
-                        ? undefined
-                        : Number(row.incomingTotal) > Number(row.incoming)
-                          ? `Свободно ${row.incoming} из ${row.incomingTotal} в открытых закупках (остальное занято другими поставками FBO)`
-                          : 'Свободный остаток открытых закупок на склад FBO'
-                    }
-                  >
-                    {isKitHeader
-                      ? '—'
-                      : Number(row.incomingTotal) > Number(row.incoming)
-                        ? `${row.incoming} из ${row.incomingTotal}`
-                        : row.incoming}
-                  </td>
-                  {calc.supplies.map((s) => {
+                  {suppliesOpen
+                    ? calc.supplies.map((s) => {
                     const cell = row.supplyCells?.[s.id];
                     const cellKey = cell?.supplyItemId
                       ? `${s.id}:${cell.supplyItemId}`
@@ -1262,7 +1230,46 @@ export function FboPurchaseCalculation() {
                         </div>
                       </td>
                     );
-                  })}
+                  })
+                    : null}
+                  <td>{isKitHeader ? '—' : row.onHand}</td>
+                  <td
+                    title={
+                      isKitHeader
+                        ? undefined
+                        : Number(row.incomingTotal) > Number(row.incoming)
+                          ? `Свободно ${row.incoming} из ${row.incomingTotal} в открытых закупках (остальное занято другими поставками FBO)`
+                          : 'Свободный остаток открытых закупок на склад FBO'
+                    }
+                  >
+                    {isKitHeader
+                      ? '—'
+                      : Number(row.incomingTotal) > Number(row.incoming)
+                        ? `${row.incoming} из ${row.incomingTotal}`
+                        : row.incoming}
+                  </td>
+                  <td>{isKitHeader ? '—' : reservedForPurchaseSupplies(row)}</td>
+                  <td>
+                    {isKitHeader ? (
+                      <span className="text-muted">—</span>
+                    ) : (
+                      <>
+                        <strong>{row.remainingToPurchase ?? row.toPurchase}</strong>
+                        {row.isKitComponentRow && row.perKit > 1 ? (
+                          <div className="text-muted small">{row.perKit} шт./компл.</div>
+                        ) : null}
+                      </>
+                    )}
+                  </td>
+                  <td
+                    title={
+                      isKitHeader
+                        ? undefined
+                        : 'Оформлено закупками в этой сессии (не уменьшается, пока не пересчитаете сессию)'
+                    }
+                  >
+                    {isKitHeader ? '—' : row.purchasedQty > 0 ? row.purchasedQty : '—'}
+                  </td>
                   <td>{isKitHeader ? '—' : fmtMoney(row.cost)}</td>
                   <td>{isKitHeader ? '—' : fmtMoney(row.lineCostTotal)}</td>
                 </tr>
@@ -1277,11 +1284,14 @@ export function FboPurchaseCalculation() {
                 <th>
                   <strong>{visibleTotals.supplyQtyTotal ?? 0}</strong>
                 </th>
+                {suppliesOpen && calc.supplies.length ? (
+                  <th colSpan={calc.supplies.length} />
+                ) : null}
+                <th colSpan={3} />
                 <th>
                   <strong>{visibleTotals.toPurchaseQty}</strong>
                 </th>
                 <th>{visibleTotals.purchasedQty > 0 ? visibleTotals.purchasedQty : '—'}</th>
-                <th colSpan={3 + calc.supplies.length} />
                 <th />
                 <th>
                   <strong>{fmtMoney(visibleTotals.costSum)}</strong>

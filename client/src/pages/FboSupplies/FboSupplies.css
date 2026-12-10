@@ -1644,6 +1644,25 @@
   box-shadow: 1px 0 0 #dee2e6;
 }
 
+.fbo-pc-supplies-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-weight: 600;
+  color: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.fbo-pc-supplies-toggle__chevron {
+  width: 0.8em;
+  text-align: center;
+}
+
 .fbo-purchase-calc-table .fbo-pc-supply-col {
   min-width: 88px;
   max-width: 160px;
