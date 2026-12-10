@@ -1,8 +1,30 @@
 /**
  * «Доступно» (onHand) = свободный остаток FBO (наличие − весь резерв), как в остатках.
+ * «Резерв» = сумма резерва по поставкам этой строки (в ячейке поставки — резерв только её).
  * «К закупке» = max(0, в поставках − stockForPurchase − в пути), где stockForPurchase =
  * свободные + резерв этих поставок (чтобы не закупать уже зарезервированное под них).
  */
+
+/** Резерв строк этой позиции. Не общий резерв артикула по всему расчёту. */
+export function reservedForPurchaseSupplies(row) {
+  if (!row || row.rowType === 'kit' || row.isKitHeader) return 0;
+  if (row.reserveIsRowTotal) {
+    return Math.max(0, Number(row.reservedForSupplies) || 0);
+  }
+  const cells = row.supplyCells;
+  if (cells && typeof cells === 'object') {
+    let sum = 0;
+    let seen = false;
+    for (const cell of Object.values(cells)) {
+      if (!cell || cell.reserved == null || cell.reserved === '') continue;
+      seen = true;
+      sum += Math.max(0, Number(cell.reserved) || 0);
+    }
+    if (seen) return sum;
+  }
+  const explicit = Number(row.reservedForSupplies);
+  return Number.isFinite(explicit) ? Math.max(0, explicit) : 0;
+}
 
 export function sumSupplyQty(supplyQty = {}) {
   return Object.values(supplyQty).reduce((s, v) => s + (Number(v) || 0), 0);
@@ -54,6 +76,7 @@ export function recalcPurchaseRow(row) {
   );
   const incoming = Number(row.incoming) || 0;
   const cost = Number(row.cost) || 0;
+  const reservedForSupplies = reservedForPurchaseSupplies(row);
   const toPurchase = Math.max(0, supplyQtyTotal - stockForPurchase - incoming);
   const lineCostTotal = Math.round(toPurchase * cost * 100) / 100;
   return {
@@ -61,6 +84,7 @@ export function recalcPurchaseRow(row) {
     supplyQty,
     supplyQtyTotal,
     stockForPurchase,
+    reservedForSupplies,
     toPurchase,
     lineCostTotal,
   };
@@ -179,20 +203,29 @@ function groupFullyCleared(group) {
 
 const nameCollator = new Intl.Collator('ru', { numeric: true, sensitivity: 'base' });
 
-function comparePurchaseRowsByName(a, b) {
+function skuSortKey(row) {
+  return String(row?.sku ?? '').trim();
+}
+
+/** По артикулу; пустой артикул в конце, при равенстве — по названию. */
+export function comparePurchaseRowsBySku(a, b) {
+  const as = skuSortKey(a);
+  const bs = skuSortKey(b);
+  if (!as && bs) return 1;
+  if (as && !bs) return -1;
   return (
-    nameCollator.compare(getPurchaseRowDisplayName(a), getPurchaseRowDisplayName(b)) ||
-    nameCollator.compare(String(a?.sku || ''), String(b?.sku || ''))
+    nameCollator.compare(as, bs) ||
+    nameCollator.compare(getPurchaseRowDisplayName(a), getPurchaseRowDisplayName(b))
   );
 }
 
-function compareGroupsByName(a, b) {
-  return comparePurchaseRowsByName(a.header || a.components[0], b.header || b.components[0]);
+function compareGroupsBySku(a, b) {
+  return comparePurchaseRowsBySku(a.header || a.components[0], b.header || b.components[0]);
 }
 
 /**
- * Очищенные группы (все поставки = 0) вниз, внутри активных/очищенных — по алфавиту.
- * Комплектующие остаются под своим комплектом.
+ * Очищенные группы (все поставки = 0) вниз, внутри активных/очищенных — по артикулу.
+ * Комплектующие остаются под своим комплектом и тоже сортируются по артикулу.
  */
 export function sortPurchaseRowsWithProgress(rows) {
   const groups = partitionPurchaseGroups(rows);
@@ -202,13 +235,13 @@ export function sortPurchaseRowsWithProgress(rows) {
     if (groupFullyCleared(g)) cleared.push(g);
     else active.push(g);
   }
-  active.sort(compareGroupsByName);
-  cleared.sort(compareGroupsByName);
+  active.sort(compareGroupsBySku);
+  cleared.sort(compareGroupsBySku);
 
   const out = [];
   for (const g of [...active, ...cleared]) {
     if (g.header) out.push(g.header);
-    out.push(...[...g.components].sort(comparePurchaseRowsByName));
+    out.push(...[...g.components].sort(comparePurchaseRowsBySku));
   }
   return out;
 }
@@ -360,6 +393,7 @@ export function collapsePurchaseRowsByProduct(rows, overrideByKey = {}) {
     const rem = Math.max(0, Number(row.remainingToPurchase ?? row.toPurchase) || 0);
     const need = Math.max(0, Number(row.supplyQtyTotal) || 0);
     const purchased = Math.max(0, Number(row.purchasedQty) || 0);
+    const reserved = reservedForPurchaseSupplies(row);
     const part = { rowKey: row.key, remaining: rem };
     if (!map.has(key)) {
       map.set(key, {
@@ -379,6 +413,9 @@ export function collapsePurchaseRowsByProduct(rows, overrideByKey = {}) {
         toPurchase: rem,
         supplyQtyTotal: need,
         purchasedQty: purchased,
+        reservedForSupplies: reserved,
+        reserveIsRowTotal: true,
+        supplyCells: undefined,
       });
     } else {
       const agg = map.get(key);
@@ -388,6 +425,7 @@ export function collapsePurchaseRowsByProduct(rows, overrideByKey = {}) {
       agg.toPurchase += rem;
       agg.supplyQtyTotal += need;
       agg.purchasedQty += purchased;
+      agg.reservedForSupplies += reserved;
       if (override?.name) agg.productName = override.name;
       if (override?.sku) agg.sku = override.sku;
       if (override?.cost != null) agg.cost = Number(override.cost);
@@ -441,9 +479,16 @@ export function sortPurchaseRows(rows) {
     const aDone = a.toPurchase === 0;
     const bDone = b.toPurchase === 0;
     if (aDone !== bDone) return aDone ? 1 : -1;
-    return String(a.productName || a.sku || '').localeCompare(
-      String(b.productName || b.sku || ''),
-      'ru'
-    );
+    return comparePurchaseRowsBySku(a, b);
+  });
+}
+
+/** Итоговый список к закупке: нулевые вниз, остальные по артикулу. */
+export function sortCollapsedPurchasePreview(rows) {
+  return [...(Array.isArray(rows) ? rows : [])].sort((a, b) => {
+    const aNeed = (Number(a.remainingToPurchase) || 0) > 0 ? 0 : 1;
+    const bNeed = (Number(b.remainingToPurchase) || 0) > 0 ? 0 : 1;
+    if (aNeed !== bNeed) return aNeed - bNeed;
+    return comparePurchaseRowsBySku(a, b);
   });
 }

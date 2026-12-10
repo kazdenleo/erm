@@ -671,6 +671,46 @@ async function batchGetFboItemProductReserveSplits(itemIds) {
   return result;
 }
 
+/**
+ * Резерв с наличия по строке поставки и товару (комплект и комплектующее не смешиваются).
+ * @returns {Promise<Map<string, number>>} ключ `${supplyItemId}:${productId}`
+ */
+export async function batchGetSupplyItemOnHandReserve(itemIds, warehouseId) {
+  const ids = [
+    ...new Set((itemIds || []).map((id) => String(id)).filter((id) => /^\d+$/.test(id))),
+  ];
+  const result = new Map();
+  if (!ids.length) return result;
+  const params = [ids];
+  let whSql = '';
+  const wid = normalizeWarehouseId(warehouseId);
+  if (wid != null) {
+    params.push(wid);
+    whSql = ` AND warehouse_id = $${params.length}`;
+  }
+  const r = await query(
+    `SELECT meta->>'fbo_supply_item_id' AS item_id,
+            product_id,
+            GREATEST(0, COALESCE(SUM(${NET_RESERVED_MOVEMENT_ROW_CASE_SQL}), 0))::int AS net,
+            COALESCE(${FBO_META_ON_HAND_SUM_SQL}, 0)::int AS meta_oh,
+            COALESCE(${FBO_META_INCOMING_SUM_SQL}, 0)::int AS meta_inc
+     FROM stock_movements
+     WHERE type IN ('reserve', 'unreserve')
+       AND meta->>'fbo_supply_item_id' = ANY($1::text[])
+       ${whSql}
+     GROUP BY meta->>'fbo_supply_item_id', product_id`,
+    params
+  );
+  for (const row of r.rows || []) {
+    const itemId = String(row.item_id || '');
+    const productId = Number(row.product_id);
+    if (!itemId || !Number.isFinite(productId)) continue;
+    const split = splitFboReserveNet(row.net, row.meta_oh, row.meta_inc);
+    result.set(`${itemId}:${productId}`, Math.max(0, split.onHand));
+  }
+  return result;
+}
+
 let fboSupplyReserveServiceRef = null;
 
 function scheduleFboIncomingBackfill(productId, profileId) {

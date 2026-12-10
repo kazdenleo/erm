@@ -72,10 +72,16 @@ function purchaseRowDisplayName(row) {
 
 function reservedForPurchaseSupplies(row) {
   if (!row || row.rowType === 'kit' || row.isKitHeader) return '';
-  const onHand = Number(row.onHand) || 0;
-  if (row.stockForPurchase != null && row.stockForPurchase !== '') {
-    const stock = Math.max(onHand, Number(row.stockForPurchase) || 0);
-    return Math.max(0, stock - onHand);
+  const cells = row.supplyCells;
+  if (cells && typeof cells === 'object') {
+    let sum = 0;
+    let seen = false;
+    for (const cell of Object.values(cells)) {
+      if (!cell || cell.reserved == null || cell.reserved === '') continue;
+      seen = true;
+      sum += Math.max(0, Number(cell.reserved) || 0);
+    }
+    if (seen) return sum;
   }
   const explicit = Number(row.reservedForSupplies);
   return Number.isFinite(explicit) ? Math.max(0, explicit) : 0;

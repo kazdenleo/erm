@@ -24,6 +24,8 @@ import {
   mergePurchasedProgress,
   recalcPurchaseRow,
   recalcPurchaseRows,
+  reservedForPurchaseSupplies,
+  sortCollapsedPurchasePreview,
   sortPurchaseRowsWithProgress,
 } from './fboPurchaseCalcUtils';
 import { FboPurchaseReplaceModal } from './FboPurchaseReplaceModal';
@@ -59,6 +61,22 @@ function isRowSelectable(row) {
 
 function isRowPendingPurchase(row) {
   return isRowSelectable(row) && (Number(row.remainingToPurchase) || 0) > 0;
+}
+
+function supplyLineReserve(row, cell) {
+  if (!cell || row?.rowType === 'kit' || row?.isKitHeader) return null;
+  if (cell.reserved == null || cell.reserved === '') return null;
+  return Math.max(0, Number(cell.reserved) || 0);
+}
+
+function SupplyReserveNote({ row, cell }) {
+  const n = supplyLineReserve(row, cell);
+  if (n == null) return null;
+  return (
+    <div className="fbo-pc-supply-reserve" title="Зарезервировано под эту поставку">
+      рез. {n}
+    </div>
+  );
 }
 
 export function FboPurchaseCalculation() {
@@ -665,15 +683,7 @@ export function FboPurchaseCalculation() {
       selectedPurchaseRows,
       purchaseProductOverrideByKey
     );
-    return [...collapsed].sort((a, b) => {
-      const aNeed = (Number(a.remainingToPurchase) || 0) > 0 ? 0 : 1;
-      const bNeed = (Number(b.remainingToPurchase) || 0) > 0 ? 0 : 1;
-      if (aNeed !== bNeed) return aNeed - bNeed;
-      return String(a.productName || a.sku || '').localeCompare(
-        String(b.productName || b.sku || ''),
-        'ru'
-      );
-    });
+    return sortCollapsedPurchasePreview(collapsed);
   }, [selectedPurchaseRows, purchaseProductOverrideByKey]);
 
   const selectedPurchaseItems = useMemo(() => {
@@ -927,9 +937,10 @@ export function FboPurchaseCalculation() {
       {calc?.fboWarehouse ? (
         <p className="fbo-packing-hint">
           Склад: <strong>{calc.fboWarehouse.label}</strong>. Колонка «В поставках» — сумма по
-          поставкам. «Доступно» — свободный остаток на FBO (наличие минус весь резерв). «К закупке»
-          дополнительно учитывает резерв этих поставок, чтобы не закупать уже зарезервированное. К
-          закупке = в поставках − (свободные + резерв этих поставок) − в пути − уже оформлено.
+          поставкам. «Доступно» — свободный остаток на FBO (наличие минус весь резерв). «Резерв» —
+          сумма по поставкам этой строки. В ячейке поставки «рез.» — сколько зарезервировано
+          именно под неё, без чужих поставок и других комплектов. К закупке = в поставках −
+          (свободные + резерв этих поставок) − в пути − уже оформлено.
           Позиция уходит вниз, только когда во всех поставках 0. Удалённую (0) позицию можно
           восстановить кнопкой ↶. Отметьте галочками позиции и создайте закупку у нужного
           поставщика; можно несколько закупок на одну сессию. Комплекты показаны отдельной строкой;
@@ -1006,6 +1017,9 @@ export function FboPurchaseCalculation() {
                 <th title="Свободный остаток на складе FBO (наличие минус весь резерв), как в остатках">
                   Доступно
                 </th>
+                <th title="Сумма резерва по поставкам этой строки. В ячейке поставки — резерв только этой поставки.">
+                  Резерв
+                </th>
                 <th title="Свободно в открытых закупках на склад FBO. Часть «в пути» может быть уже занята другими поставками — тогда свободно меньше, чем закуплено">
                   В пути
                 </th>
@@ -1021,7 +1035,7 @@ export function FboPurchaseCalculation() {
             <tbody ref={rowsBodyRef} onBlur={handleRowsBlur}>
               {(search.trim() || filterSupplierId) && !visibleRows.length ? (
                 <tr>
-                  <td colSpan={10 + calc.supplies.length} className="text-center text-muted">
+                  <td colSpan={11 + calc.supplies.length} className="text-center text-muted">
                     {search.trim()
                       ? 'Ничего не найдено'
                       : 'Нет товаров выбранного поставщика в этом расчёте'}
@@ -1160,6 +1174,7 @@ export function FboPurchaseCalculation() {
                     {isKitHeader ? '—' : row.purchasedQty > 0 ? row.purchasedQty : '—'}
                   </td>
                   <td>{isKitHeader ? '—' : row.onHand}</td>
+                  <td>{isKitHeader ? '—' : reservedForPurchaseSupplies(row)}</td>
                   <td
                     title={
                       isKitHeader
@@ -1188,19 +1203,22 @@ export function FboPurchaseCalculation() {
                     if (cell?.deleted && cell.restore) {
                       return (
                         <td key={s.id} className="text-center">
-                          <div className="fbo-pc-supply-cell">
-                            <span className="text-muted">0</span>
-                            <Button
-                              variant="secondary"
-                              size="small"
-                              className="fbo-pc-restore-btn"
-                              disabled={isRestoring || replaceSaving}
-                              title="Восстановить позицию в поставке"
-                              aria-label="Восстановить позицию в поставке"
-                              onClick={() => handleRestoreSupplyCell(row.key, s.id)}
-                            >
-                              {isRestoring ? '…' : '↶'}
-                            </Button>
+                          <div className="fbo-pc-supply-stack">
+                            <div className="fbo-pc-supply-cell">
+                              <span className="text-muted">0</span>
+                              <Button
+                                variant="secondary"
+                                size="small"
+                                className="fbo-pc-restore-btn"
+                                disabled={isRestoring || replaceSaving}
+                                title="Восстановить позицию в поставке"
+                                aria-label="Восстановить позицию в поставке"
+                                onClick={() => handleRestoreSupplyCell(row.key, s.id)}
+                              >
+                                {isRestoring ? '…' : '↶'}
+                              </Button>
+                            </div>
+                            <SupplyReserveNote row={row} cell={cell} />
                           </div>
                         </td>
                       );
@@ -1214,34 +1232,40 @@ export function FboPurchaseCalculation() {
                     if (readOnlyCell) {
                       return (
                         <td key={s.id} className="text-center">
-                          {val != null ? val : '—'}
+                          <div className="fbo-pc-supply-stack">
+                            <span>{val != null ? val : '—'}</span>
+                            <SupplyReserveNote row={row} cell={cell} />
+                          </div>
                         </td>
                       );
                     }
                     return (
                       <td key={s.id} className="text-center">
-                        <div className="fbo-pc-supply-cell">
-                          <input
-                            type="number"
-                            min={0}
-                            max={99999}
-                            className={`form-control form-control-sm fbo-pc-qty-input${
-                              isSaving ? ' fbo-pc-qty-saving' : ''
-                            }`}
-                            value={val ?? 0}
-                            disabled={isSaving}
-                            title={
-                              isKitHeader
-                                ? 'Количество комплектов в поставке'
-                                : cell.isKitComponent
-                                  ? `${cell.quantity ?? 0} компл. × ${cell.perKit ?? 1} шт. В поставке сохраняется число комплектов.`
-                                  : undefined
-                            }
-                            onChange={(e) =>
-                              handleSupplyQtyChange(row.key, s.id, e.target.value)
-                            }
-                            onBlur={() => handleSupplyQtyBlur(row.key, s.id)}
-                          />
+                        <div className="fbo-pc-supply-stack">
+                          <div className="fbo-pc-supply-cell">
+                            <input
+                              type="number"
+                              min={0}
+                              max={99999}
+                              className={`form-control form-control-sm fbo-pc-qty-input${
+                                isSaving ? ' fbo-pc-qty-saving' : ''
+                              }`}
+                              value={val ?? 0}
+                              disabled={isSaving}
+                              title={
+                                isKitHeader
+                                  ? 'Количество комплектов в поставке'
+                                  : cell.isKitComponent
+                                    ? `${cell.quantity ?? 0} компл. × ${cell.perKit ?? 1} шт. В поставке сохраняется число комплектов.`
+                                    : undefined
+                              }
+                              onChange={(e) =>
+                                handleSupplyQtyChange(row.key, s.id, e.target.value)
+                              }
+                              onBlur={() => handleSupplyQtyBlur(row.key, s.id)}
+                            />
+                          </div>
+                          <SupplyReserveNote row={row} cell={cell} />
                         </div>
                       </td>
                     );
@@ -1264,7 +1288,7 @@ export function FboPurchaseCalculation() {
                   <strong>{visibleTotals.toPurchaseQty}</strong>
                 </th>
                 <th>{visibleTotals.purchasedQty > 0 ? visibleTotals.purchasedQty : '—'}</th>
-                <th colSpan={2 + calc.supplies.length} />
+                <th colSpan={3 + calc.supplies.length} />
                 <th />
                 <th>
                   <strong>{fmtMoney(visibleTotals.costSum)}</strong>

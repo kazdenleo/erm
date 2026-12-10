@@ -8,6 +8,7 @@ import { Button } from '../../components/common/Button/Button';
 import {
   copyTextToClipboard,
   getPurchaseRowDisplayName,
+  reservedForPurchaseSupplies,
   rowMatchesPurchaseSearch,
 } from './fboPurchaseCalcUtils';
 
@@ -70,6 +71,7 @@ export function FboPurchaseCreateModal({
         const override = productOverrideByKey[row.key];
         const cost = Number(override?.cost ?? row.cost) || 0;
         acc.onHand += Number(row.onHand) || 0;
+        acc.reserved += reservedForPurchaseSupplies(row);
         acc.need += Number(row.supplyQtyTotal) || 0;
         acc.incoming += Number(row.incoming) || 0;
         acc.toPurchase += qty;
@@ -77,7 +79,7 @@ export function FboPurchaseCreateModal({
         if (qty > 0) acc.lines += 1;
         return acc;
       },
-      { onHand: 0, need: 0, incoming: 0, toPurchase: 0, costSum: 0, lines: 0 }
+      { onHand: 0, reserved: 0, need: 0, incoming: 0, toPurchase: 0, costSum: 0, lines: 0 }
     );
   }, [rows, qtyByKey, productOverrideByKey]);
 
@@ -134,6 +136,12 @@ export function FboPurchaseCreateModal({
               >
                 Доступно
               </th>
+              <th
+                className="text-end"
+                title="Резерв по поставкам этой строки, не весь резерв артикула. В «Доступно» не входит."
+              >
+                Резерв
+              </th>
               <th className="text-end" title="Сумма по выбранным поставкам FBO">
                 Нужно для поставок
               </th>
@@ -147,13 +155,13 @@ export function FboPurchaseCreateModal({
           <tbody>
             {rows.length === 0 ? (
               <tr>
-                <td colSpan={7} className="text-center text-muted">
+                <td colSpan={8} className="text-center text-muted">
                   Нет выбранных позиций
                 </td>
               </tr>
             ) : visibleRows.length === 0 ? (
               <tr>
-                <td colSpan={7} className="text-center text-muted">
+                <td colSpan={8} className="text-center text-muted">
                   Ничего не найдено
                 </td>
               </tr>
@@ -224,6 +232,7 @@ export function FboPurchaseCreateModal({
                       )}
                     </td>
                     <td className="text-end">{row.onHand ?? 0}</td>
+                    <td className="text-end">{reservedForPurchaseSupplies(row)}</td>
                     <td className="text-end">{row.supplyQtyTotal ?? 0}</td>
                     <td className="text-end">{row.incoming ?? 0}</td>
                     <td className="text-end">
@@ -279,6 +288,7 @@ export function FboPurchaseCreateModal({
                 Итого
               </th>
               <th className="text-end">{totals.onHand}</th>
+              <th className="text-end">{totals.reserved}</th>
               <th className="text-end">{totals.need}</th>
               <th className="text-end">{totals.incoming}</th>
               <th className="text-end">
