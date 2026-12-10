@@ -1012,12 +1012,6 @@ export function FboPurchaseCalculation() {
                       </th>
                     ))
                   : null}
-                <th title="Свободный остаток на складе FBO (наличие минус весь резерв), как в остатках">
-                  Доступно
-                </th>
-                <th title="Свободно в открытых закупках на склад FBO. Часть «в пути» может быть уже занята другими поставками — тогда свободно меньше, чем закуплено">
-                  В пути
-                </th>
                 <th title="Сумма резерва по поставкам этой строки. В ячейке поставки — резерв только этой поставки.">
                   Резерв
                 </th>
@@ -1031,7 +1025,7 @@ export function FboPurchaseCalculation() {
               {(search.trim() || filterSupplierId) && !visibleRows.length ? (
                 <tr>
                   <td
-                    colSpan={11 + (suppliesOpen ? calc.supplies.length : 0)}
+                    colSpan={9 + (suppliesOpen ? calc.supplies.length : 0)}
                     className="text-center text-muted"
                   >
                     {search.trim()
@@ -1232,22 +1226,6 @@ export function FboPurchaseCalculation() {
                     );
                   })
                     : null}
-                  <td>{isKitHeader ? '—' : row.onHand}</td>
-                  <td
-                    title={
-                      isKitHeader
-                        ? undefined
-                        : Number(row.incomingTotal) > Number(row.incoming)
-                          ? `Свободно ${row.incoming} из ${row.incomingTotal} в открытых закупках (остальное занято другими поставками FBO)`
-                          : 'Свободный остаток открытых закупок на склад FBO'
-                    }
-                  >
-                    {isKitHeader
-                      ? '—'
-                      : Number(row.incomingTotal) > Number(row.incoming)
-                        ? `${row.incoming} из ${row.incomingTotal}`
-                        : row.incoming}
-                  </td>
                   <td>{isKitHeader ? '—' : reservedForPurchaseSupplies(row)}</td>
                   <td>
                     {isKitHeader ? (
@@ -1287,7 +1265,7 @@ export function FboPurchaseCalculation() {
                 {suppliesOpen && calc.supplies.length ? (
                   <th colSpan={calc.supplies.length} />
                 ) : null}
-                <th colSpan={3} />
+                <th />
                 <th>
                   <strong>{visibleTotals.toPurchaseQty}</strong>
                 </th>
