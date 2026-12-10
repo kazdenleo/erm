@@ -1,7 +1,8 @@
 /**
- * Карточка заказа на сборке FBS в две колонки: слева SKU комплекта и комплектующих
- * с остатком «в ячейке» (и сколько осталось отсканировать), справа маркетплейс, номер заказа,
- * стикер и упаковка.
+ * Карточка заказа на сборке FBS.
+ * Собираемый заказ (prominent): крупно артикул, ячейка и сколько на полке,
+ * справа — маркетплейс, номер, стикер и упаковка.
+ * Последний собранный — обычный размер, открывается кнопкой.
  */
 
 import React from 'react';
@@ -26,15 +27,84 @@ function KindBadge({ kind }) {
   );
 }
 
+function shelfLeft(stock, scanned) {
+  if (!stock) return null;
+  return Math.max(0, stockOnShelf(stock) - (Number(scanned) || 0));
+}
+
+function HintExtras({ packing, remaining }) {
+  if (!packing && remaining == null) return null;
+  return (
+    <>
+      {packing ? (
+        <span className="assembly-hint-line__packing" title="Упаковка">
+          {packing}
+        </span>
+      ) : null}
+      {remaining != null ? (
+        <span
+          className={`assembly-hint-line__remaining${
+            remaining > 0 ? '' : ' assembly-hint-line__remaining--done'
+          }`}
+        >
+          {remaining > 0 ? `осталось ${remaining}` : 'готово'}
+        </span>
+      ) : null}
+    </>
+  );
+}
+
 function HintLine({
   article,
   quantity,
   stockLabel,
+  shelfCount = null,
   remaining = null,
   packing = null,
   kit = false,
   address = null,
+  prominent = false,
 }) {
+  if (prominent) {
+    const shelfEmpty = shelfCount === 0;
+    return (
+      <div className={`assembly-hint-line assembly-hint-line--hero${kit ? ' assembly-hint-line--kit' : ''}`}>
+        <div className="assembly-hero-cell">
+          <span className="assembly-hero-cell__cap">Артикул</span>
+          <span className="assembly-next__sku assembly-next__sku--hero">
+            {article || '—'}
+            {quantity > 0 ? (
+              <span className="assembly-next__qty assembly-next__qty--hero">×{quantity}</span>
+            ) : null}
+          </span>
+          <span className="assembly-hero-cell__extra">
+            <HintExtras packing={packing} remaining={remaining} />
+          </span>
+        </div>
+        <div className="assembly-hero-cell">
+          <span className="assembly-hero-cell__cap">Ячейка</span>
+          <span className="assembly-cell-hero">
+            {address ? (
+              <AddressBadge address={address} large title="Ячейка хранения" />
+            ) : (
+              <span className="assembly-hero-missing">—</span>
+            )}
+          </span>
+        </div>
+        <div
+          className={`assembly-hero-cell assembly-hero-cell--shelf${
+            shelfEmpty ? ' assembly-hero-cell--shelf-empty' : ''
+          }`}
+        >
+          <span className="assembly-hero-cell__cap">На полке</span>
+          <span className={`assembly-shelf-hero__n${shelfEmpty ? ' assembly-shelf-hero__n--empty' : ''}`}>
+            {shelfCount == null ? '—' : shelfCount}
+          </span>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className={`assembly-hint-line${kit ? ' assembly-hint-line--kit' : ''}`}>
       <span className="assembly-hint-line__left">
@@ -43,20 +113,7 @@ function HintLine({
           {quantity > 0 ? <span className="assembly-next__qty">×{quantity}</span> : null}
         </span>
         {address ? <AddressBadge address={address} large title="Ячейка хранения" /> : null}
-        {packing ? (
-          <span className="assembly-hint-line__packing" title="Упаковка">
-            {packing}
-          </span>
-        ) : null}
-        {remaining != null ? (
-          <span
-            className={`assembly-hint-line__remaining${
-              remaining > 0 ? '' : ' assembly-hint-line__remaining--done'
-            }`}
-          >
-            {remaining > 0 ? `осталось ${remaining}` : 'готово'}
-          </span>
-        ) : null}
+        <HintExtras packing={packing} remaining={remaining} />
       </span>
       {stockLabel ? (
         <span className="assembly-next__comp-stock muted-hint">{stockLabel}</span>
@@ -85,6 +142,8 @@ export function AssemblyHintCard({
   showPacking = false,
   stickerAction = null,
   addressFor = null,
+  prominent = false,
+  headerAction = null,
   children = null,
 }) {
   const addressOf = (productId) => {
@@ -96,12 +155,15 @@ export function AssemblyHintCard({
     <div className="assembly-next__label">
       <span>{label}</span>
       {headerScan ? <div className="assembly-next__header-scan">{headerScan}</div> : null}
+      {headerAction ? <div className="assembly-next__header-action">{headerAction}</div> : null}
     </div>
   );
 
+  const cardClass = `assembly-hint-card${prominent ? ' assembly-hint-card--prominent' : ''}`;
+
   if (!recommendation) {
     return (
-      <div className="assembly-hint-card assembly-hint-card--empty">
+      <div className={`${cardClass} assembly-hint-card--empty`}>
         {header}
         <div className="assembly-next__skus assembly-next__skus--done">{emptyText}</div>
         {scan}
@@ -134,12 +196,14 @@ export function AssemblyHintCard({
     return (
       <React.Fragment key={item.key || idx}>
         <HintLine
+          prominent={prominent}
           kit={multi}
           article={item.article}
           quantity={item.quantity}
           address={addressOf(item.productId)}
           packing={packingPerItem ? item.packingDisplayValue || '—' : null}
           remaining={remainingFor(remainingByPid, item.productId)}
+          shelfCount={shelfLeft(itemStock, overlaySafe.kitScanned)}
           stockLabel={
             itemStock
               ? onShelfLabel({
@@ -151,7 +215,13 @@ export function AssemblyHintCard({
         />
         {item.isKit && merged.length > 0 ? (
           <>
-            <div className="assembly-hint-line assembly-hint-line--section">Комплектующие</div>
+            <div
+              className={`assembly-hint-line assembly-hint-line--section${
+                prominent ? ' assembly-hint-line--section-hero' : ''
+              }`}
+            >
+              Комплектующие
+            </div>
             {merged.map((c, i) => {
               const pid = Number(c.productId ?? c.product_id ?? c.stock?.productId);
               const scanned =
@@ -159,10 +229,12 @@ export function AssemblyHintCard({
               return (
                 <HintLine
                   key={`${c.article}-${i}`}
+                  prominent={prominent}
                   article={c.article}
                   quantity={c.quantity}
                   address={addressOf(pid)}
                   remaining={remainingFor(remainingByPid, pid)}
+                  shelfCount={shelfLeft(c.stock, scanned)}
                   stockLabel={
                     c.stock
                       ? onShelfLabel({
@@ -181,7 +253,7 @@ export function AssemblyHintCard({
   };
 
   return (
-    <div className="assembly-hint-card">
+    <div className={cardClass}>
       {header}
       <div className="assembly-next__name-row">
         <span className="assembly-next__name" title={title}>

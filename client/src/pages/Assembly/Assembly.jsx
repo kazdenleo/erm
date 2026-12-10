@@ -1,6 +1,7 @@
 /**
  * Assembly Page
- * Сборка FBS: слева следующий заказ (со сканом — текущий), справа последний собранный.
+ * Сборка FBS: карточка собираемого заказа на всю ширину.
+ * Последний собранный скрыт и открывается кнопкой.
  * Скан сначала пробует заказ с левой карточки (очередь), затем — первый из списка
  * с этим товаром. Пока текущий состав не закрыт — остаёмся на нём, если скан ещё нужен;
  * если отсканирован «чужой» артикул, ищем в очереди комплект из уже снятых + нового.
@@ -475,6 +476,9 @@ export function Assembly() {
   const [lastAssembledGroup, setLastAssembledGroup] = useState(null);
   /** Ключ группы, собранной последней на этой странице (скан или кнопка в таблице). */
   const [lastCollectedKey, setLastCollectedKey] = useState('');
+  /** Карточка последнего собранного скрыта, пока её не откроют кнопкой. */
+  const [showPreviousOrder, setShowPreviousOrder] = useState(false);
+  const previousPanelRef = useRef(null);
   const barcodeInputRef = useRef(null);
   const doSearchRef = useRef(async () => {});
   const orderKeyRef = useRef('');
@@ -1675,7 +1679,7 @@ export function Assembly() {
   const currentOrderAssembled =
     String(currentOrderData?.order?.status ?? '').toLowerCase() === 'assembled';
 
-  /** Слева следующий (со сканом — текущий), справа последний собранный. */
+  /** Собираемый заказ на всю ширину; последний собранный — по кнопке. */
   const stage = useMemo(
     () =>
       pickAssemblyStageGroups({
@@ -1776,6 +1780,11 @@ export function Assembly() {
   const sideLabelOrderId =
     sideRecommendation?.order?.orderId != null ? String(sideRecommendation.order.orderId) : '';
 
+  useEffect(() => {
+    if (!showPreviousOrder) return;
+    previousPanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }, [showPreviousOrder]);
+
   if (loading) {
     return (
       <div className="card assembly-page" data-tour="page-assembly">
@@ -1817,19 +1826,30 @@ export function Assembly() {
         }`}
         aria-live="polite"
       >
-        <div className="assembly-stage__split">
+        <div className="assembly-stage__split assembly-stage__split--current-only">
           <div
-            className={`assembly-stage__current${
+            className={`assembly-stage__current assembly-stage__current--full${
               stage.currentRole === 'current' ? '' : ' assembly-stage__current--next'
             }`}
           >
             <AssemblyHintCard
+              prominent
               label={assemblyStageLabel(stage.currentRole)}
               recommendation={currentRecommendation}
               hintStock={currentHintStock}
               overlay={currentScanOverlay}
               mpDisplay={mpDisplay}
               emptyText="Нет заказов на сборке по текущему фильтру"
+              headerAction={
+                <button
+                  type="button"
+                  className="assembly-prev-toggle"
+                  aria-expanded={showPreviousOrder}
+                  onClick={() => setShowPreviousOrder((open) => !open)}
+                >
+                  {showPreviousOrder ? 'Скрыть собранный' : 'Последний собранный'}
+                </button>
+              }
               headerScan={
                 <FastScanInput
                   id="assembly-barcode"
@@ -1871,32 +1891,36 @@ export function Assembly() {
               ) : null}
             </AssemblyHintCard>
           </div>
-          <div className="assembly-stage__side assembly-stage__side--previous">
-            <AssemblyHintCard
-              label={assemblyStageLabel('previous')}
-              recommendation={sideRecommendation}
-              hintStock={sideHintStock}
-              overlay={sideScanOverlay}
-              mpDisplay={mpDisplay}
-              emptyText="Соберите заказ — он появится здесь"
-              showPacking
-              addressFor={hintAddressFor}
-              stickerAction={
-                sideLabelOrderId && labelReadyByOrderId?.[sideLabelOrderId] === true ? (
-                  <button
-                    type="button"
-                    className="assembly-label-link assembly-label-link-inline"
-                    title="Печать этикетки"
-                    aria-label="Печать этикетки заказа"
-                    onClick={() => requestLabelPrint(sideLabelOrderId)}
-                  >
-                    <OrderLabelIcon size={18} />
-                  </button>
-                ) : null
-              }
-            />
-          </div>
         </div>
+        {showPreviousOrder ? (
+          <div className="assembly-stage__previous" ref={previousPanelRef}>
+            <div className="assembly-stage__side assembly-stage__side--previous">
+              <AssemblyHintCard
+                label={assemblyStageLabel('previous')}
+                recommendation={sideRecommendation}
+                hintStock={sideHintStock}
+                overlay={sideScanOverlay}
+                mpDisplay={mpDisplay}
+                emptyText="Соберите заказ — он появится здесь"
+                showPacking
+                addressFor={hintAddressFor}
+                stickerAction={
+                  sideLabelOrderId && labelReadyByOrderId?.[sideLabelOrderId] === true ? (
+                    <button
+                      type="button"
+                      className="assembly-label-link assembly-label-link-inline"
+                      title="Печать этикетки"
+                      aria-label="Печать этикетки заказа"
+                      onClick={() => requestLabelPrint(sideLabelOrderId)}
+                    >
+                      <OrderLabelIcon size={18} />
+                    </button>
+                  ) : null
+                }
+              />
+            </div>
+          </div>
+        ) : null}
       </div>
 
       <div className="assembly-toolbar">

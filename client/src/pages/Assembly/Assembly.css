@@ -101,6 +101,49 @@
   border-color: #cbd5e1;
 }
 
+.assembly-stage__split--current-only .assembly-stage__current--full {
+  flex: 1 1 100%;
+}
+
+.assembly-stage__previous {
+  margin-top: 12px;
+}
+
+.assembly-stage__previous .assembly-stage__side {
+  flex: 1 1 auto;
+}
+
+.assembly-next__header-action {
+  margin-left: auto;
+  text-transform: none;
+  letter-spacing: normal;
+}
+
+.assembly-prev-toggle {
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 6px;
+  border: 1px solid #94a3b8;
+  background: #fff;
+  color: #1e293b;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  text-transform: none;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.assembly-prev-toggle:hover {
+  background: #f8fafc;
+  border-color: #64748b;
+}
+
+.assembly-prev-toggle[aria-expanded='true'] {
+  background: #e2e8f0;
+  border-color: #64748b;
+}
+
 .assembly-stage__current,
 .assembly-stage__side {
   display: flex;
@@ -220,6 +263,170 @@
 .assembly-hint-line .assembly-next__comp-stock {
   flex: 0 0 auto;
   white-space: nowrap;
+}
+
+/* Собираемый заказ: артикул, ячейка и остаток читаются с ~2 м. */
+.assembly-hint-line.assembly-hint-line--hero {
+  display: grid !important;
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) auto;
+  align-items: stretch;
+  gap: 12px 16px;
+  padding: 10px 0 12px;
+  border-bottom: none;
+}
+
+.assembly-hero-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: 4px;
+  min-width: 0;
+  padding: 10px 14px 12px;
+  background: #fff;
+  border: 1px solid #bbf7d0;
+  border-radius: 12px;
+}
+
+.assembly-hero-cell--shelf {
+  align-items: flex-end;
+  text-align: right;
+  min-width: 148px;
+}
+
+.assembly-hero-cell--shelf-empty {
+  background: #fef2f2;
+  border-color: #fecaca;
+}
+
+.assembly-hero-cell__cap {
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #64748b;
+  line-height: 1;
+}
+
+.assembly-hero-cell__extra {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.assembly-hero-cell__extra:empty {
+  display: none;
+}
+
+.assembly-hint-line--hero .assembly-next__sku {
+  font-size: 64px;
+  font-weight: 800;
+  line-height: 1.02;
+  letter-spacing: -0.03em;
+  color: #0f172a;
+  word-break: break-word;
+}
+
+.assembly-hint-line--hero .assembly-next__qty {
+  margin-left: 12px;
+  color: #166534;
+  font-size: 0.92em;
+  font-weight: 800;
+}
+
+.assembly-cell-hero .address-badge,
+.assembly-hero-missing {
+  margin-left: 0;
+  font-size: 64px;
+  font-weight: 800;
+  line-height: 0.95;
+  letter-spacing: -0.03em;
+  color: #0f172a;
+  word-break: break-word;
+}
+
+.assembly-shelf-hero__n {
+  font-size: 80px;
+  font-weight: 800;
+  line-height: 0.85;
+  letter-spacing: -0.04em;
+  color: #0f172a;
+  font-variant-numeric: tabular-nums;
+}
+
+.assembly-shelf-hero__n--empty {
+  color: #b91c1c;
+}
+
+.assembly-hint-line--section-hero {
+  margin-top: 4px;
+  padding: 14px 0 2px;
+  font-size: 16px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.assembly-hint-card--prominent .assembly-hint-line__remaining,
+.assembly-hint-card--prominent .assembly-hint-line__packing {
+  font-size: 16px;
+  padding: 3px 10px;
+}
+
+.assembly-hint-card--prominent .assembly-hint-cols {
+  grid-template-columns: minmax(0, 1.75fr) minmax(260px, 0.72fr);
+  gap: 20px 28px;
+  align-items: start;
+}
+
+.assembly-hint-card--prominent .assembly-hint-cols__order {
+  margin: 6px 0 0;
+  padding: 16px 18px;
+  background: #fff;
+  border: 1px solid #86efac;
+  border-radius: 12px;
+  gap: 14px;
+}
+
+.assembly-hint-card--prominent .assembly-hint-meta {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  white-space: normal;
+}
+
+.assembly-hint-card--prominent .assembly-hint-meta dt {
+  font-size: 13px;
+}
+
+.assembly-hint-card--prominent .assembly-hint-meta dd {
+  font-size: 28px;
+  font-weight: 800;
+  line-height: 1.15;
+  word-break: break-word;
+}
+
+.assembly-hint-card--prominent .assembly-hint-meta .mp-badge {
+  width: 3.4rem;
+  min-width: 3.4rem;
+  height: auto;
+  padding: 6px 8px;
+  font-size: 16px;
+  border-radius: 6px;
+}
+
+.assembly-hint-card--prominent .assembly-next__name {
+  font-size: 22px;
+}
+
+.assembly-hint-card--prominent .order-sticker-display,
+.assembly-hint-card--prominent .order-sticker-prefix,
+.assembly-hint-card--prominent .order-sticker-suffix,
+.assembly-hint-card--prominent .order-sticker-value {
+  font-size: 32px;
+  font-weight: 800;
+  line-height: 1.1;
 }
 
 .assembly-current-order--embedded {
@@ -528,6 +735,36 @@
   .assembly-next__components,
   .assembly-hint-line {
     justify-content: flex-start;
+  }
+
+  .assembly-hint-line.assembly-hint-line--hero {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .assembly-hero-cell--shelf {
+    align-items: flex-start;
+    text-align: left;
+  }
+
+  .assembly-hint-line--hero .assembly-next__sku {
+    font-size: 40px;
+  }
+
+  .assembly-cell-hero .address-badge,
+  .assembly-hero-missing {
+    font-size: 40px;
+  }
+
+  .assembly-shelf-hero__n {
+    font-size: 56px;
+  }
+
+  .assembly-hint-card--prominent .assembly-hint-cols {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .assembly-hint-card--prominent .assembly-hint-meta dd {
+    font-size: 22px;
   }
 }
 
