@@ -8,7 +8,8 @@ import { fboSuppliesApi } from '../../services/fboSupplies.api';
 import { useSuppliers } from '../../hooks/useSuppliers';
 import { useOrganizations } from '../../hooks/useOrganizations';
 import { useWarehouses } from '../../hooks/useWarehouses';
-import { filterDeductionWarehouses, warehouseSelectLabel } from '../../utils/deductionWarehouses';
+import { filterDeductionWarehouses } from '../../utils/deductionWarehouses';
+import { warehouseDisplayLabel } from '../../utils/stockDestinationDefaults';
 import { readStockWarehouseId, writeStockWarehouseId } from './fboStockWarehouse';
 import { Button } from '../../components/common/Button/Button';
 import {
@@ -893,7 +894,7 @@ export function FboPurchaseCalculation() {
             <option value="">Выберите склад</option>
             {stockWarehouses.map((warehouse) => (
               <option key={warehouse.id} value={warehouse.id}>
-                {warehouseSelectLabel(warehouse)}
+                {warehouseDisplayLabel(warehouse)}
               </option>
             ))}
           </select>

@@ -11,7 +11,8 @@ import {
 } from '../../utils/wbForecastMetrics';
 import { Button } from '../../components/common/Button/Button';
 import { useWarehouses } from '../../hooks/useWarehouses';
-import { filterDeductionWarehouses, warehouseSelectLabel } from '../../utils/deductionWarehouses';
+import { filterDeductionWarehouses } from '../../utils/deductionWarehouses';
+import { warehouseDisplayLabel } from '../../utils/stockDestinationDefaults';
 import { FboSuppliesSubNav } from './FboSuppliesSubNav.jsx';
 import { readStockWarehouseId, writeStockWarehouseId } from './fboStockWarehouse';
 import './FboSupplies.css';
@@ -476,7 +477,7 @@ export function FboSupplyForecast() {
     () =>
       filterDeductionWarehouses(allWarehouses).map((warehouse) => ({
         id: warehouse.id,
-        label: warehouseSelectLabel(warehouse),
+        label: warehouseDisplayLabel(warehouse),
       })),
     [allWarehouses]
   );

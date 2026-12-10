@@ -10,7 +10,8 @@ import { ProductSearchInput } from '../../components/common/ProductSearchInput/P
 import { fboSuppliesApi } from '../../services/fboSupplies.api';
 import { useAuth } from '../../context/AuthContext';
 import { useWarehouses } from '../../hooks/useWarehouses';
-import { filterDeductionWarehouses, warehouseSelectLabel } from '../../utils/deductionWarehouses';
+import { filterDeductionWarehouses } from '../../utils/deductionWarehouses';
+import { warehouseDisplayLabel } from '../../utils/stockDestinationDefaults';
 import { readStockWarehouseId, writeStockWarehouseId } from './fboStockWarehouse';
 
 function apiMessage(error, fallback) {
@@ -339,7 +340,7 @@ export function FboSupplyCreateModal({
             <option value="">Выберите склад</option>
             {stockWarehouses.map((warehouse) => (
               <option key={warehouse.id} value={warehouse.id}>
-                {warehouseSelectLabel(warehouse)}
+                {warehouseDisplayLabel(warehouse)}
               </option>
             ))}
           </select>

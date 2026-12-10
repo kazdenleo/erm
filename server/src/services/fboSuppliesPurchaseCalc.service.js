@@ -29,7 +29,7 @@ async function loadOurWarehouse(profileId, warehouseId) {
   const pid = normalizeProfileId(profileId);
   if (!Number.isFinite(id) || id <= 0) return null;
   const r = await query(
-    `SELECT id, COALESCE(NULLIF(TRIM(address), ''), 'Склад #' || id::text) AS label
+    `SELECT id, COALESCE(NULLIF(TRIM(name), ''), NULLIF(TRIM(address), ''), 'Склад #' || id::text) AS label
      FROM warehouses
      WHERE id = $1 AND type = 'warehouse'
        AND ($2::bigint IS NULL OR profile_id = $2)`,
