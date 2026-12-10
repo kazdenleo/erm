@@ -17,6 +17,36 @@ export function stockTableAvailable({ onHand, incoming = 0, reserved = 0, suppli
   return Math.max(0, a);
 }
 
+function stockEditInt(value) {
+  const n = Math.floor(Number(value) || 0);
+  return Number.isFinite(n) ? n : 0;
+}
+
+/**
+ * Нижняя граница «Доступно» при ручной правке: в пути + поставщики − резерв.
+ * Ниже неё наличие на складе стало бы отрицательным.
+ * Без поставщиков это «в пути − резерв».
+ */
+export function stockEditAvailableFloor({ incoming = 0, reserved = 0, suppliers = 0 } = {}) {
+  return stockEditInt(incoming) + Math.max(0, stockEditInt(suppliers)) - Math.max(0, stockEditInt(reserved));
+}
+
+/** Доступно по наличию. Может быть отрицательным, если резерв больше наличия и «в пути». */
+export function availableFromOnHand(onHand, parts = {}) {
+  return Math.max(0, stockEditInt(onHand)) + stockEditAvailableFloor(parts);
+}
+
+/**
+ * Наличие по введённому «Доступно».
+ * null — значение ниже «в пути − резерв» (с поставщиками, если они входят в доступно).
+ */
+export function onHandFromAvailable(available, parts = {}) {
+  const floor = stockEditAvailableFloor(parts);
+  const av = Math.floor(Number(available));
+  if (!Number.isFinite(av) || av < floor) return null;
+  return av - floor;
+}
+
 export function isKitProduct(product) {
   if (!product) return false;
   if (String(product.product_type || '').toLowerCase() === 'kit') return true;
@@ -31,7 +61,7 @@ export function isKitComponentProduct(product) {
   return product.is_kit_component === true || product.isKitComponent === true;
 }
 
-/** Почему в таблице остатков нельзя править «Наличие» вручную (null — можно). */
+/** Почему в таблице остатков нельзя править «Наличие» и «Доступно» (null — можно оба). */
 export function manualWarehouseStockEditBlockedReason({
   allowManualStockEdit = false,
   warehouseId = null,

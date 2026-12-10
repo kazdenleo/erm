@@ -20,6 +20,9 @@ import { warehouseMappingsApi } from '../../services/warehouseMappings.api';
 import {
   buildStockRowsWithKits,
   stockTableAvailable,
+  availableFromOnHand,
+  onHandFromAvailable,
+  stockEditAvailableFloor,
   isKitProduct,
   manualWarehouseStockEditBlockedReason,
   isKitStockHistoryMovement,
@@ -27,7 +30,11 @@ import {
   isPurchaseIncomingRemovalMovement,
   isKitPurchaseIncomingAddMovement,
 } from '../../utils/kitStockMetrics';
-import { isProfileKitsEnabled, isProfileProductSupplierBindingEnabled } from '../../utils/profileFlags.js';
+import {
+  isProfileKitsEnabled,
+  isProfileProductSupplierBindingEnabled,
+  isProfileSupplierSyncEnabled,
+} from '../../utils/profileFlags.js';
 import { useSuppliers } from '../../hooks/useSuppliers';
 import { onNavigationClick } from '../../utils/navigationClick.js';
 import { formatReserveSourceLabel } from '../../utils/orderReserveSourceLabel.js';
@@ -1985,34 +1992,129 @@ function SupplierStockCell({ total, details }) {
   );
 }
 
-function ManualOnHandCell({ productId, currentOnHand, warehouseId, disabledReason, onSaved }) {
-  const [value, setValue] = useState(String(currentOnHand ?? 0));
+function parseStockEditInt(text) {
+  const s = String(text ?? '').trim();
+  if (!/^-?\d+$/.test(s)) return null;
+  const n = Number(s);
+  return Number.isInteger(n) ? n : null;
+}
+
+function stockAvailableFloorMessage(floor, { incoming, reserved, suppliers }) {
+  if ((Number(suppliers) || 0) > 0) {
+    return `Доступно не может быть меньше ${floor}: в пути ${incoming} + поставщики ${suppliers} − резерв ${reserved}`;
+  }
+  return `Доступно не может быть меньше ${floor}: в пути ${incoming} − резерв ${reserved}`;
+}
+
+function StockSaveIcon() {
+  return (
+    <svg
+      className="stock-manual-onhand-save-icon"
+      width="16"
+      height="16"
+      viewBox="0 0 16 16"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path
+        fill="currentColor"
+        d="M13.485 3.515a1 1 0 0 1 0 1.414l-7.07 7.071a1 1 0 0 1-1.415 0L2.515 8.515a1 1 0 1 1 1.414-1.414L5.5 8.672l6.364-6.364a1 1 0 0 1 1.414 0z"
+      />
+    </svg>
+  );
+}
+
+/**
+ * Наличие и доступно правятся вместе: одно пересчитывает другое.
+ * В журнал пишется только наличие. Доступно не ниже «в пути − резерв»
+ * (и поставщиков, если они входят в доступно) — иначе наличие ушло бы в минус.
+ */
+function LinkedWarehouseStockEditors({
+  productId,
+  onHand,
+  incoming,
+  reserved,
+  suppliers = 0,
+  warehouseId,
+  disabledReason,
+  onSaved,
+  kitSuffix = null,
+  children,
+}) {
+  const parts = { incoming, reserved, suppliers };
+  const floor = stockEditAvailableFloor(parts);
+  const baseOnHand = Math.max(0, Math.floor(Number(onHand) || 0));
+  const baseAvailable = availableFromOnHand(baseOnHand, parts);
+  const [onHandText, setOnHandText] = useState(String(baseOnHand));
+  const [availableText, setAvailableText] = useState(String(baseAvailable));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
 
   useEffect(() => {
-    setValue(String(currentOnHand ?? 0));
+    setOnHandText(String(baseOnHand));
+    setAvailableText(String(baseAvailable));
     setError(null);
-  }, [productId, currentOnHand, warehouseId]);
+  }, [productId, baseOnHand, baseAvailable, warehouseId]);
 
-  const parsed = Math.max(0, parseInt(String(value).trim(), 10) || 0);
-  const unchanged = parsed === (Number(currentOnHand) || 0);
+  const parsedOnHand = parseStockEditInt(onHandText);
+  const parsedAvailable = parseStockEditInt(availableText);
+  const linkedOnHand =
+    parsedAvailable != null ? onHandFromAvailable(parsedAvailable, parts) : null;
+  const ready =
+    parsedOnHand != null &&
+    parsedOnHand >= 0 &&
+    linkedOnHand != null &&
+    parsedOnHand === linkedOnHand;
+  const unchanged = ready && parsedOnHand === baseOnHand;
+
+  const handleOnHandChange = (text) => {
+    setOnHandText(text);
+    const n = parseStockEditInt(text);
+    if (n == null) return;
+    if (n < 0) {
+      setError('Наличие не может быть меньше 0');
+      return;
+    }
+    setAvailableText(String(availableFromOnHand(n, parts)));
+    setError(null);
+  };
+
+  const handleAvailableChange = (text) => {
+    setAvailableText(text);
+    const n = parseStockEditInt(text);
+    if (n == null) return;
+    const nextOnHand = onHandFromAvailable(n, parts);
+    if (nextOnHand == null) {
+      setError(stockAvailableFloorMessage(floor, parts));
+      return;
+    }
+    setOnHandText(String(nextOnHand));
+    setError(null);
+  };
 
   const handleSave = async () => {
     if (disabledReason) {
       setError(disabledReason);
       return;
     }
+    if (!ready) {
+      setError(
+        parsedAvailable != null && linkedOnHand == null
+          ? stockAvailableFloorMessage(floor, parts)
+          : 'Введите целое число'
+      );
+      return;
+    }
     if (unchanged || saving) return;
     setSaving(true);
     setError(null);
     try {
-      const delta = parsed - (Number(currentOnHand) || 0);
+      const delta = parsedOnHand - baseOnHand;
       await stockMovementsApi.applyChange(productId, {
         delta,
         type: 'manual',
         reason: 'Ручная корректировка в списке остатков',
-        meta: { warehouse_id: Number(warehouseId) }
+        meta: { warehouse_id: Number(warehouseId) },
       });
       onSaved?.();
     } catch (err) {
@@ -2022,59 +2124,88 @@ function ManualOnHandCell({ productId, currentOnHand, warehouseId, disabledReaso
     }
   };
 
-  if (disabledReason) {
-    return (
-      <span className="stock-manual-onhand-readonly" title={disabledReason}>
-        {currentOnHand}
-      </span>
-    );
-  }
-
-  return (
-    <div className="stock-manual-onhand-edit" data-no-nav-click>
-      <input
-        type="number"
-        min={0}
-        step={1}
-        className="stock-manual-onhand-input"
-        value={value}
-        onChange={(ev) => setValue(ev.target.value)}
-        disabled={saving}
-        title="Новое количество на выбранном складе"
-        onClick={(ev) => ev.stopPropagation()}
-      />
-      <button
-        type="button"
-        className="stock-manual-onhand-save-btn"
-        disabled={saving || unchanged}
-        title="Сохранить новое наличие"
-        aria-label="Сохранить наличие"
-        onClick={(ev) => {
-          ev.stopPropagation();
-          void handleSave();
-        }}
-      >
-        <svg
-          className="stock-manual-onhand-save-icon"
-          width="16"
-          height="16"
-          viewBox="0 0 16 16"
-          aria-hidden="true"
-          focusable="false"
-        >
-          <path
-            fill="currentColor"
-            d="M13.485 3.515a1 1 0 0 1 0 1.414l-7.07 7.071a1 1 0 0 1-1.415 0L2.515 8.515a1 1 0 1 1 1.414-1.414L5.5 8.672l6.364-6.364a1 1 0 0 1 1.414 0z"
-          />
-        </svg>
-      </button>
-      {error ? (
-        <span className="stock-manual-onhand-error" title={error} aria-label={error}>
-          !
+  const field = ({ kind, value, onChange, min, title, label }) => {
+    if (disabledReason && kind === 'onHand') {
+      return (
+        <span className="stock-manual-onhand-readonly" title={disabledReason}>
+          {baseOnHand}
         </span>
-      ) : null}
-    </div>
-  );
+      );
+    }
+    if (disabledReason) {
+      return (
+        <span className="stock-manual-onhand-readonly" title={disabledReason}>
+          {stockTableAvailable({ onHand: baseOnHand, incoming, reserved, suppliers })}
+          {kitSuffix ? <span className="stock-available-kit-suffix">{kitSuffix}</span> : null}
+        </span>
+      );
+    }
+    return (
+      <div className="stock-manual-onhand-edit" data-no-nav-click>
+        <input
+          type="number"
+          min={min}
+          step={1}
+          className="stock-manual-onhand-input"
+          value={value}
+          onChange={(ev) => onChange(ev.target.value)}
+          disabled={saving}
+          title={title}
+          aria-label={label}
+          onClick={(ev) => ev.stopPropagation()}
+          onKeyDown={(ev) => {
+            if (ev.key === 'Enter') {
+              ev.preventDefault();
+              ev.stopPropagation();
+              void handleSave();
+            }
+          }}
+        />
+        {kind === 'available' && kitSuffix ? (
+          <span className="stock-available-kit-suffix" title="Целые и собираемость комплекта">
+            {kitSuffix}
+          </span>
+        ) : null}
+        <button
+          type="button"
+          className="stock-manual-onhand-save-btn"
+          disabled={saving || !ready || unchanged}
+          title="Сохранить"
+          aria-label={kind === 'onHand' ? 'Сохранить наличие' : 'Сохранить доступно'}
+          onClick={(ev) => {
+            ev.stopPropagation();
+            void handleSave();
+          }}
+        >
+          <StockSaveIcon />
+        </button>
+        {error ? (
+          <span className="stock-manual-onhand-error" title={error} aria-label={error}>
+            !
+          </span>
+        ) : null}
+      </div>
+    );
+  };
+
+  return children({
+    onHandField: field({
+      kind: 'onHand',
+      value: onHandText,
+      onChange: handleOnHandChange,
+      min: 0,
+      title: 'Наличие на выбранном складе. Доступно пересчитается само',
+      label: 'Наличие',
+    }),
+    availableField: field({
+      kind: 'available',
+      value: availableText,
+      onChange: handleAvailableChange,
+      min: floor,
+      title: stockAvailableFloorMessage(floor, parts),
+      label: 'Доступно',
+    }),
+  });
 }
 
 export function WarehouseStocks() {
@@ -2082,7 +2213,7 @@ export function WarehouseStocks() {
   const kitsEnabled = isProfileKitsEnabled(profile);
   const supplierBindingEnabled = isProfileProductSupplierBindingEnabled(profile);
   const { suppliers } = useSuppliers();
-  const supplierSyncEnabled = profile?.supplier_sync_enabled !== false;
+  const supplierSyncEnabled = isProfileSupplierSyncEnabled(profile);
   const allowManualStockEdit = profile?.allow_manual_warehouse_stock_edit === true;
   const canManageAccountStockReset =
     Boolean(profileId) &&
@@ -3508,12 +3639,17 @@ export function WarehouseStocks() {
         Number(product.supplierStockTotal ?? product.supplier_stock_total) || 0
       );
       const suppliers = Math.max(fromDetails, fromTotal);
-      const available = stockTableAvailable({ onHand, incoming, reserved, suppliers });
+      const available = stockTableAvailable({
+        onHand,
+        incoming,
+        reserved,
+        suppliers: supplierSyncEnabled ? suppliers : 0,
+      });
       return { onHand, incoming, reserved, suppliers, supplierDetails, available };
     });
     // Все фильтры (категория, поиск, тип, «только в наличии») — на сервере по всему каталогу, не по строкам страницы.
     return built;
-  }, [products, supplierBreakdownByProductId, warehouses, stockWarehouseId]);
+  }, [products, supplierBreakdownByProductId, warehouses, stockWarehouseId, supplierSyncEnabled]);
 
   const historyRowMetrics = useMemo(() => {
     if (!historyProduct?.id) return null;
@@ -3888,8 +4024,20 @@ export function WarehouseStocks() {
                   <th>В пути</th>
                   <th title="Остаток на выбранном складе MySell (не у поставщика)">Наличие</th>
                   <th>Резерв</th>
-                  <th title="Остаток у поставщиков, доступный к закупке (после отсечки — в следующее окно)">Поставщики</th>
-                  <th title="Наличие + в пути + поставщики − резерв">Доступно</th>
+                  {supplierSyncEnabled ? (
+                    <th title="Остаток у поставщиков, доступный к закупке (после отсечки — в следующее окно)">
+                      Поставщики
+                    </th>
+                  ) : null}
+                  <th
+                    title={
+                      supplierSyncEnabled
+                        ? 'Наличие + в пути + поставщики − резерв'
+                        : 'Наличие + в пути − резерв'
+                    }
+                  >
+                    Доступно
+                  </th>
                   <th className="stock-mp-block-col" title="Передача остатков на маркетплейсы">
                     Остатки МП
                   </th>
@@ -3898,7 +4046,7 @@ export function WarehouseStocks() {
               <tbody>
                 {rows.length === 0 ? (
                   <tr>
-                    <td colSpan={8} className="text-center py-4">
+                    <td colSpan={supplierSyncEnabled ? 8 : 7} className="text-center py-4">
                       {totalProducts > 0 ? (
                         <span className="text-muted">
                           Товары найдены, но строки не отобразились. Обновите страницу.
@@ -3945,23 +4093,33 @@ export function WarehouseStocks() {
                         row.incoming
                       )}
                     </td>
+                    <LinkedWarehouseStockEditors
+                      productId={row.product.id}
+                      onHand={row.onHand}
+                      incoming={row.incoming}
+                      reserved={row.reserved}
+                      suppliers={
+                        !isKitProduct(row.product) && supplierSyncEnabled ? row.suppliers : 0
+                      }
+                      warehouseId={stockWarehouseId}
+                      disabledReason={
+                        allowManualStockEdit
+                          ? manualOnHandBlockedReason
+                          : 'Включите «Ручное изменение наличия на складе» в настройках аккаунта'
+                      }
+                      kitSuffix={
+                        isKitProduct(row.product) &&
+                        typeof row.availableDisplay === 'string' &&
+                        row.availableDisplay.includes('(')
+                          ? row.availableDisplay.slice(row.availableDisplay.indexOf('('))
+                          : null
+                      }
+                      onSaved={() => loadListRef.current?.({ page: currentPage, silent: true })}
+                    >
+                      {({ onHandField, availableField }) => (
+                        <>
                     <td className="main-warehouse-cell" onClick={(e) => e.stopPropagation()}>
-                      {allowManualStockEdit ? (
-                        <ManualOnHandCell
-                          productId={row.product.id}
-                          currentOnHand={row.onHand}
-                          warehouseId={stockWarehouseId}
-                          disabledReason={manualOnHandBlockedReason}
-                          onSaved={() => loadListRef.current?.({ page: currentPage, silent: true })}
-                        />
-                      ) : (
-                        <span
-                          className="stock-manual-onhand-readonly"
-                          title="Включите «Ручное изменение наличия на складе» в настройках аккаунта"
-                        >
-                          {row.onHand}
-                        </span>
-                      )}
+                      {onHandField}
                     </td>
                     <td className="stock-levels-reserved-cell" onClick={(e) => e.stopPropagation()}>
                       {row.reserved > 0 ? (
@@ -3980,20 +4138,29 @@ export function WarehouseStocks() {
                         row.reserved
                       )}
                     </td>
-                    <td onClick={(e) => e.stopPropagation()}>
-                      <SupplierStockCell total={row.suppliers} details={row.supplierDetails} />
-                    </td>
+                    {supplierSyncEnabled ? (
+                      <td onClick={(e) => e.stopPropagation()}>
+                        <SupplierStockCell total={row.suppliers} details={row.supplierDetails} />
+                      </td>
+                    ) : null}
                     <td
+                      className="stock-available-cell"
+                      onClick={(e) => e.stopPropagation()}
                       title={
                         isKitProduct(row.product)
                           ? row.availableDisplay
                             ? `Доступно ${row.availableDisplay}: слева — целые комплекты к продаже; в скобках — целые + собираемость из комплектующих (на МП).`
                             : 'Слева — доступно с резервом; в скобках — целые комплекты + собираемость (на маркетплейсы).'
-                          : `Наличие ${row.onHand} + в пути ${row.incoming} + поставщики ${row.suppliers} − резерв ${row.reserved}`
+                          : supplierSyncEnabled
+                            ? `Наличие ${row.onHand} + в пути ${row.incoming} + поставщики ${row.suppliers} − резерв ${row.reserved}`
+                            : `Наличие ${row.onHand} + в пути ${row.incoming} − резерв ${row.reserved}`
                       }
                     >
-                      {row.availableDisplay ?? row.available}
+                      {availableField}
                     </td>
+                        </>
+                      )}
+                    </LinkedWarehouseStockEditors>
                     <td
                       className="stock-mp-block-cell"
                       onClick={(e) => e.stopPropagation()}

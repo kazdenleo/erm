@@ -257,6 +257,17 @@
   font-weight: 600;
 }
 
+.stock-available-cell {
+  white-space: nowrap;
+}
+
+.stock-available-kit-suffix {
+  margin-left: 4px;
+  font-weight: 500;
+  color: var(--muted, #6c757d);
+  white-space: nowrap;
+}
+
 .stock-levels-reserved-cell {
   color: var(--muted);
   font-weight: 500;
