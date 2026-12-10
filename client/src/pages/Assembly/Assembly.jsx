@@ -1820,6 +1820,17 @@ export function Assembly() {
       )}
       <h1 className="title">Сборка заказов</h1>
 
+      {assembledOrders.length === 0 && collectedOrdersSorted.length === 0 ? (
+        <div className="assembly-idle">
+          <Link to="/orders" className="btn btn-primary">
+            Новые заказы
+          </Link>
+          <Link to="/shipments" className="btn btn-secondary">
+            Отгрузки
+          </Link>
+        </div>
+      ) : (
+      <>
       <div
         className={`assembly-next${
           !currentRecommendation && !sideRecommendation ? ' assembly-next--empty' : ''
@@ -2331,6 +2342,9 @@ export function Assembly() {
             </tbody>
           </table>
         </div>
+      )}
+
+      </>
       )}
 
     </div>

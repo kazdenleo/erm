@@ -844,6 +844,13 @@
   color: var(--muted, #666);
 }
 
+.assembly-idle {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 8px;
+}
+
 .assembly-table-wrap {
   overflow-x: auto;
 }
