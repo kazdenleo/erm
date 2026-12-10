@@ -5,6 +5,9 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { fboSuppliesApi } from '../../services/fboSupplies.api';
+import { useWarehouses } from '../../hooks/useWarehouses';
+import { filterDeductionWarehouses } from '../../utils/deductionWarehouses';
+import { warehouseDisplayLabel } from '../../utils/stockDestinationDefaults';
 import { Button } from '../../components/common/Button/Button';
 import { FboSupplyImportModal } from './FboSupplyImportModal';
 import { FboSupplyCreateModal } from './FboSupplyCreateModal';
@@ -19,7 +22,7 @@ import { FboSupplyReserveBreakdown } from './FboSupplyReserveBreakdown.jsx';
 import { FboSupplyProgress } from './FboSupplyProgress.jsx';
 import { FboOpenCalcSessionsBanner } from './FboOpenCalcSessionsBanner.jsx';
 import { FboSuppliesSubNav } from './FboSuppliesSubNav.jsx';
-import { readStockWarehouseId } from './fboStockWarehouse';
+import { readStockWarehouseId, writeStockWarehouseId } from './fboStockWarehouse';
 import { FboSupplyDeleteConfirmModal } from './FboSupplyDeleteConfirmModal.jsx';
 import '../../styles/erp-filter-bar.css';
 import './FboSupplies.css';
@@ -59,6 +62,12 @@ export function FboSupplies() {
   const [templateLoading, setTemplateLoading] = useState(false);
   const [selectedIds, setSelectedIds] = useState(() => new Set());
   const [calcLoading, setCalcLoading] = useState(false);
+  const [stockWarehouseId, setStockWarehouseId] = useState(readStockWarehouseId);
+  const { warehouses } = useWarehouses();
+  const stockWarehouses = useMemo(
+    () => filterDeductionWarehouses(warehouses),
+    [warehouses]
+  );
   const [deletingId, setDeletingId] = useState(null);
   const [deleteConfirm, setDeleteConfirm] = useState(null);
   const [statusUpdatingId, setStatusUpdatingId] = useState(null);
@@ -244,18 +253,39 @@ export function FboSupplies() {
         <Button variant="secondary" onClick={() => setImportMode('api')}>
           Загрузить с маркетплейса
         </Button>
+        <label className="fbo-forecast-settings-bar__field" style={{ margin: 0, minWidth: 220 }}>
+          <span className="fbo-forecast-settings-bar__label">Склад</span>
+          <select
+            className="form-select form-select-sm"
+            value={stockWarehouseId}
+            disabled={calcLoading}
+            onChange={(event) => {
+              const next = event.target.value;
+              setStockWarehouseId(next);
+              writeStockWarehouseId(next);
+            }}
+          >
+            <option value="">Выберите склад</option>
+            {stockWarehouses.map((warehouse) => (
+              <option key={warehouse.id} value={warehouse.id}>
+                {warehouseDisplayLabel(warehouse)}
+              </option>
+            ))}
+          </select>
+        </label>
         <Button
           variant="secondary"
-          disabled={!selectedIds.size || calcLoading}
+          disabled={!selectedIds.size || !stockWarehouseId || calcLoading}
           onClick={async () => {
+            if (!stockWarehouseId) {
+              setErr('Выберите склад: остатки и закупки в пути считаются по нему.');
+              return;
+            }
             setCalcLoading(true);
             setErr(null);
             try {
               const ids = [...selectedIds].map((id) => Number(id)).filter((n) => n > 0);
-              const payload = await fboSuppliesApi.openPurchaseCalcSession(
-                ids,
-                readStockWarehouseId() || undefined
-              );
+              const payload = await fboSuppliesApi.openPurchaseCalcSession(ids, stockWarehouseId);
               const sid = payload?.session?.id ?? payload?.id;
               if (!sid) throw new Error('Не удалось открыть расчёт закупки');
               navigate(`/stock-levels/fbo-supplies/purchase-calc?session=${sid}`, {

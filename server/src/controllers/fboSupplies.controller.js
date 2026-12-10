@@ -854,10 +854,10 @@ class FboSuppliesController {
       const opened = await fboPurchaseCalcSessionService.openOrCreate(supplyIds, {
         profileId,
         userId,
+        warehouseId: req.body?.warehouseId,
       });
       const view = await fboPurchaseCalcSessionService.getSessionView(opened.id, {
         profileId,
-        warehouseId: req.body?.warehouseId,
       });
       return res.status(200).json({
         ok: true,
@@ -883,7 +883,6 @@ class FboSuppliesController {
       const data = await fboPurchaseCalcSessionService.getSessionView(sessionId, {
         profileId,
         supplierId,
-        warehouseId: req.query?.warehouseId,
       });
       return res.status(200).json({ ok: true, data });
     } catch (e) {

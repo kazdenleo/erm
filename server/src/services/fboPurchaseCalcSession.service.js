@@ -248,8 +248,8 @@ class FboPurchaseCalcSessionService {
     });
   }
 
-  /** Найти открытую сессию или создать новую по набору поставок. */
-  async openOrCreate(supplyIds, { profileId, userId } = {}) {
+  /** Найти открытую сессию или создать новую по набору поставок. Склад задаётся здесь и дальше не меняется со страницы расчёта. */
+  async openOrCreate(supplyIds, { profileId, userId, warehouseId } = {}) {
     const pid = normalizeProfileId(profileId);
     if (!pid) {
       const err = new Error('Профиль не определён');
@@ -262,31 +262,53 @@ class FboPurchaseCalcSessionService {
       err.statusCode = 400;
       throw err;
     }
+    const requested = Number(warehouseId);
+    if (!Number.isFinite(requested) || requested <= 0) {
+      const err = new Error('Выберите склад: остатки и закупки в пути считаются по нему.');
+      err.statusCode = 400;
+      err.code = 'WAREHOUSE_REQUIRED';
+      throw err;
+    }
+    const stockWarehouse = await fboSuppliesPurchaseCalcService.resolveStockWarehouse(pid, {
+      warehouseId: requested,
+    });
     const hash = supplyIdsHash(ids);
 
     return transaction(async (client) => {
       const existing = await client.query(
-        `SELECT id FROM fbo_purchase_calc_sessions
+        `SELECT id, warehouse_id FROM fbo_purchase_calc_sessions
          WHERE profile_id = $1 AND supply_ids_hash = $2 AND status = 'open'
          LIMIT 1`,
         [pid, hash]
       );
       if (existing.rows?.[0]?.id) {
-        return { id: Number(existing.rows[0].id), created: false, supplyIds: ids };
+        const sessionId = Number(existing.rows[0].id);
+        await client.query(
+          `UPDATE fbo_purchase_calc_sessions
+           SET warehouse_id = $2, updated_at = CURRENT_TIMESTAMP
+           WHERE id = $1 AND warehouse_id IS DISTINCT FROM $2`,
+          [sessionId, stockWarehouse.id]
+        );
+        return { id: sessionId, created: false, supplyIds: ids, warehouseId: stockWarehouse.id };
       }
 
       const ins = await client.query(
-        `INSERT INTO fbo_purchase_calc_sessions (profile_id, supply_ids, supply_ids_hash)
-         VALUES ($1, $2::jsonb, $3)
+        `INSERT INTO fbo_purchase_calc_sessions (profile_id, supply_ids, supply_ids_hash, warehouse_id)
+         VALUES ($1, $2::jsonb, $3, $4)
          RETURNING id`,
-        [pid, JSON.stringify(ids), hash]
+        [pid, JSON.stringify(ids), hash, stockWarehouse.id]
       );
-      return { id: Number(ins.rows[0].id), created: true, supplyIds: ids };
+      return {
+        id: Number(ins.rows[0].id),
+        created: true,
+        supplyIds: ids,
+        warehouseId: stockWarehouse.id,
+      };
     });
   }
 
   /** Актуальный расчёт + прогресс закупок по сессии. */
-  async getSessionView(sessionId, { profileId, supplierId = null, warehouseId = null } = {}) {
+  async getSessionView(sessionId, { profileId, supplierId = null } = {}) {
     const pid = normalizeProfileId(profileId);
     if (!pid) {
       const err = new Error('Профиль не определён');
@@ -301,7 +323,7 @@ class FboPurchaseCalcSessionService {
     }
 
     const head = await query(
-      `SELECT id, supply_ids, status, created_at, updated_at, completed_at
+      `SELECT id, supply_ids, status, created_at, updated_at, completed_at, warehouse_id
        FROM fbo_purchase_calc_sessions
        WHERE id = $1 AND profile_id = $2`,
       [sid, pid]
@@ -314,10 +336,16 @@ class FboPurchaseCalcSessionService {
     }
 
     const supplyIds = normalizeSupplyIds(session.supply_ids);
-    const stockWarehouse = await fboSuppliesPurchaseCalcService.resolveStockWarehouse(pid, {
-      warehouseId,
-      supplyIds,
-    });
+    let stockWarehouse = null;
+    if (session.warehouse_id != null) {
+      try {
+        stockWarehouse = await fboSuppliesPurchaseCalcService.resolveStockWarehouse(pid, {
+          warehouseId: session.warehouse_id,
+        });
+      } catch (e) {
+        if (e.statusCode !== 400) throw e;
+      }
+    }
     if (!stockWarehouse) {
       return {
         session: {
@@ -442,7 +470,7 @@ class FboPurchaseCalcSessionService {
       throw err;
     }
 
-    const view = await this.getSessionView(sid, { profileId: pid, warehouseId });
+    const view = await this.getSessionView(sid, { profileId: pid });
     if (!view.calc) {
       const err = new Error('Выберите склад: остатки и закупки в пути считаются по нему.');
       err.statusCode = 400;
@@ -541,7 +569,7 @@ class FboPurchaseCalcSessionService {
       );
     });
 
-    const after = await this.getSessionView(sid, { profileId: pid, warehouseId });
+    const after = await this.getSessionView(sid, { profileId: pid });
 
     return {
       purchaseId,
