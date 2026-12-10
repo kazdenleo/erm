@@ -538,6 +538,7 @@ class FboSuppliesController {
         supplyType: req.body?.supplyType,
         dropOffName: req.body?.dropOffName,
         dropOffWarehouseId: req.body?.dropOffWarehouseId,
+        deductionWarehouseId: req.body?.deductionWarehouseId,
       });
       return res.status(201).json({ ok: true, data });
     } catch (e) {
@@ -556,6 +557,7 @@ class FboSuppliesController {
         userId: req.user?.id ?? null,
         organizationId: resolveOrganizationIdFromRequest(req),
         lines: req.body?.lines,
+        deductionWarehouseId: req.body?.deductionWarehouseId,
       });
       return res.status(201).json({ ok: true, data });
     } catch (e) {
@@ -781,7 +783,10 @@ class FboSuppliesController {
     try {
       const profileId = req.user?.profileId ?? null;
       const supplyIds = req.body?.supplyIds ?? req.body?.ids ?? [];
-      const data = await fboSuppliesPurchaseCalcService.calculate(supplyIds, { profileId });
+      const data = await fboSuppliesPurchaseCalcService.calculate(supplyIds, {
+        profileId,
+        warehouseId: req.body?.warehouseId,
+      });
       return res.status(200).json({ ok: true, data });
     } catch (e) {
       if (e.statusCode === 400 || e.statusCode === 404) {
@@ -850,7 +855,10 @@ class FboSuppliesController {
         profileId,
         userId,
       });
-      const view = await fboPurchaseCalcSessionService.getSessionView(opened.id, { profileId });
+      const view = await fboPurchaseCalcSessionService.getSessionView(opened.id, {
+        profileId,
+        warehouseId: req.body?.warehouseId,
+      });
       return res.status(200).json({
         ok: true,
         data: { ...opened, ...view },
@@ -875,6 +883,7 @@ class FboSuppliesController {
       const data = await fboPurchaseCalcSessionService.getSessionView(sessionId, {
         profileId,
         supplierId,
+        warehouseId: req.query?.warehouseId,
       });
       return res.status(200).json({ ok: true, data });
     } catch (e) {

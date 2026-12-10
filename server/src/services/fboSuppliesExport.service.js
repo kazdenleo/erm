@@ -189,7 +189,7 @@ class FboSuppliesExportService {
 
     let rowIndex = 1;
     if (fboWarehouse?.label) {
-      writeRow(ws, rowIndex, [`Склад FBO: ${fboWarehouse.label}`]);
+      writeRow(ws, rowIndex, [`Склад: ${fboWarehouse.label}`]);
       rowIndex += 1;
     }
     if (supplies.length) {

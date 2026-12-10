@@ -10,7 +10,10 @@ import {
   sumClusterSupplyTotals,
 } from '../../utils/wbForecastMetrics';
 import { Button } from '../../components/common/Button/Button';
+import { useWarehouses } from '../../hooks/useWarehouses';
+import { filterDeductionWarehouses, warehouseSelectLabel } from '../../utils/deductionWarehouses';
 import { FboSuppliesSubNav } from './FboSuppliesSubNav.jsx';
+import { readStockWarehouseId, writeStockWarehouseId } from './fboStockWarehouse';
 import './FboSupplies.css';
 import './FboSuppliesSubNav.css';
 
@@ -219,9 +222,12 @@ function ForecastSettingsBar({
   planDays,
   zeroStockBoost,
   includePendingSupply,
+  stockWarehouseId,
+  stockWarehouses,
   onPlanDaysChange,
   onZeroStockBoostChange,
   onIncludePendingSupplyChange,
+  onStockWarehouseChange,
 }) {
   const [boostDraft, setBoostDraft] = useState(String(zeroStockBoost));
 
@@ -238,6 +244,21 @@ function ForecastSettingsBar({
 
   return (
     <div className="fbo-forecast-settings-bar">
+      <label className="fbo-forecast-settings-bar__field">
+        <span className="fbo-forecast-settings-bar__label">Склад</span>
+        <select
+          className="form-select form-select-sm"
+          value={stockWarehouseId || ''}
+          onChange={(e) => onStockWarehouseChange(e.target.value)}
+        >
+          <option value="">Выберите склад</option>
+          {(stockWarehouses || []).map((warehouse) => (
+            <option key={warehouse.id} value={warehouse.id}>
+              {warehouse.label}
+            </option>
+          ))}
+        </select>
+      </label>
       <label className="fbo-forecast-settings-bar__field">
         <span className="fbo-forecast-settings-bar__label">Период планирования</span>
         <select
@@ -449,6 +470,16 @@ export function FboSupplyForecast() {
   const [loadModalPeriod, setLoadModalPeriod] = useState(readOrdersPeriod);
   const [exportingCluster, setExportingCluster] = useState(null);
   const [marketplace, setMarketplace] = useState('wb');
+  const [stockWarehouseId, setStockWarehouseId] = useState(readStockWarehouseId);
+  const { warehouses: allWarehouses } = useWarehouses();
+  const stockWarehouses = useMemo(
+    () =>
+      filterDeductionWarehouses(allWarehouses).map((warehouse) => ({
+        id: warehouse.id,
+        label: warehouseSelectLabel(warehouse),
+      })),
+    [allWarehouses]
+  );
 
   const persistPlanDays = useCallback((days) => {
     setPlanDays(days);
@@ -722,9 +753,15 @@ export function FboSupplyForecast() {
           planDays={planDays}
           zeroStockBoost={zeroStockBoost}
           includePendingSupply={includePendingSupply}
+          stockWarehouseId={stockWarehouseId}
+          stockWarehouses={stockWarehouses}
           onPlanDaysChange={persistPlanDays}
           onZeroStockBoostChange={persistZeroStockBoost}
           onIncludePendingSupplyChange={persistIncludePendingSupply}
+          onStockWarehouseChange={(id) => {
+            setStockWarehouseId(id);
+            writeStockWarehouseId(id);
+          }}
         />
         <label>
           Кластер

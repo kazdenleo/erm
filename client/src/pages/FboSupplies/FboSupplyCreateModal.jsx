@@ -9,6 +9,9 @@ import { Button } from '../../components/common/Button/Button';
 import { ProductSearchInput } from '../../components/common/ProductSearchInput/ProductSearchInput';
 import { fboSuppliesApi } from '../../services/fboSupplies.api';
 import { useAuth } from '../../context/AuthContext';
+import { useWarehouses } from '../../hooks/useWarehouses';
+import { filterDeductionWarehouses, warehouseSelectLabel } from '../../utils/deductionWarehouses';
+import { readStockWarehouseId, writeStockWarehouseId } from './fboStockWarehouse';
 
 function apiMessage(error, fallback) {
   return error?.response?.data?.message || error?.message || fallback;
@@ -37,6 +40,9 @@ export function FboSupplyCreateModal({
   lockMarketplace = false,
 }) {
   const { selectedOrganizationId } = useAuth();
+  const { warehouses: allWarehouses } = useWarehouses();
+  const stockWarehouses = filterDeductionWarehouses(allWarehouses);
+  const [stockWarehouseId, setStockWarehouseId] = useState('');
   const [marketplace, setMarketplace] = useState('ozon');
   const [query, setQuery] = useState('');
   const [lines, setLines] = useState([]);
@@ -73,6 +79,7 @@ export function FboSupplyCreateModal({
       seedKeyRef.current = '';
       return;
     }
+    setStockWarehouseId(readStockWarehouseId());
     if (!Array.isArray(initialLines) || initialLines.length === 0) return;
     const seedKey = `${initialMarketplace || ''}|${initialLines
       .map((line) => `${line.productId}:${line.quantity}`)
@@ -244,6 +251,10 @@ export function FboSupplyCreateModal({
     const warehouse = (draft?.warehouses || []).find((row) => String(row.warehouseId) === warehouseId);
     const slot = timeslots[Number(activeTimeKey)];
     const cluster = clusters.find((row) => String(row.id) === String(clusterId));
+    if (!stockWarehouseId) {
+      setErr('Выберите склад');
+      return;
+    }
     if (!draft?.draftId || !warehouse || !slot) {
       setErr('Выберите склад и окно поставки');
       return;
@@ -262,6 +273,7 @@ export function FboSupplyCreateModal({
         timeslot: { from: slot.from, to: slot.to },
         lines: payloadLines,
         supplyType: ozonSupplyType,
+        deductionWarehouseId: Number(stockWarehouseId),
         dropOffWarehouseId: selectedDropOff?.warehouseId,
         dropOffName: selectedDropOff
           ? [selectedDropOff.name, selectedDropOff.address].filter(Boolean).join(', ')
@@ -276,10 +288,17 @@ export function FboSupplyCreateModal({
   };
 
   const submitWb = async () => {
+    if (!stockWarehouseId) {
+      setErr('Выберите склад');
+      return;
+    }
     setBusy('create');
     setErr(null);
     try {
-      const data = await fboSuppliesApi.createWbDraftSupply({ lines: payloadLines });
+      const data = await fboSuppliesApi.createWbDraftSupply({
+        lines: payloadLines,
+        deductionWarehouseId: Number(stockWarehouseId),
+      });
       onCreated?.(data?.supply || data);
     } catch (error) {
       setErr(apiMessage(error, 'Не удалось создать черновик Wildberries'));
@@ -304,6 +323,25 @@ export function FboSupplyCreateModal({
           >
             <option value="ozon">Ozon</option>
             <option value="wb">Wildberries</option>
+          </select>
+        </label>
+        <label className="fbo-create__field">
+          Склад
+          <select
+            value={stockWarehouseId}
+            disabled={!!busy}
+            onChange={(event) => {
+              const next = event.target.value;
+              setStockWarehouseId(next);
+              writeStockWarehouseId(next);
+            }}
+          >
+            <option value="">Выберите склад</option>
+            {stockWarehouses.map((warehouse) => (
+              <option key={warehouse.id} value={warehouse.id}>
+                {warehouseSelectLabel(warehouse)}
+              </option>
+            ))}
           </select>
         </label>
         {activeMarketplace === 'ozon' ? (
@@ -536,7 +574,11 @@ export function FboSupplyCreateModal({
               variant="primary"
               onClick={showWarehouses}
               disabled={
-                !!busy || !lines.length || !clusterId || (supplyType === 'crossdock' && !selectedDropOff)
+                !!busy ||
+                !stockWarehouseId ||
+                !lines.length ||
+                !clusterId ||
+                (supplyType === 'crossdock' && !selectedDropOff)
               }
             >
               {busy === 'draft'
@@ -550,7 +592,7 @@ export function FboSupplyCreateModal({
             <Button
               variant="primary"
               onClick={submitOzon}
-              disabled={!!busy || activeTimeKey === '' || warehouseId === ''}
+              disabled={!!busy || !stockWarehouseId || activeTimeKey === '' || warehouseId === ''}
             >
               {busy === 'create'
                 ? 'Создаём…'
@@ -560,7 +602,7 @@ export function FboSupplyCreateModal({
             </Button>
           ) : null}
           {activeMarketplace === 'wb' ? (
-            <Button variant="primary" onClick={submitWb} disabled={!!busy || !lines.length}>
+            <Button variant="primary" onClick={submitWb} disabled={!!busy || !stockWarehouseId || !lines.length}>
               {busy === 'create' ? 'Создаём…' : 'Создать черновик в Wildberries'}
             </Button>
           ) : null}

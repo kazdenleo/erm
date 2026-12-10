@@ -579,6 +579,7 @@ class FboSupplyCreateService {
     supplyType,
     dropOffName,
     dropOffWarehouseId,
+    deductionWarehouseId,
   } = {}) {
     const opts = await ozonOpts(profileId, organizationId);
     const draft = positiveInt(draftId);
@@ -650,6 +651,7 @@ class FboSupplyCreateService {
         status: 'new',
         source: 'api',
         deductStock: true,
+        deductionWarehouseId: positiveInt(deductionWarehouseId),
         note: `Создано из MySell${type === 'CROSSDOCK' ? ', кросс-докинг' : ''}. Заявка Ozon ${orderId}.${dropOffNote}`,
         items,
       },
@@ -658,7 +660,7 @@ class FboSupplyCreateService {
     return { supply, orderId, externalShipmentNumber };
   }
 
-  async createWbDraft({ profileId, organizationId, userId, lines } = {}) {
+  async createWbDraft({ profileId, organizationId, userId, lines, deductionWarehouseId } = {}) {
     const cfg = await integrationsService.getMarketplaceConfig('wildberries', {
       profileId,
       organizationId,
@@ -725,6 +727,7 @@ class FboSupplyCreateService {
         status: 'new',
         source: 'api',
         deductStock: false,
+        deductionWarehouseId: positiveInt(deductionWarehouseId),
         note: `Черновик Wildberries ${draftId}. Тип поставки, пункт отгрузки и дату выберите в кабинете, раздел «Поставки (FBW)» → «Черновики».`,
         items: localItems,
       },

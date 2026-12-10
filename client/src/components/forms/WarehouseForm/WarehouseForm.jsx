@@ -645,7 +645,6 @@ export function WarehouseForm({
             ? formData.wbWarehouseName.trim()
             : null
           : null,
-      isFboStock: formData.type === 'warehouse' ? !!formData.isFboStock : false,
       pushMarketplaceStock:
         formData.type === 'warehouse' ? coerceStockPushFlag(formData.pushMarketplaceStock, true) : true,
       pushStockOzon:
@@ -800,20 +799,6 @@ export function WarehouseForm({
                       </label>
                     ))}
                   </div>
-                </div>
-
-                <div className="col-12 mt-2">
-                  <label className="form-check">
-                    <input
-                      className="form-check-input"
-                      type="checkbox"
-                      checked={!!formData.isFboStock}
-                      onChange={(e) => handleChange('isFboStock', e.target.checked)}
-                    />
-                    <span className="form-check-label">
-                      Склад FBO — для расчёта закупки по поставкам
-                    </span>
-                  </label>
                 </div>
 
                 <div className="col-12 mt-3 p-3 border rounded bg-light">
@@ -1073,20 +1058,6 @@ export function WarehouseForm({
                         </label>
                       ))}
                     </div>
-                  </div>
-
-                  <div className="col-12 mt-2">
-                    <label className="form-check">
-                      <input
-                        className="form-check-input"
-                        type="checkbox"
-                        checked={!!formData.isFboStock}
-                        onChange={(e) => handleChange('isFboStock', e.target.checked)}
-                      />
-                      <span className="form-check-label">
-                        Склад FBO — для расчёта закупки по поставкам
-                      </span>
-                    </label>
                   </div>
 
                   <div className="col-12 mt-3 p-3 border rounded bg-light">

@@ -286,7 +286,7 @@ class FboPurchaseCalcSessionService {
   }
 
   /** Актуальный расчёт + прогресс закупок по сессии. */
-  async getSessionView(sessionId, { profileId, supplierId = null } = {}) {
+  async getSessionView(sessionId, { profileId, supplierId = null, warehouseId = null } = {}) {
     const pid = normalizeProfileId(profileId);
     if (!pid) {
       const err = new Error('Профиль не определён');
@@ -314,9 +314,30 @@ class FboPurchaseCalcSessionService {
     }
 
     const supplyIds = normalizeSupplyIds(session.supply_ids);
+    const stockWarehouse = await fboSuppliesPurchaseCalcService.resolveStockWarehouse(pid, {
+      warehouseId,
+      supplyIds,
+    });
+    if (!stockWarehouse) {
+      return {
+        session: {
+          id: sid,
+          supplyIds,
+          status: session.status,
+          createdAt: session.created_at,
+          updatedAt: session.updated_at,
+          completedAt: session.completed_at,
+          canDelete: true,
+        },
+        calc: null,
+        needsWarehouse: true,
+        purchaseLinks: [],
+      };
+    }
     const calc = await fboSuppliesPurchaseCalcService.calculate(supplyIds, {
       profileId: pid,
       supplierId,
+      warehouseId: stockWarehouse.id,
     });
     const rowStateMaps = await loadRowStateMap(sid);
     const merged = applyRowState(calc, rowStateMaps);
@@ -421,7 +442,12 @@ class FboPurchaseCalcSessionService {
       throw err;
     }
 
-    const view = await this.getSessionView(sid, { profileId: pid });
+    const view = await this.getSessionView(sid, { profileId: pid, warehouseId });
+    if (!view.calc) {
+      const err = new Error('Выберите склад: остатки и закупки в пути считаются по нему.');
+      err.statusCode = 400;
+      throw err;
+    }
     if (view.session.status !== 'open') {
       await query(
         `UPDATE fbo_purchase_calc_sessions
@@ -515,7 +541,7 @@ class FboPurchaseCalcSessionService {
       );
     });
 
-    const after = await this.getSessionView(sid, { profileId: pid });
+    const after = await this.getSessionView(sid, { profileId: pid, warehouseId });
 
     return {
       purchaseId,

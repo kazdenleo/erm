@@ -103,16 +103,20 @@ export const fboSuppliesApi = {
     return response.data?.data ?? response.data;
   },
 
-  openPurchaseCalcSession: async (supplyIds) => {
+  openPurchaseCalcSession: async (supplyIds, warehouseId) => {
     const response = await api.post('/fbo-supplies/purchase-calculation/sessions', {
       supplyIds,
+      warehouseId: warehouseId || undefined,
     });
     return response.data?.data ?? response.data;
   },
 
   getPurchaseCalcSession: async (sessionId, params = {}) => {
+    const query = {};
+    if (params.supplierId) query.supplierId = params.supplierId;
+    if (params.warehouseId) query.warehouseId = params.warehouseId;
     const response = await api.get(`/fbo-supplies/purchase-calculation/sessions/${sessionId}`, {
-      params: params.supplierId ? { supplierId: params.supplierId } : undefined,
+      params: Object.keys(query).length ? query : undefined,
     });
     return response.data?.data ?? response.data;
   },

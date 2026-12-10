@@ -19,6 +19,7 @@ import { FboSupplyReserveBreakdown } from './FboSupplyReserveBreakdown.jsx';
 import { FboSupplyProgress } from './FboSupplyProgress.jsx';
 import { FboOpenCalcSessionsBanner } from './FboOpenCalcSessionsBanner.jsx';
 import { FboSuppliesSubNav } from './FboSuppliesSubNav.jsx';
+import { readStockWarehouseId } from './fboStockWarehouse';
 import { FboSupplyDeleteConfirmModal } from './FboSupplyDeleteConfirmModal.jsx';
 import '../../styles/erp-filter-bar.css';
 import './FboSupplies.css';
@@ -251,7 +252,10 @@ export function FboSupplies() {
             setErr(null);
             try {
               const ids = [...selectedIds].map((id) => Number(id)).filter((n) => n > 0);
-              const payload = await fboSuppliesApi.openPurchaseCalcSession(ids);
+              const payload = await fboSuppliesApi.openPurchaseCalcSession(
+                ids,
+                readStockWarehouseId() || undefined
+              );
               const sid = payload?.session?.id ?? payload?.id;
               if (!sid) throw new Error('Не удалось открыть расчёт закупки');
               navigate(`/stock-levels/fbo-supplies/purchase-calc?session=${sid}`, {

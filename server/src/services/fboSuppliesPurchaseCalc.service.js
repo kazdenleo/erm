@@ -4,7 +4,9 @@
  */
 
 import { query } from '../config/database.js';
-import fboSupplyReserveService from './fboSupplyReserve.service.js';
+import fboSupplyReserveService, {
+  batchGetSupplyItemOnHandReserve,
+} from './fboSupplyReserve.service.js';
 
 function normalizeProfileId(v) {
   if (v == null || v === '') return null;
@@ -22,17 +24,35 @@ function normalizeSupplyIds(ids) {
   return out;
 }
 
-async function getFboWarehouse(profileId) {
+async function loadOurWarehouse(profileId, warehouseId) {
+  const id = Number(warehouseId);
   const pid = normalizeProfileId(profileId);
-  if (!pid) return null;
+  if (!Number.isFinite(id) || id <= 0) return null;
   const r = await query(
     `SELECT id, COALESCE(NULLIF(TRIM(address), ''), 'Склад #' || id::text) AS label
      FROM warehouses
-     WHERE profile_id = $1 AND is_fbo_stock = TRUE AND type = 'warehouse'
-     LIMIT 1`,
-    [pid]
+     WHERE id = $1 AND type = 'warehouse'
+       AND ($2::bigint IS NULL OR profile_id = $2)`,
+    [id, pid]
   );
   return r.rows?.[0] ? { id: Number(r.rows[0].id), label: r.rows[0].label } : null;
+}
+
+async function sharedSupplyWarehouse(profileId, supplyIds) {
+  const ids = normalizeSupplyIds(supplyIds);
+  const pid = normalizeProfileId(profileId);
+  if (!ids.length) return null;
+  const r = await query(
+    `SELECT DISTINCT deduction_warehouse_id AS id
+     FROM fbo_supplies
+     WHERE id = ANY($1::bigint[])
+       AND deduction_warehouse_id IS NOT NULL
+       AND ($2::bigint IS NULL OR profile_id = $2)`,
+    [ids, pid]
+  );
+  const warehouseIds = (r.rows || []).map((row) => Number(row.id)).filter((n) => n > 0);
+  if (warehouseIds.length !== 1) return null;
+  return loadOurWarehouse(pid, warehouseIds[0]);
 }
 
 async function loadKitComponentsByKitId(kitProductIds) {
@@ -159,8 +179,10 @@ function ensureProductRow(rowMap, key, init) {
       barcode: init.barcode,
       cost: init.cost,
       onHand,
-      /** Свободные + резерв этих поставок — база для «к закупке» (без отображения в UI). */
+      /** Свободные + резерв этих поставок — база для «к закупке». */
       stockForPurchase,
+      /** Заполнится по строкам поставки: резерв именно этих грузовых строк, не весь товар. */
+      reservedForSupplies: 0,
       incoming: init.incoming,
       incomingTotal: init.incomingTotal ?? init.incoming,
       supplyQty: {},
@@ -339,6 +361,7 @@ function finalizePurchaseRow(r) {
   const lineCostTotal = Math.round(toPurchase * r.cost * 100) / 100;
   const incoming = Number(r.incoming) || 0;
   const incomingTotal = Math.max(incoming, Number(r.incomingTotal) || 0);
+  const reservedForSupplies = 0;
   return {
     ...r,
     rowType: r.rowType || (isKitComponentRow ? 'component' : 'plain'),
@@ -346,6 +369,7 @@ function finalizePurchaseRow(r) {
     perKit,
     incoming,
     incomingTotal,
+    reservedForSupplies,
     toPurchase,
     lineCostTotal,
   };
@@ -445,6 +469,42 @@ function componentBelongsToKit(row, kitProductId) {
   const kid = Number(kitProductId);
   if (!Number.isFinite(kid)) return false;
   return Number(row.kitProductId) === kid;
+}
+
+function supplyCellItemIds(cell) {
+  if (!cell) return [];
+  if (Array.isArray(cell.parts) && cell.parts.length) {
+    return cell.parts.map((p) => p?.supplyItemId).filter((id) => id != null && id !== '');
+  }
+  return cell.supplyItemId != null && cell.supplyItemId !== '' ? [cell.supplyItemId] : [];
+}
+
+/** Резерв с наличия по строке поставки этого товара, не общий резерв артикула. */
+async function attachSupplyLineReserve(rows, warehouseId) {
+  const itemIds = [];
+  for (const row of rows) {
+    for (const cell of Object.values(row.supplyCells || {})) {
+      itemIds.push(...supplyCellItemIds(cell));
+    }
+  }
+  const byItemProduct = await batchGetSupplyItemOnHandReserve(itemIds, warehouseId);
+  for (const row of rows) {
+    if (row.rowType === 'kit' || row.isKitHeader || row.productId == null) {
+      row.reservedForSupplies = 0;
+      continue;
+    }
+    const productId = Number(row.productId);
+    let total = 0;
+    for (const cell of Object.values(row.supplyCells || {})) {
+      let reserved = 0;
+      for (const itemId of supplyCellItemIds(cell)) {
+        reserved += byItemProduct.get(`${itemId}:${productId}`) || 0;
+      }
+      cell.reserved = reserved;
+      total += reserved;
+    }
+    row.reservedForSupplies = total;
+  }
 }
 
 function buildPurchaseDisplayRows(kitHeaderMap, productRowMap) {
@@ -556,7 +616,21 @@ class FboSuppliesPurchaseCalcService {
     }
   }
 
-  async calculate(supplyIds, { profileId, supplierId = null } = {}) {
+  async resolveStockWarehouse(profileId, { warehouseId = null, supplyIds = [] } = {}) {
+    const requested = Number(warehouseId);
+    if (Number.isFinite(requested) && requested > 0) {
+      const row = await loadOurWarehouse(profileId, requested);
+      if (!row) {
+        const err = new Error('Склад не найден');
+        err.statusCode = 400;
+        throw err;
+      }
+      return row;
+    }
+    return sharedSupplyWarehouse(profileId, supplyIds);
+  }
+
+  async calculate(supplyIds, { profileId, supplierId = null, warehouseId = null } = {}) {
     const pid = normalizeProfileId(profileId);
     const ids = normalizeSupplyIds(supplyIds);
     if (!ids.length) {
@@ -565,12 +639,11 @@ class FboSuppliesPurchaseCalcService {
       throw err;
     }
 
-    const fboWh = await getFboWarehouse(pid);
+    const fboWh = await this.resolveStockWarehouse(pid, { warehouseId, supplyIds: ids });
     if (!fboWh) {
-      const err = new Error(
-        'Не указан склад FBO. Отметьте один склад как «Склад FBO» в разделе Склады.'
-      );
+      const err = new Error('Выберите склад: остатки и закупки в пути считаются по нему.');
       err.statusCode = 400;
+      err.code = 'WAREHOUSE_REQUIRED';
       throw err;
     }
 
@@ -772,6 +845,7 @@ class FboSuppliesPurchaseCalcService {
     }
 
     const rows = buildPurchaseDisplayRows(kitHeaderMap, productRowMap);
+    await attachSupplyLineReserve(rows, fboWh.id);
 
     const filterSid =
       supplierId != null && supplierId !== '' && !Number.isNaN(Number(supplierId))

@@ -8,6 +8,8 @@ import { fboSuppliesApi } from '../../services/fboSupplies.api';
 import { useSuppliers } from '../../hooks/useSuppliers';
 import { useOrganizations } from '../../hooks/useOrganizations';
 import { useWarehouses } from '../../hooks/useWarehouses';
+import { filterDeductionWarehouses, warehouseSelectLabel } from '../../utils/deductionWarehouses';
+import { readStockWarehouseId, writeStockWarehouseId } from './fboStockWarehouse';
 import { Button } from '../../components/common/Button/Button';
 import {
   calcPurchaseTotals,
@@ -107,6 +109,11 @@ export function FboPurchaseCalculation() {
   const { suppliers } = useSuppliers();
   const { organizations } = useOrganizations();
   const { warehouses } = useWarehouses();
+  const stockWarehouses = useMemo(
+    () => filterDeductionWarehouses(warehouses),
+    [warehouses]
+  );
+  const [stockWarehouseId, setStockWarehouseId] = useState(readStockWarehouseId);
 
   const [calc, setCalc] = useState(null);
   const [session, setSession] = useState(null);
@@ -146,9 +153,14 @@ export function FboPurchaseCalculation() {
       if (sessionIdFromUrl) {
         // Полный расчёт без фильтра: фильтр по поставщику — на клиенте
         // (шапка комплекта тоже учитывает supplier_id комплекта).
-        payload = await fboSuppliesApi.getPurchaseCalcSession(sessionIdFromUrl);
+        payload = await fboSuppliesApi.getPurchaseCalcSession(sessionIdFromUrl, {
+          warehouseId: stockWarehouseId || undefined,
+        });
       } else {
-        payload = await fboSuppliesApi.openPurchaseCalcSession(supplyIds);
+        payload = await fboSuppliesApi.openPurchaseCalcSession(
+          supplyIds,
+          stockWarehouseId || undefined
+        );
         if (payload?.session?.id || payload?.id) {
           const sid = payload.session?.id ?? payload.id;
           navigate(`/stock-levels/fbo-supplies/purchase-calc?session=${sid}`, {
@@ -159,6 +171,18 @@ export function FboPurchaseCalculation() {
       }
       setSession(payload.session ?? { id: payload.id, supplyIds: payload.supplyIds });
       setPurchaseLinks(payload.purchaseLinks || []);
+      if (payload.needsWarehouse || !payload.calc) {
+        setCalc(null);
+        setCreateWarehouseId(stockWarehouseId || '');
+        setSelectedRowKeys(new Set());
+        return;
+      }
+      const resolvedWarehouseId =
+        payload.calc?.fboWarehouse?.id != null ? String(payload.calc.fboWarehouse.id) : '';
+      if (resolvedWarehouseId && resolvedWarehouseId !== stockWarehouseId) {
+        setStockWarehouseId(resolvedWarehouseId);
+        writeStockWarehouseId(resolvedWarehouseId);
+      }
       setCalc(applyCalcRows(payload.calc, { withProgress: true }));
       setCreateOrganizationId(
         payload.calc?.defaultOrganizationId != null
@@ -174,7 +198,7 @@ export function FboPurchaseCalculation() {
     } finally {
       setLoading(false);
     }
-  }, [sessionIdFromUrl, supplyIds, navigate]);
+  }, [sessionIdFromUrl, supplyIds, navigate, stockWarehouseId]);
 
   useEffect(() => {
     load();
@@ -854,6 +878,26 @@ export function FboPurchaseCalculation() {
         <Button variant="secondary" size="small" onClick={() => navigate('/stock-levels/fbo-supplies')}>
           ← К поставкам
         </Button>
+        <label className="fbo-forecast-settings-bar__field" style={{ margin: 0 }}>
+          <span className="fbo-forecast-settings-bar__label">Склад</span>
+          <select
+            className="form-select form-select-sm"
+            value={stockWarehouseId}
+            onChange={(event) => {
+              const next = event.target.value;
+              setStockWarehouseId(next);
+              writeStockWarehouseId(next);
+              setCreateWarehouseId(next);
+            }}
+          >
+            <option value="">Выберите склад</option>
+            {stockWarehouses.map((warehouse) => (
+              <option key={warehouse.id} value={warehouse.id}>
+                {warehouseSelectLabel(warehouse)}
+              </option>
+            ))}
+          </select>
+        </label>
         <div className="fbo-supplies-toolbar__spacer" />
         <Button
           variant="secondary"
@@ -899,10 +943,15 @@ export function FboPurchaseCalculation() {
       ) : null}
 
       {err && <div className="alert alert-danger">{err}</div>}
+      {!calc && !err ? (
+        <div className="alert alert-info">
+          Выберите склад. Остатки и закупки в пути считаются по нему.
+        </div>
+      ) : null}
 
       {calc?.fboWarehouse ? (
         <p className="fbo-packing-hint">
-          Склад FBO: <strong>{calc.fboWarehouse.label}</strong>. Колонка «В поставках» — сумма по
+          Склад: <strong>{calc.fboWarehouse.label}</strong>. Колонка «В поставках» — сумма по
           поставкам. «Доступно» — свободный остаток на FBO (наличие минус весь резерв). «К закупке»
           дополнительно учитывает резерв этих поставок, чтобы не закупать уже зарезервированное. К
           закупке = в поставках − (свободные + резерв этих поставок) − в пути − уже оформлено.
