@@ -22,7 +22,6 @@ import { FboSupplyReserveBreakdown } from './FboSupplyReserveBreakdown.jsx';
 import { FboSupplyProgress } from './FboSupplyProgress.jsx';
 import { FboOpenCalcSessionsBanner } from './FboOpenCalcSessionsBanner.jsx';
 import { FboSuppliesSubNav } from './FboSuppliesSubNav.jsx';
-import { readStockWarehouseId, writeStockWarehouseId } from './fboStockWarehouse';
 import { FboSupplyDeleteConfirmModal } from './FboSupplyDeleteConfirmModal.jsx';
 import '../../styles/erp-filter-bar.css';
 import './FboSupplies.css';
@@ -62,7 +61,7 @@ export function FboSupplies() {
   const [templateLoading, setTemplateLoading] = useState(false);
   const [selectedIds, setSelectedIds] = useState(() => new Set());
   const [calcLoading, setCalcLoading] = useState(false);
-  const [stockWarehouseId, setStockWarehouseId] = useState(readStockWarehouseId);
+  const [stockWarehouseId, setStockWarehouseId] = useState('');
   const { warehouses } = useWarehouses();
   const stockWarehouses = useMemo(
     () => filterDeductionWarehouses(warehouses),
@@ -259,11 +258,7 @@ export function FboSupplies() {
             className="form-select form-select-sm"
             value={stockWarehouseId}
             disabled={calcLoading}
-            onChange={(event) => {
-              const next = event.target.value;
-              setStockWarehouseId(next);
-              writeStockWarehouseId(next);
-            }}
+            onChange={(event) => setStockWarehouseId(event.target.value)}
           >
             <option value="">Выберите склад</option>
             {stockWarehouses.map((warehouse) => (

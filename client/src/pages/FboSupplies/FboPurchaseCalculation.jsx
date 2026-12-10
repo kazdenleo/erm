@@ -8,7 +8,6 @@ import { fboSuppliesApi } from '../../services/fboSupplies.api';
 import { useSuppliers } from '../../hooks/useSuppliers';
 import { useOrganizations } from '../../hooks/useOrganizations';
 import { useWarehouses } from '../../hooks/useWarehouses';
-import { readStockWarehouseId, writeStockWarehouseId } from './fboStockWarehouse';
 import { Button } from '../../components/common/Button/Button';
 import {
   calcPurchaseTotals,
@@ -167,10 +166,7 @@ export function FboPurchaseCalculation() {
         // (шапка комплекта тоже учитывает supplier_id комплекта).
         payload = await fboSuppliesApi.getPurchaseCalcSession(sessionIdFromUrl);
       } else {
-        payload = await fboSuppliesApi.openPurchaseCalcSession(
-          supplyIds,
-          readStockWarehouseId() || undefined
-        );
+        payload = await fboSuppliesApi.openPurchaseCalcSession(supplyIds);
         if (payload?.session?.id || payload?.id) {
           const sid = payload.session?.id ?? payload.id;
           navigate(`/stock-levels/fbo-supplies/purchase-calc?session=${sid}`, {
@@ -187,9 +183,6 @@ export function FboPurchaseCalculation() {
         setSelectedRowKeys(new Set());
         return;
       }
-      const resolvedWarehouseId =
-        payload.calc?.fboWarehouse?.id != null ? String(payload.calc.fboWarehouse.id) : '';
-      if (resolvedWarehouseId) writeStockWarehouseId(resolvedWarehouseId);
       setCalc(applyCalcRows(payload.calc, { withProgress: true }));
       setCreateOrganizationId(
         payload.calc?.defaultOrganizationId != null
