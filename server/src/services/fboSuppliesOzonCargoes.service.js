@@ -131,18 +131,26 @@ export function buildOzonPackingSubmitPreview(packing, ozonCargoes) {
     ? `Состав уже заполнен в Ozon (${filledInSubmitPlan.join(', ')}). Отправка из ERM не изменит его — выгрузите Excel по грузоместам и загрузите файл в личном кабинете Ozon (вкладка «Грузоместа»).`
     : null;
 
+  const ermBarcodesNotInOzon = ermBarcodes.filter((b) => !ozonById.has(b));
+  const ozonCargoIdsNotInErm = (ozonCargoes || [])
+    .map((c) => c.cargoId)
+    .filter((id) => !ermBarcodes.includes(id));
+  const cargoCountWarning =
+    ermBarcodes.length > 0 && ozonCargoIdsNotInErm.length > 0 && ermBarcodesNotInOzon.length === 0
+      ? `В сборке ${ermBarcodes.length} грузомест с составом, в Ozon ${(ozonCargoes || []).length}. Состав отправится по коробам из сборки, лишние грузоместа Ozon не изменятся.`
+      : null;
+
   return {
     ermCargoCount: ermBarcodes.length,
     ozonCargoCount: (ozonCargoes || []).length,
     ermBarcodes,
     filledOzonCargoIds,
     filledInSubmitPlan,
-    ermBarcodesNotInOzon: ermBarcodes.filter((b) => !ozonById.has(b)),
-    ozonCargoIdsNotInErm: (ozonCargoes || [])
-      .map((c) => c.cargoId)
-      .filter((id) => !ermBarcodes.includes(id)),
+    ermBarcodesNotInOzon,
+    ozonCargoIdsNotInErm,
     canSubmitCompositionViaApi,
     filledCargoWarning,
+    cargoCountWarning,
     submitBlockedReason: filledCargoWarning,
   };
 }
@@ -473,7 +481,8 @@ async function pollOzonCargoLabels(operationId, ozonApiOpts, { maxAttempts = 40 
     const data = await ozonApiPostWithRetry(
       '/v1/cargoes-label/get',
       { operation_id: operationId },
-      ozonApiOpts
+      ozonApiOpts,
+      { priority: 'interactive', minGapMs: 400 }
     );
     // status на верхнем уровне; file_* — в result
     const status = String(data?.status ?? data?.state ?? data?.result?.status ?? '').toUpperCase();
@@ -580,6 +589,10 @@ class FboSuppliesOzonCargoesService {
       .filter(Boolean)
       .map(String);
 
+    if (newCargoIds.length) {
+      this.prefetchCargoLabels(supplyId, newCargoIds, { profileId, cargoKind: kind });
+    }
+
     invalidateOzonSuppliesGetCache(ozonSupplyId, ozonApiOpts);
     let ozonAfter = await fetchOzonSupplyCargoes(ozonSupplyId, ozonApiOpts, {
       bypassCache: true,
@@ -594,9 +607,14 @@ class FboSuppliesOzonCargoesService {
     if (!newCargoIds.length) {
       const waited = await waitForNewOzonCargoIds(ozonSupplyId, beforeIds, ozonApiOpts, {
         priority: 'interactive',
+        maxAttempts: 6,
+        intervalMs: 800,
       });
       newCargoIds = waited.newIds;
       ozonAfter = waited.ozonAfter;
+      if (newCargoIds.length) {
+        this.prefetchCargoLabels(supplyId, newCargoIds, { profileId, cargoKind: kind });
+      }
     }
 
     if (!newCargoIds.length) {
@@ -617,8 +635,7 @@ class FboSuppliesOzonCargoesService {
     const packing = await fboSuppliesPackingService.getPackingState(supplyId, { profileId });
     const ozonMeta = buildOzonPackingSubmitPreview(packing, ozonAfter);
 
-    // Сразу греем кэш этикеток — клиентская «Печать» часто успевает попасть в готовый PDF.
-    this.prefetchCargoLabels(supplyId, newCargoIds, { profileId });
+    this.prefetchCargoLabels(supplyId, newCargoIds, { profileId, cargoKind: kind });
 
     return {
       operationId,
@@ -943,10 +960,10 @@ class FboSuppliesOzonCargoesService {
   /**
    * Prefetch в фоне после создания ГМ — к моменту печати часто уже в кэше.
    */
-  prefetchCargoLabels(supplyId, cargoIds, { profileId } = {}) {
+  prefetchCargoLabels(supplyId, cargoIds, { profileId, cargoKind } = {}) {
     const ids = (cargoIds || []).map((id) => String(id).trim()).filter(Boolean);
     if (!ids.length) return;
-    this.fetchCargoLabelsPdf(supplyId, ids, { profileId, useCache: true }).catch((e) => {
+    this.fetchCargoLabelsPdf(supplyId, ids, { profileId, useCache: true, cargoKind }).catch((e) => {
       logger.warn('[FBO Ozon] prefetch cargo labels failed', {
         supplyId,
         cargoIds: ids,
@@ -955,12 +972,32 @@ class FboSuppliesOzonCargoesService {
     });
   }
 
-  async fetchCargoLabelsPdf(supplyId, cargoIds, { profileId, useCache = true } = {}) {
+  async fetchCargoLabelsPdf(supplyId, cargoIds, { profileId, useCache = true, cargoKind } = {}) {
     const ids = [...new Set((cargoIds || []).map((id) => String(id).trim()).filter(Boolean))];
     if (!ids.length) {
       const err = new Error('Укажите номера грузомест (cargo_id)');
       err.statusCode = 400;
       throw err;
+    }
+
+    const forcedType = cargoKind === 'pallet' ? 'PALLET' : cargoKind === 'box' ? 'BOX' : null;
+    if (forcedType) {
+      const cargoEntries = normalizeCargoEntries(ids.map((id) => ({ cargoId: id, type: forcedType })));
+      const dedupeKey = labelsCachePath(supplyId, cargoEntries);
+      if (pendingCargoLabelFetches.has(dedupeKey)) {
+        return pendingCargoLabelFetches.get(dedupeKey);
+      }
+      const run = this._fetchCargoLabelsPdfWork(supplyId, cargoEntries, {
+        profileId,
+        useCache,
+        cachePath: dedupeKey,
+      });
+      pendingCargoLabelFetches.set(dedupeKey, run);
+      try {
+        return await run;
+      } finally {
+        pendingCargoLabelFetches.delete(dedupeKey);
+      }
     }
 
     const packing = await fboSuppliesPackingService.getPackingState(supplyId, { profileId });
@@ -1060,7 +1097,10 @@ class FboSuppliesOzonCargoesService {
       cargoes: labelBody.cargoes,
     });
 
-    const createData = await ozonApiPostWithRetry('/v1/cargoes-label/create', labelBody, ozonApiOpts);
+    const createData = await ozonApiPostWithRetry('/v1/cargoes-label/create', labelBody, ozonApiOpts, {
+      priority: 'interactive',
+      minGapMs: 400,
+    });
     const operationId = extractOzonLabelOperationId(createData);
     if (!operationId) {
       const reason = formatOzonCargoErrorReasons(

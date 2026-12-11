@@ -108,17 +108,20 @@ function extractOzonCreateInfoStatus(data) {
 async function pollOzonCargoesCreateInfo(
   operationId,
   ozonApiOpts,
-  { maxAttempts = 24, pollIntervalMs = 4000, priority = 'normal' } = {}
+  { maxAttempts, pollIntervalMs, priority = 'normal' } = {}
 ) {
-  for (let i = 0; i < maxAttempts; i++) {
+  const interactive = priority === 'interactive';
+  const attempts = maxAttempts ?? (interactive ? 16 : 24);
+  const interval = pollIntervalMs ?? (interactive ? 500 : 2500);
+  for (let i = 0; i < attempts; i++) {
     if (i > 0) {
-      await new Promise((r) => setTimeout(r, pollIntervalMs));
+      await new Promise((r) => setTimeout(r, interval));
     }
     const data = await ozonApiPostWithRetry(
       '/v2/cargoes/create/info',
       { operation_id: operationId },
       ozonApiOpts,
-      { priority }
+      { priority, minGapMs: interactive ? 400 : undefined }
     );
     const info = extractOzonCreateInfoStatus(data);
     if (info.status === 'SUCCESS' || info.status === 'COMPLETED' || info.status === 'DONE') {
@@ -187,8 +190,11 @@ async function deleteOzonCargoesByIds(ozonSupplyId, cargoIds, ozonApiOpts) {
 
 async function extendOzonCargoesCreatePoll(pollResult, operationId, ozonApiOpts, { priority = 'normal' } = {}) {
   if (pollResult?.status !== 'PENDING') return pollResult;
-  for (let i = 0; i < 12; i++) {
-    await new Promise((r) => setTimeout(r, 4000));
+  const interactive = priority === 'interactive';
+  const rounds = interactive ? 8 : 10;
+  const waitMs = interactive ? 600 : 2500;
+  for (let i = 0; i < rounds; i++) {
+    await new Promise((r) => setTimeout(r, waitMs));
     const retry = await pollOzonCargoesCreateInfo(operationId, ozonApiOpts, {
       maxAttempts: 1,
       pollIntervalMs: 0,
@@ -240,12 +246,20 @@ export function assertPlanCargoesFilledAfterSubmit(submitPlan, ozonCargoesAfter)
   throw err;
 }
 
-async function verifyOzonCargoesSubmitResult(submitPlan, ermBarcodes, ozonSupplyId, ozonApiOpts, pollResult) {
+async function verifyOzonCargoesSubmitResult(
+  submitPlan,
+  ermBarcodes,
+  ozonSupplyId,
+  ozonApiOpts,
+  pollResult,
+  { ignoreExtraCargoIds = [] } = {}
+) {
+  const extraOpts = { ignoreCargoIds: ignoreExtraCargoIds };
   if (pollResult?.status === 'PENDING') {
     try {
       const ozonCargoesAfter = await fetchOzonSupplyCargoes(ozonSupplyId, ozonApiOpts);
       assertPlanCargoIdsStillPresent(submitPlan, ozonCargoesAfter);
-      assertNoExtraOzonCargoesAfterSubmit(ermBarcodes, ozonCargoesAfter);
+      assertNoExtraOzonCargoesAfterSubmit(ermBarcodes, ozonCargoesAfter, extraOpts);
       assertPlanCargoesFilledAfterSubmit(submitPlan, ozonCargoesAfter);
       const cargoIdMapping = extractOzonCargoIdMapping(pollResult);
       if (cargoIdMapping.size) {
@@ -265,7 +279,7 @@ async function verifyOzonCargoesSubmitResult(submitPlan, ermBarcodes, ozonSupply
   assertOzonPollCargoIdsMatchPlan(submitPlan, cargoIdMapping);
   const ozonCargoesAfter = await fetchOzonSupplyCargoes(ozonSupplyId, ozonApiOpts);
   assertPlanCargoIdsStillPresent(submitPlan, ozonCargoesAfter);
-  assertNoExtraOzonCargoesAfterSubmit(ermBarcodes, ozonCargoesAfter);
+  assertNoExtraOzonCargoesAfterSubmit(ermBarcodes, ozonCargoesAfter, extraOpts);
   assertPlanCargoesFilledAfterSubmit(submitPlan, ozonCargoesAfter);
   return ozonCargoesAfter;
 }
@@ -493,6 +507,11 @@ export function detectOzonCargoSubmitMode(ozonCargoesForSubmit) {
   return filled ? 'update' : 'create';
 }
 
+function extraOzonNote(extraOzonCargoIds) {
+  if (!extraOzonCargoIds?.length) return '';
+  return ` В Ozon остались грузоместа вне этой отправки (${extraOzonCargoIds.length}): ${extraOzonCargoIds.join(', ')}.`;
+}
+
 export function findExtraOzonCargoes(ozonCargoes, ermBarcodes) {
   const ermSet = new Set((ermBarcodes || []).map((id) => String(id).trim()).filter(Boolean));
   return (ozonCargoes || [])
@@ -543,11 +562,16 @@ export function assertOzonCargoesCreateCompleted(pollResult) {
   }
 }
 
-export function assertNoExtraOzonCargoesAfterSubmit(ermBarcodes, ozonCargoesAfter) {
+export function assertNoExtraOzonCargoesAfterSubmit(
+  ermBarcodes,
+  ozonCargoesAfter,
+  { ignoreCargoIds = [] } = {}
+) {
   const ermSet = new Set((ermBarcodes || []).map((id) => String(id).trim()).filter(Boolean));
+  const ignore = new Set((ignoreCargoIds || []).map((id) => String(id).trim()).filter(Boolean));
   const extra = (ozonCargoesAfter || [])
     .map((c) => c.cargoId)
-    .filter((id) => id && !ermSet.has(id));
+    .filter((id) => id && !ermSet.has(id) && !ignore.has(id));
   if (!extra.length) return;
   const err = new Error(
     `Ozon создал дополнительные грузоместа: ${extra.join(', ')}. Состав мог задвоиться — удалите лишние грузоместа в личном кабинете Ozon.`
@@ -642,14 +666,6 @@ export function assertOzonCargoBarcodesMatchExisting(ermBarcodes, ozonCargoIds) 
   }
 
   const erm = [...ermBarcodes];
-  if (erm.length !== ozonIds.length) {
-    const err = new Error(
-      `Количество грузомест в сборке (${erm.length}) не совпадает с Ozon (${ozonIds.length}). Проверьте грузоместа в личном кабинете Ozon.`
-    );
-    err.statusCode = 400;
-    throw err;
-  }
-
   const ozonSet = new Set(ozonIds);
   const unknown = erm.filter((code) => !ozonSet.has(code));
   if (unknown.length) {
@@ -828,19 +844,13 @@ class FboSuppliesSubmitService {
       { profileId }
     );
 
-    let ozonCargoesCurrent = await fetchOzonSupplyCargoes(ozonSupplyId, ozonApiOpts);
-    let submitPlan = buildOzonCargoSubmitPlan(packing, ozonCargoesCurrent);
-    let submitMode = submitPlan[0]?.mode ?? 'create';
-    let ermBarcodes = submitPlan.map((p) => p.ermBarcode);
+    const ozonCargoesCurrent = await fetchOzonSupplyCargoes(ozonSupplyId, ozonApiOpts);
+    const submitPlan = buildOzonCargoSubmitPlan(packing, ozonCargoesCurrent);
+    const submitMode = submitPlan[0]?.mode ?? 'create';
+    const ermBarcodes = submitPlan.map((p) => p.ermBarcode);
     const cargoIdsBefore = submitPlan.map((p) => p.ozonCargoId);
-
+    // Лишние короба в Ozon не блокируют отправку и не удаляются: состав уходит по сборке ERM.
     const extraOzonCargoIds = findExtraOzonCargoes(ozonCargoesCurrent, ermBarcodes);
-    if (extraOzonCargoIds.length) {
-      ozonCargoesCurrent = await pruneOzonExtraCargoes(ozonSupplyId, ermBarcodes, ozonApiOpts);
-      submitPlan = buildOzonCargoSubmitPlan(packing, ozonCargoesCurrent);
-      submitMode = submitPlan[0]?.mode ?? 'create';
-      ermBarcodes = submitPlan.map((p) => p.ermBarcode);
-    }
 
     assertOzonEmptyCargoesForSubmit(submitPlan, ozonCargoesCurrent);
 
@@ -868,9 +878,9 @@ class FboSuppliesSubmitService {
       ermBarcodes,
       ozonSupplyId,
       ozonApiOpts,
-      pollResult
+      pollResult,
+      { ignoreExtraCargoIds: extraOzonCargoIds }
     );
-    await pruneOzonExtraCargoes(ozonSupplyId, ermBarcodes, ozonApiOpts);
 
     const updatedSupply = await markSupplyReadyForShipment(supplyId, { profileId });
 
@@ -887,9 +897,9 @@ class FboSuppliesSubmitService {
         pollResult?.message ||
         (pollResult?.ok
           ? submitMode === 'update'
-            ? `Состав грузомест обновлён в ${mpLabel} (${body.cargoes.length} шт.): ${ermBarcodes.join(', ')}. Номера грузомест сохранены.`
-            : `Грузоместа отправлены в ${mpLabel} (${body.cargoes.length} шт.): ${ermBarcodes.join(', ')}. Статус: «Готов к отгрузке».`
-          : `Запрос на установку грузомест отправлен в ${mpLabel}. Статус: «Готов к отгрузке».`),
+            ? `Состав грузомест обновлён в ${mpLabel} (${body.cargoes.length} шт.): ${ermBarcodes.join(', ')}. Номера грузомест сохранены.${extraOzonNote(extraOzonCargoIds)}`
+            : `Грузоместа отправлены в ${mpLabel} (${body.cargoes.length} шт.): ${ermBarcodes.join(', ')}. Статус: «Готов к отгрузке».${extraOzonNote(extraOzonCargoIds)}`
+          : `Запрос на установку грузомест отправлен в ${mpLabel}. Статус: «Готов к отгрузке».${extraOzonNote(extraOzonCargoIds)}`),
     };
   }
 }

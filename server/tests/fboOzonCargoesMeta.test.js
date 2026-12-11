@@ -40,6 +40,28 @@ describe('buildOzonPackingSubmitPreview', () => {
     );
     expect(preview.canSubmitCompositionViaApi).toBe(true);
     expect(preview.filledCargoWarning).toBeNull();
+    expect(preview.cargoCountWarning).toBeNull();
+  });
+
+  test('does not block submit when Ozon has more cargoes than the packing', () => {
+    const preview = buildOzonPackingSubmitPreview(
+      {
+        cargoUnits: [
+          {
+            id: 1,
+            barcode: '1022086000854000',
+            contents: [{ productBarcode: '111', quantity: 2 }],
+          },
+        ],
+      },
+      [
+        { cargoId: '1022086000854000', contentType: 'NONE', bundleId: '' },
+        { cargoId: '1022086001533000', contentType: 'NONE', bundleId: '' },
+      ]
+    );
+    expect(preview.canSubmitCompositionViaApi).toBe(true);
+    expect(preview.ozonCargoIdsNotInErm).toEqual(['1022086001533000']);
+    expect(preview.cargoCountWarning).toMatch(/лишние грузоместа/);
   });
 });
 

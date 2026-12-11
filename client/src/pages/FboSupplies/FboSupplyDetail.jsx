@@ -1092,6 +1092,9 @@ export function FboSupplyDetail() {
           Статус сброшен в «Новая»: сборка не совпадает с планом поставки.
         </div>
       ) : null}
+      {ozonMeta?.cargoCountWarning ? (
+        <div className="alert alert-warning">{ozonMeta.cargoCountWarning}</div>
+      ) : null}
       {ozonMeta?.filledCargoWarning && activeTab !== 'packing' && activeTab !== 'express' ? (
         <div className="alert alert-warning">
           {ozonMeta.filledCargoWarning}{' '}

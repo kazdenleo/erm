@@ -235,6 +235,15 @@ describe('assertOzonCargoBarcodesMatchExisting', () => {
       )
     ).not.toThrow();
   });
+
+  test('passes when Ozon has extra cargoes', () => {
+    expect(() =>
+      assertOzonCargoBarcodesMatchExisting(
+        ['1022086000854000'],
+        ['1022086000854000', '1022086001533000']
+      )
+    ).not.toThrow();
+  });
 });
 
 describe('assertNoExtraOzonCargoesAfterSubmit', () => {
@@ -245,6 +254,16 @@ describe('assertNoExtraOzonCargoesAfterSubmit', () => {
         [{ cargoId: '1022086008662000' }, { cargoId: '1022086038261000' }]
       )
     ).toThrow(/дополнительные грузоместа/);
+  });
+
+  test('ignores cargoes that were already extra before submit', () => {
+    expect(() =>
+      assertNoExtraOzonCargoesAfterSubmit(
+        ['1022086008662000'],
+        [{ cargoId: '1022086008662000' }, { cargoId: '1022086038261000' }],
+        { ignoreCargoIds: ['1022086038261000'] }
+      )
+    ).not.toThrow();
   });
 });
 

@@ -1025,6 +1025,9 @@ export function FboSupplyPacking({
         <div className="alert alert-success">{humanizeWbCargoQrInText(scanMsg)}</div>
       )}
 
+      {ozonMeta?.cargoCountWarning ? (
+        <div className="alert alert-warning">{ozonMeta.cargoCountWarning}</div>
+      ) : null}
       {ozonMeta?.filledCargoWarning ? (
         <div className="alert alert-warning">{ozonMeta.filledCargoWarning}</div>
       ) : null}
