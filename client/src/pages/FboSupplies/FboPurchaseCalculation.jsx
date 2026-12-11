@@ -240,11 +240,6 @@ export function FboPurchaseCalculation() {
     [calc?.rows, filterSupplierId]
   );
 
-  const selectableRows = useMemo(
-    () => supplierFilteredRows.filter(isRowSelectable),
-    [supplierFilteredRows]
-  );
-
   const visibleRows = useMemo(
     () => filterPurchaseRows(supplierFilteredRows, search),
     [supplierFilteredRows, search]
@@ -833,11 +828,13 @@ export function FboPurchaseCalculation() {
   };
 
   const sectionHeader = STOCK_SECTION_HEADERS.fbo_purchase_calc;
+  const calcNumber = session?.id ?? sessionIdFromUrl;
+  const pageTitle = calcNumber ? `${sectionHeader.title} №${calcNumber}` : sectionHeader.title;
 
   if (loading) {
     return (
       <div className="fbo-supplies-page">
-        <StockSectionHeader title={sectionHeader.title} subtitle={sectionHeader.subtitle} />
+        <StockSectionHeader title={pageTitle} subtitle={sectionHeader.subtitle} />
         Расчёт закупки…
       </div>
     );
@@ -846,7 +843,7 @@ export function FboPurchaseCalculation() {
   return (
     <div className="fbo-supplies-page">
       <StockSectionHeader
-        title={sectionHeader.title}
+        title={pageTitle}
         subtitle={sectionHeader.subtitle}
         actions={
           session?.id ? (
@@ -895,25 +892,6 @@ export function FboPurchaseCalculation() {
           Закупить выбранное ({selectedPurchaseRows.length})
         </Button>
       </div>
-
-      {session?.id ? (
-        <div
-          className={`fbo-open-calc-sessions-banner${
-            session.status === 'completed' ? '' : ' fbo-open-calc-sessions-banner--current'
-          }`}
-          role="status"
-        >
-          <div className="fbo-open-calc-sessions-banner__title">
-            Текущий расчёт закупки №{session.id}
-            {session.status === 'completed' ? ' · потребность закрыта' : ' · в работе'}
-          </div>
-          <p className="fbo-open-calc-sessions-banner__hint">
-            {selectableRows.filter(isRowPendingPurchase).length > 0
-              ? `Осталось оформить: ${selectableRows.filter(isRowPendingPurchase).length} поз. Прогресс сохраняется — можно вернуться позже через «Поставки FBO».`
-              : 'Расчётная потребность закрыта остатком или уже оформлена. Можно отметить позиции и закупить дополнительно.'}
-          </p>
-        </div>
-      ) : null}
 
       {successMsg ? (
         <div className="alert alert-success" style={{ marginBottom: 12 }}>
