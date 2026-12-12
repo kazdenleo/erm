@@ -37,6 +37,45 @@ export function buildYandexWarehouseMapping({ campaignId = '', warehouseId = '' 
   return `warehouseId=${warehouse}`;
 }
 
+/**
+ * Элемент POST v4/businesses/{businessId}/offers/stocks/update.
+ * Ровно одно из полей: partnerWarehouseId (свой склад) или campaignId (группа складов).
+ */
+export function buildYandexOfferStockItem({
+  offerId,
+  count,
+  updatedAt,
+  partnerWarehouseId = null,
+  campaignId = null,
+} = {}) {
+  const item = {
+    offerId: String(offerId ?? '').trim(),
+    count: Math.max(0, Math.round(Number(count) || 0)),
+  };
+  if (updatedAt) item.updatedAt = updatedAt;
+  const wid = Number(partnerWarehouseId);
+  if (Number.isFinite(wid) && wid > 0) {
+    item.partnerWarehouseId = wid;
+    return item;
+  }
+  const cid = Number(campaignId);
+  if (Number.isFinite(cid) && cid > 0) item.campaignId = cid;
+  return item;
+}
+
+/** Тело запроса. Поле называется offers: offerItems Яндекс не читает и отвечает 400 «offers size 0». */
+export function buildYandexOfferStocksBody(item) {
+  return { offers: [item] };
+}
+
+export function yandexStockRejectionIsGroupedWarehouse(rejectedOffers) {
+  return (Array.isArray(rejectedOffers) ? rejectedOffers : []).some((row) =>
+    (Array.isArray(row?.errors) ? row.errors : []).some(
+      (err) => String(err?.code || '').toUpperCase() === 'GROUPED_WAREHOUSE'
+    )
+  );
+}
+
 export function formatYandexWarehouseMappingLabel(raw) {
   const parsed = parseYandexWarehouseMapping(raw);
   const parts = [];

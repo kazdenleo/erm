@@ -14,7 +14,12 @@ import {
   noteOzonClientRateLimited,
   ozonApiPostWithRetry,
 } from '../utils/ozonSellerApi.js';
-import { parseYandexWarehouseMapping } from '../utils/yandexWarehouseMapping.js';
+import {
+  buildYandexOfferStockItem,
+  buildYandexOfferStocksBody,
+  parseYandexWarehouseMapping,
+  yandexStockRejectionIsGroupedWarehouse,
+} from '../utils/yandexWarehouseMapping.js';
 import { parseMarketplaceWarehouseId } from '../utils/marketplaceWarehouseId.js';
 import { normalizeBarcodeRows, parseBarcodesMarketplacesColumn } from '../utils/productBarcodes.js';
 import { resolveOzonStockPushTargets } from '../utils/ozonStockPushTargets.js';
@@ -423,6 +428,40 @@ async function pushWildberries(ctx, quantity, organizationId, profileId) {
   });
 }
 
+function summarizeYandexRejectedOffers(rejectedOffers) {
+  const list = Array.isArray(rejectedOffers) ? rejectedOffers : [];
+  if (!list.length) return '';
+  const first = list[0] || {};
+  return String(
+    first.reason || first.comment || first.errors?.[0]?.message || JSON.stringify(first)
+  ).slice(0, 240);
+}
+
+async function postYandexOfferStocks({ businessId, apiKey, agent, body }) {
+  const response = await fetch(
+    `https://api.partner.market.yandex.ru/v4/businesses/${encodeURIComponent(businessId)}/offers/stocks/update`,
+    {
+      method: 'POST',
+      headers: {
+        'Api-Key': apiKey,
+        'Content-Type': 'application/json',
+        Accept: 'application/json'
+      },
+      body: JSON.stringify(body),
+      agent
+    }
+  );
+  const text = await response.text().catch(() => '');
+  let data = {};
+  try {
+    data = JSON.parse(text || '{}');
+  } catch {
+    data = {};
+  }
+  const rejectedOffers = data?.result?.rejectedOffers || data?.rejectedOffers || [];
+  return { response, text, rejectedOffers: Array.isArray(rejectedOffers) ? rejectedOffers : [] };
+}
+
 async function pushYandex(ctx, quantity, organizationId, profileId) {
   const cfg = await mpConfig({ organizationId, profileId }, 'yandex');
   const apiKey = yandexKey(cfg);
@@ -443,33 +482,62 @@ async function pushYandex(ctx, quantity, organizationId, profileId) {
   }
 
   const mpWarehouseId = String(parsedYm.warehouseId || '').trim();
-  const updatedAt = new Date().toISOString();
-  const skuPayload = {
-    sku: offerId,
-    items: [{ type: 'FIT', count: quantity, updatedAt }]
-  };
-  if (mpWarehouseId) {
-    const wid = Number(mpWarehouseId);
-    if (Number.isFinite(wid) && wid > 0) skuPayload.warehouseId = wid;
+  const businessIdRaw = cfg?.business_id ?? cfg?.businessId ?? '';
+  let businessId = String(businessIdRaw).trim();
+  if (!businessId) {
+    try {
+      const meta = await integrationsService._fetchYandexCampaignSnapshot(campaignId, apiKey);
+      businessId = meta?.businessId != null ? String(meta.businessId).trim() : '';
+    } catch (e) {
+      logger.warn(`[MP Stock Push] YM businessId resolve failed: ${e?.message || e}`);
+    }
+  }
+  if (!businessId) {
+    const err = new Error('Укажите business_id в кабинете Яндекс.Маркета');
+    err.statusCode = 400;
+    throw err;
   }
 
+  const updatedAt = new Date().toISOString();
   const agent = getYandexHttpsAgent();
-  const response = await fetch(
-    `https://api.partner.market.yandex.ru/v2/campaigns/${encodeURIComponent(campaignId)}/offers/stocks`,
-    {
-      method: 'PUT',
-      headers: {
-        'Api-Key': apiKey,
-        'Content-Type': 'application/json',
-        Accept: 'application/json'
-      },
-      body: JSON.stringify({ skus: [skuPayload] }),
-      agent
-    }
-  );
-  const text = await response.text().catch(() => '');
-  if (!response.ok) {
-    const err = new Error(`YM stocks: ${response.status} ${text.substring(0, 300)}`);
+  const postStocks = (item) =>
+    postYandexOfferStocks({
+      businessId,
+      apiKey,
+      agent,
+      body: buildYandexOfferStocksBody(item),
+    });
+
+  let offerItem = buildYandexOfferStockItem({
+    offerId,
+    count: quantity,
+    updatedAt,
+    partnerWarehouseId: mpWarehouseId,
+    campaignId,
+  });
+  let posted = await postStocks(offerItem);
+  if (
+    posted.response.ok &&
+    offerItem.partnerWarehouseId &&
+    yandexStockRejectionIsGroupedWarehouse(posted.rejectedOffers)
+  ) {
+    logger.warn(
+      `[MP Stock Push] YM warehouse ${offerItem.partnerWarehouseId} is grouped, retry campaign=${campaignId} offer=${offerId}`
+    );
+    offerItem = buildYandexOfferStockItem({
+      offerId,
+      count: quantity,
+      updatedAt,
+      campaignId,
+    });
+    posted = await postStocks(offerItem);
+  }
+  const { response, text, rejectedOffers } = posted;
+  const rejected = summarizeYandexRejectedOffers(rejectedOffers);
+  if (!response.ok || rejected) {
+    const err = new Error(
+      `YM stocks: ${response.status}${rejected ? ` ${rejected}` : ` ${text.substring(0, 300)}`}`
+    );
     err.statusCode = response.status;
     throw err;
   }
