@@ -425,6 +425,27 @@ async function deficitQtyForDemandLine(line, profileId) {
   return coverage.deficit;
 }
 
+/**
+ * Повторная автоотправка — только закупки по заказам.
+ * Расчёт FBO («FBO расчёт…») и ручные закупки без source_orders сюда не входят:
+ * их отправляют кнопкой, а не опросом новых заказов.
+ */
+export const AUTO_RETRY_ORDER_PURCHASES_SQL = `
+  AND BTRIM(COALESCE(p.note, '')) NOT LIKE 'FBO расчёт%'
+  AND EXISTS (
+    SELECT 1
+    FROM purchase_items pi
+    CROSS JOIN LATERAL jsonb_array_elements(
+      CASE
+        WHEN jsonb_typeof(COALESCE(pi.source_orders, '[]'::jsonb)) = 'array'
+          THEN COALESCE(pi.source_orders, '[]'::jsonb)
+        ELSE '[]'::jsonb
+      END
+    ) AS elem
+    WHERE pi.purchase_id = p.id
+      AND NULLIF(BTRIM(elem->>'orderId'), '') IS NOT NULL
+  )`;
+
 async function retryPendingAutoSubmits(profileId, autoSuppliers) {
   const ids = autoSuppliers.map((s) => s.id).filter((id) => Number.isFinite(id) && id > 0);
   if (!ids.length) return { checked: 0, submitted: 0 };
@@ -435,6 +456,7 @@ async function retryPendingAutoSubmits(profileId, autoSuppliers) {
      WHERE p.profile_id = $1
        AND p.status = 'open'
        AND p.supplier_id = ANY($2::bigint[])
+       ${AUTO_RETRY_ORDER_PURCHASES_SQL}
      ORDER BY p.id ASC
      LIMIT 80`,
     [profileId, ids]

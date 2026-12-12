@@ -8,6 +8,15 @@ describe('autoProcurement.service', () => {
     expect(typeof svc.runForProfile).toBe('function');
     expect(typeof svc.runForAllProfiles).toBe('function');
   });
+
+  test('повторная автоотправка только по заказам, не по расчёту FBO', async () => {
+    const { AUTO_RETRY_ORDER_PURCHASES_SQL } = await import(
+      '../src/services/autoProcurement.service.js'
+    );
+    expect(AUTO_RETRY_ORDER_PURCHASES_SQL).toContain("NOT LIKE 'FBO расчёт%'");
+    expect(AUTO_RETRY_ORDER_PURCHASES_SQL).toContain("elem->>'orderId'");
+    expect(AUTO_RETRY_ORDER_PURCHASES_SQL).toContain('purchase_items');
+  });
 });
 
 describe('auto procurement product resolve', () => {
