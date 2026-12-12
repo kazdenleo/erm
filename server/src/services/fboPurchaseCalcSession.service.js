@@ -6,6 +6,7 @@ import crypto from 'crypto';
 import { query, transaction } from '../config/database.js';
 import fboSuppliesPurchaseCalcService from './fboSuppliesPurchaseCalc.service.js';
 import purchasesService from './purchases.service.js';
+import fboSupplyReserveService from './fboSupplyReserve.service.js';
 
 function normalizeProfileId(v) {
   if (v == null || v === '') return null;
@@ -26,6 +27,39 @@ function normalizeSupplyIds(ids) {
 
 function supplyIdsHash(supplyIds) {
   return crypto.createHash('sha256').update(supplyIds.join(',')).digest('hex');
+}
+
+function cellPartDemand(part, cell) {
+  const kits = Math.max(0, Math.floor(Number(part?.quantity) || 0));
+  const perKit = Math.max(1, Math.floor(Number(part?.perKit) || Number(cell?.perKit) || 1));
+  if (cell?.isKitComponent || part?.perKit) return kits * perKit;
+  return kits;
+}
+
+/** Сколько штук строки расчёта нужно закрыть резервом по каждой поставке сессии. */
+export function purchaseReserveTargets(row, supplyIds) {
+  if (!row || row.rowType === 'kit' || row.isKitHeader) return [];
+  const cells = row.supplyCells || {};
+  const order = Array.isArray(supplyIds) && supplyIds.length ? supplyIds : Object.keys(cells);
+  const targets = [];
+  for (const supplyId of order) {
+    const cell = cells[supplyId] ?? cells[String(supplyId)];
+    if (!cell) continue;
+    const parts = Array.isArray(cell.parts) && cell.parts.length ? cell.parts : [cell];
+    for (const part of parts) {
+      const supplyItemId = Number(part?.supplyItemId);
+      const demand = cellPartDemand(part, cell);
+      if (!Number.isFinite(supplyItemId) || supplyItemId < 1 || demand < 1) continue;
+      const kitProductId = Number(part?.kitProductId || cell?.kitProductId || row?.kitProductId);
+      targets.push({
+        supplyId: Number(supplyId),
+        supplyItemId,
+        demand,
+        kitProductId: Number.isFinite(kitProductId) && kitProductId > 0 ? kitProductId : null,
+      });
+    }
+  }
+  return targets;
 }
 
 function sortSessionPurchaseRows(rows) {
@@ -489,6 +523,7 @@ class FboPurchaseCalcSessionService {
     const rowByKey = new Map((view.calc.rows || []).map((r) => [r.key, r]));
     const purchaseLines = [];
     const linkItems = [];
+    const reserveLines = [];
 
     for (const it of items) {
       const rowKey = String(it?.rowKey ?? it?.row_key ?? '').trim();
@@ -513,6 +548,11 @@ class FboPurchaseCalcSessionService {
       }
       purchaseLines.push({ productId: purchaseProductId, quantity: qty });
       linkItems.push({ rowKey, productId: purchaseProductId, quantity: qty });
+      reserveLines.push({
+        productId: purchaseProductId,
+        quantity: qty,
+        targets: purchaseReserveTargets(row, view.session.supplyIds),
+      });
     }
 
     if (!purchaseLines.length) {
@@ -569,6 +609,19 @@ class FboPurchaseCalcSessionService {
       );
     });
 
+    if (purchaseId && reserveLines.length) {
+      try {
+        await fboSupplyReserveService.reservePurchasedQtyForSupplies({
+          profileId: pid,
+          purchaseId,
+          warehouseId: warehouseId != null ? Number(warehouseId) : null,
+          lines: reserveLines,
+        });
+      } catch (err) {
+        console.warn('[FBO purchase reserve]', err?.message || err);
+      }
+    }
+
     const after = await this.getSessionView(sid, { profileId: pid });
 
     return {
@@ -578,6 +631,86 @@ class FboPurchaseCalcSessionService {
       calc: after.calc,
       purchaseLinks: after.purchaseLinks,
     };
+  }
+
+  /**
+   * Уже созданные открытые закупки расчёта: дорезервировать купленное под поставки сессии.
+   * Повторный запуск не удваивает резерв — дырка считается от текущего нетто строки.
+   */
+  async backfillOpenPurchaseReserves({ profileId = null } = {}) {
+    const pid = normalizeProfileId(profileId);
+    const r = await query(
+      `SELECT l.session_id, l.purchase_id, l.items, p.warehouse_id, p.profile_id
+       FROM fbo_purchase_calc_purchase_links l
+       INNER JOIN purchases p ON p.id = l.purchase_id
+       WHERE p.status = 'open'
+         AND ($1::bigint IS NULL OR p.profile_id = $1)
+       ORDER BY l.id`,
+      [pid]
+    );
+    let purchases = 0;
+    let lines = 0;
+    const reserved = [];
+    for (const row of r.rows || []) {
+      const profile = Number(row.profile_id);
+      let view;
+      try {
+        view = await this.getSessionView(row.session_id, { profileId: profile });
+      } catch (err) {
+        console.warn('[FBO purchase reserve backfill] session', row.session_id, err?.message || err);
+        continue;
+      }
+      let calcRows = view?.calc?.rows;
+      if (!calcRows && row.warehouse_id && view?.session?.supplyIds?.length) {
+        const calc = await fboSuppliesPurchaseCalcService.calculate(view.session.supplyIds, {
+          profileId: profile,
+          warehouseId: Number(row.warehouse_id),
+        });
+        calcRows = calc?.rows;
+      }
+      if (!calcRows) {
+        console.warn(
+          '[FBO purchase reserve backfill] нет расчёта',
+          row.purchase_id,
+          'session',
+          row.session_id
+        );
+        continue;
+      }
+      const rowByKey = new Map(calcRows.map((calcRow) => [calcRow.key, calcRow]));
+      const items = Array.isArray(row.items) ? row.items : [];
+      const reserveLines = [];
+      for (const it of items) {
+        const rowKey = String(it?.rowKey ?? it?.row_key ?? '').trim();
+        const productId = Number(it?.productId ?? it?.product_id);
+        const quantity = Math.max(0, Math.floor(Number(it?.quantity) || 0));
+        const calcRow = rowByKey.get(rowKey);
+        if (!calcRow || !Number.isFinite(productId) || productId < 1 || quantity < 1) continue;
+        const targets = purchaseReserveTargets(calcRow, view.session.supplyIds);
+        if (!targets.length) continue;
+        reserveLines.push({ productId, quantity, targets });
+      }
+      if (!reserveLines.length) continue;
+      console.log(
+        `[FBO purchase reserve backfill] закупка ${row.purchase_id}, строк ${reserveLines.length}`
+      );
+      const placed = await fboSupplyReserveService.reservePurchasedQtyForSupplies({
+        profileId: profile,
+        purchaseId: Number(row.purchase_id),
+        warehouseId: row.warehouse_id != null ? Number(row.warehouse_id) : null,
+        lines: reserveLines,
+      });
+      purchases += 1;
+      lines += reserveLines.length;
+      for (const item of placed || []) {
+        reserved.push({
+          purchaseId: Number(row.purchase_id),
+          productId: item.productId,
+          quantity: item.quantity,
+        });
+      }
+    }
+    return { purchases, lines, reserved };
   }
 }
 

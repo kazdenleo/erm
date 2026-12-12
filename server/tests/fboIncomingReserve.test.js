@@ -2,9 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   allocateFboUnreserveSplit,
+  pickFboReserveDonors,
   planFboWarehouseReserve,
   splitFboReserveNet,
+  splitPurchaseLockRelease,
 } from '../src/services/fboSupplyReserve.service.js';
+import { purchaseReserveTargets } from '../src/services/fboPurchaseCalcSession.service.js';
 
 test('splitFboReserveNet: старый резерв без meta — с наличия', () => {
   assert.deepEqual(splitFboReserveNet(20, 0, 0), { onHand: 20, incoming: 0, net: 20 });
@@ -55,6 +58,72 @@ test('planFboWarehouseReserve: FIFO двух поставок делит пут�
     { supplyItemId: '1', onHand: 0, incoming: 15, total: 15 },
     { supplyItemId: '2', onHand: 0, incoming: 5, total: 5 },
   ]);
+});
+
+test('planFboWarehouseReserve: закреплённая закупка забирает путь раньше FIFO', () => {
+  const plan = planFboWarehouseReserve(
+    [
+      { supply_item_id: 1, quantity: 15 },
+      { supply_item_id: 2, quantity: 15 },
+    ],
+    { onHand: 0, incoming: 20, pinnedByItem: { 2: 10 } }
+  );
+  assert.deepEqual(plan, [
+    { supplyItemId: '1', onHand: 0, incoming: 10, total: 10 },
+    { supplyItemId: '2', onHand: 0, incoming: 10, total: 10 },
+  ]);
+});
+
+test('purchaseReserveTargets: обычная строка и комплектующее', () => {
+  const plain = purchaseReserveTargets(
+    {
+      supplyCells: {
+        10: { supplyItemId: 100, quantity: 4 },
+        12: { supplyItemId: 120, quantity: 2 },
+      },
+    },
+    [12, 10]
+  );
+  assert.deepEqual(plain, [
+    { supplyId: 12, supplyItemId: 120, demand: 2, kitProductId: null },
+    { supplyId: 10, supplyItemId: 100, demand: 4, kitProductId: null },
+  ]);
+  const component = purchaseReserveTargets(
+    {
+      rowType: 'component',
+      kitProductId: 9,
+      supplyCells: {
+        3: { supplyItemId: 30, quantity: 2, perKit: 4, isKitComponent: true, kitProductId: 9 },
+      },
+    },
+    [3]
+  );
+  assert.deepEqual(component, [
+    { supplyId: 3, supplyItemId: 30, demand: 8, kitProductId: 9 },
+  ]);
+});
+
+test('pickFboReserveDonors: забирает чужой резерв и не трогает свои строки', () => {
+  const picks = pickFboReserveDonors(
+    [
+      { itemId: '10', supplyId: '1', warehouseId: 6, unlocked: 31 },
+      { itemId: '20', supplyId: '2', warehouseId: 6, unlocked: 14 },
+      { itemId: '30', supplyId: '3', warehouseId: 6, unlocked: 8 },
+    ],
+    { protectItemIds: [20], limit: 20 }
+  );
+  assert.deepEqual(picks, [
+    { itemId: '10', supplyId: '1', warehouseId: 6, unlocked: 31, take: 20 },
+  ]);
+});
+
+test('splitPurchaseLockRelease: сначала снимает закреплённый путь', () => {
+  assert.deepEqual(splitPurchaseLockRelease(4, 6, 6), {
+    onHand: 0,
+    incoming: 6,
+    freeOnHand: 4,
+    freeIncoming: 0,
+  });
 });
 
 test('allocateFboUnreserveSplit: сначала снимает путь', () => {
