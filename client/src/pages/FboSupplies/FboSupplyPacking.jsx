@@ -426,17 +426,6 @@ export function FboSupplyPacking({
     async (raw, { allowOverage = false } = {}) => {
       const trimmed = (raw || '').trim();
       if (trimmed.length < 2 || scanLoadingRef.current) return;
-      const asProduct = !newCargoMode;
-      if (
-        expressNeedsPurchase &&
-        asProduct &&
-        activeCargoUnitId &&
-        !(expressPurchaseId && Number(expressPurchaseId) > 0)
-      ) {
-        setScanError('Сначала выберите закупку, из которой принимаете товар');
-        playEventSound(SOUND_EVENTS.scan_error);
-        return;
-      }
       setScanError(null);
       setScanMsg(null);
       setWeightWarning(null);
@@ -498,7 +487,7 @@ export function FboSupplyPacking({
       activeCargoUnitId,
       newCargoMode,
       applyScanResult,
-      expressNeedsPurchase,
+      isExpress,
       expressPurchaseId,
       setPrintHookError,
     ]
@@ -778,7 +767,7 @@ export function FboSupplyPacking({
         <div className="fbo-express-filters" style={{ maxWidth: 720 }}>
           {expressNeedsPurchase ? (
             <label className="fbo-collect-category-filter" style={{ flex: '1 1 280px' }}>
-              <span className="muted-hint">Закупка для приёмки</span>
+              <span className="muted-hint">Закупка, если товара ещё нет на складе</span>
               <select
                 className="form-select form-select-sm"
                 value={expressPurchaseId}
@@ -837,11 +826,7 @@ export function FboSupplyPacking({
                   ? 'Сначала грузоместо, затем товар'
                   : 'Сначала штрихкод грузоместа, затем товар внутрь'
                 : isExpress
-                  ? expressNeedsPurchase && !expressPurchaseId
-                    ? 'Сначала выберите закупку, затем товар'
-                    : expressCollectPackOnly
-                      ? 'Товар в активное грузоместо (сборка + упаковка)'
-                      : 'Товар в активное грузоместо (сборка + упаковка, приёмка — если ещё не на складе)'
+                  ? 'Товар в активное грузоместо (сборка + упаковка)'
                   : 'Товар в активное грузоместо'
           }
           loading={scanLoading || labelPrinting}
