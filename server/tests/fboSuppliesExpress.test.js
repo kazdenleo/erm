@@ -2,6 +2,8 @@
  * Контракты экспресс-режима FBO (принять + собрать + упаковать).
  */
 
+import { expressRequiresPurchase } from '../src/utils/fboPackingCollectGate.js';
+
 describe('fbo express scan gates', () => {
   function needsCargoFirst({ activeCargoUnitId, isExistingCargo, scanMode }) {
     if (isExistingCargo || scanMode === 'cargo') return false;
@@ -105,6 +107,39 @@ describe('fbo express scan gates', () => {
         reservedFromStock: 5,
       })
     ).toBe(false);
+  });
+
+  test('сборка — упаковка не требует закупку', () => {
+    expect(
+      expressRequiresPurchase({
+        deductStock: true,
+        progressMode: 'collect_pack',
+        collected: 0,
+        reservedFromStock: 0,
+      })
+    ).toBe(false);
+  });
+
+  test('уже принятый остаток не требует закупку', () => {
+    expect(
+      expressRequiresPurchase({
+        deductStock: true,
+        progressMode: 'receipt_collect_pack',
+        collected: 3,
+        reservedFromStock: 4,
+      })
+    ).toBe(false);
+  });
+
+  test('без остатка на складе закупка нужна', () => {
+    expect(
+      expressRequiresPurchase({
+        deductStock: true,
+        progressMode: 'receipt_collect_pack',
+        collected: 4,
+        reservedFromStock: 4,
+      })
+    ).toBe(true);
   });
 
   test('skips receive when deduct_stock off', () => {

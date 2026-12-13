@@ -11,9 +11,11 @@ import fboSupplyReserveService from './fboSupplyReserve.service.js';
 import purchasesService from './purchases.service.js';
 import { looksLikeCis } from '../utils/chestnyZnak.js';
 import {
+  expressRequiresPurchase,
   isExpressBlockedByPackedAhead,
   packingNotCollectedMessage,
 } from '../utils/fboPackingCollectGate.js';
+import { parseEmployeeMetricsSettings } from '../utils/employeeMetricsSettings.js';
 
 function normalizeBarcode(v) {
   return String(v || '').trim();
@@ -42,6 +44,22 @@ async function loadSupply(supplyId, profileId) {
     throw err;
   }
   return row;
+}
+
+/** «Сборка — упаковка»: экспресс не принимает из закупки. */
+async function loadExpressProgressMode(profileId) {
+  const pid = normalizeProfileId(profileId);
+  if (pid == null) return 'receipt_collect_pack';
+  try {
+    const r = await query(
+      'SELECT employee_metrics_settings FROM profiles WHERE id = $1 LIMIT 1',
+      [pid]
+    );
+    return parseEmployeeMetricsSettings(r.rows?.[0]?.employee_metrics_settings).fboSupplyProgressMode;
+  } catch (e) {
+    if (String(e?.message || '').includes('employee_metrics_settings')) return 'receipt_collect_pack';
+    throw e;
+  }
 }
 
 async function findExistingCargo(supplyId, barcode) {
@@ -262,7 +280,23 @@ class FboSuppliesExpressService {
       Number.isFinite(selectedPurchaseId) && selectedPurchaseId > 0;
 
     if (supply.deduct_stock === true && receiveProductId && allowReceive !== false) {
-      // Экспресс: всегда принимаем из выбранной закупки, затем сразу собираем/упаковываем.
+      const progressMode = await loadExpressProgressMode(supply.profile_id ?? profileId);
+      const enriched = await fboSupplyReserveService.enrichItemsWithReserved(
+        [{ id: itemId, productId, quantity: planned }],
+        {
+          profileId: supply.profile_id ?? null,
+          reserveEnabled: true,
+        }
+      );
+      const reservedFromStock = Math.max(0, Number(enriched?.[0]?.reservedFromStock) || 0);
+      const needsPurchase = expressRequiresPurchase({
+        deductStock: true,
+        progressMode,
+        collected,
+        reservedFromStock,
+      });
+      // «Сборка — упаковка» или остаток уже с наличия: сразу сборка и упаковка.
+      if (needsPurchase) {
       if (!hasSelectedPurchase) {
         const err = new Error(
           'Выберите закупку, из которой принимаете товар в экспрессе'
@@ -310,6 +344,7 @@ class FboSuppliesExpressService {
         receiptId: recv.receiptId,
         warehouseReceiptId: recv.warehouseReceiptId ?? null,
       };
+      }
     } else if (
       supply.deduct_stock === true &&
       receiveProductId &&

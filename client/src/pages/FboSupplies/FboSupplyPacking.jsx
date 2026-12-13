@@ -38,6 +38,7 @@ useProductLabelPrint,
   resolvePrintHelperUrl,
 } from '../../hooks/useProductLabelPrint.js';
 import { appConfirm } from '../../utils/uiFeedback.js';
+import { FBO_SUPPLY_PROGRESS_MODE_COLLECT_PACK } from '../../utils/profileFlags.js';
 
 /** Лимит сервера на одно создание грузомест в Ozon. */
 const OZON_CARGO_CREATE_MAX = 30;
@@ -116,6 +117,9 @@ export function FboSupplyPacking({
   deductStock = true,
 }) {
   const isExpress = mode === 'express';
+  const expressCollectPackOnly = expressProgressMode === FBO_SUPPLY_PROGRESS_MODE_COLLECT_PACK;
+  const expressNeedsPurchase =
+    isExpress && deductStock && expressProgressMode != null && !expressCollectPackOnly;
   const [scanLoading, setScanLoading] = useState(false);
   const { enabled: chestnyZnakEnabled } = useChestnyZnakEnabled();
   const [scanError, setScanError] = useState(null);
@@ -139,6 +143,8 @@ export function FboSupplyPacking({
   const [expressPurchasesLoading, setExpressPurchasesLoading] = useState(false);
   const [expressPurchasesError, setExpressPurchasesError] = useState(null);
   const [expressPurchaseId, setExpressPurchaseId] = useState('');
+  /** null — ещё не знаем; collect_pack — приёмка уже отдельно, закупка не нужна. */
+  const [expressProgressMode, setExpressProgressMode] = useState(null);
   const scanLoadingRef = useRef(false);
   const { printProductLabel, printing: labelPrinting, setError: setPrintHookError } =
     useProductLabelPrint(printHelperUrl);
@@ -216,7 +222,32 @@ export function FboSupplyPacking({
   }, [cargoUnits, activeCargoUnitId]);
 
   useEffect(() => {
-    if (!isExpress || !supplyId) {
+    if (!isExpress) {
+      setExpressProgressMode(null);
+      return undefined;
+    }
+    let cancelled = false;
+    fboSuppliesApi
+      .getProgressNorms()
+      .then((data) => {
+        if (cancelled) return;
+        const modeName = String(data?.fboSupplyProgressMode || '').toLowerCase();
+        setExpressProgressMode(
+          modeName === FBO_SUPPLY_PROGRESS_MODE_COLLECT_PACK || modeName === 'assembly_pack'
+            ? FBO_SUPPLY_PROGRESS_MODE_COLLECT_PACK
+            : 'receipt_collect_pack'
+        );
+      })
+      .catch(() => {
+        if (!cancelled) setExpressProgressMode('receipt_collect_pack');
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isExpress]);
+
+  useEffect(() => {
+    if (!isExpress || !supplyId || !expressNeedsPurchase) {
       setExpressPurchases([]);
       setExpressPurchaseId('');
       setExpressPurchasesError(null);
@@ -267,7 +298,7 @@ export function FboSupplyPacking({
     return () => {
       cancelled = true;
     };
-  }, [isExpress, supplyId, deductionWarehouseId]);
+  }, [isExpress, supplyId, deductionWarehouseId, expressNeedsPurchase]);
 
   useEffect(() => {
     if (!isExpress || !supplyId) return;
@@ -397,8 +428,7 @@ export function FboSupplyPacking({
       if (trimmed.length < 2 || scanLoadingRef.current) return;
       const asProduct = !newCargoMode;
       if (
-        isExpress &&
-        deductStock &&
+        expressNeedsPurchase &&
         asProduct &&
         activeCargoUnitId &&
         !(expressPurchaseId && Number(expressPurchaseId) > 0)
@@ -468,8 +498,7 @@ export function FboSupplyPacking({
       activeCargoUnitId,
       newCargoMode,
       applyScanResult,
-      isExpress,
-      deductStock,
+      expressNeedsPurchase,
       expressPurchaseId,
       setPrintHookError,
     ]
@@ -740,14 +769,14 @@ export function FboSupplyPacking({
     <div className={`fbo-packing${isExpress ? ' fbo-packing--express' : ''}`}>
       {isExpress ? (
         <p className="fbo-packing-hint" style={{ marginBottom: 12 }}>
-          Экспресс: выберите закупку, отсканируйте грузоместо, затем товар — за один скан приёмка по
-          этой закупке, сборка, упаковка в активное ГМ и печать этикетки. Комплекты можно собирать по
-          комплектующим.
+          {expressCollectPackOnly
+            ? 'Экспресс: отсканируйте грузоместо, затем товар — сборка, упаковка в активное ГМ и печать этикетки. Приёмка уже выполнена отдельно, закупку выбирать не нужно.'
+            : 'Экспресс: выберите закупку, отсканируйте грузоместо, затем товар — за один скан приёмка по этой закупке, сборка, упаковка в активное ГМ и печать этикетки. Если товар уже принят на склад, закупка не нужна. Комплекты можно собирать по комплектующим.'}
         </p>
       ) : null}
       {isExpress ? (
         <div className="fbo-express-filters" style={{ maxWidth: 720 }}>
-          {deductStock ? (
+          {expressNeedsPurchase ? (
             <label className="fbo-collect-category-filter" style={{ flex: '1 1 280px' }}>
               <span className="muted-hint">Закупка для приёмки</span>
               <select
@@ -808,9 +837,11 @@ export function FboSupplyPacking({
                   ? 'Сначала грузоместо, затем товар'
                   : 'Сначала штрихкод грузоместа, затем товар внутрь'
                 : isExpress
-                  ? expressPurchaseId
-                    ? 'Товар в активное грузоместо (приёмка из закупки + сборка + упаковка)'
-                    : 'Сначала выберите закупку, затем товар'
+                  ? expressNeedsPurchase && !expressPurchaseId
+                    ? 'Сначала выберите закупку, затем товар'
+                    : expressCollectPackOnly
+                      ? 'Товар в активное грузоместо (сборка + упаковка)'
+                      : 'Товар в активное грузоместо (сборка + упаковка, приёмка — если ещё не на складе)'
                   : 'Товар в активное грузоместо'
           }
           loading={scanLoading || labelPrinting}
@@ -820,11 +851,19 @@ export function FboSupplyPacking({
           onScan={handleScan}
           hint={
             isExpress ? (
-              <>
-                Выберите <strong>закупку</strong>, отсканируйте <strong>грузоместо</strong>, затем{' '}
-                <strong>товар</strong> или <strong>комплектующую</strong>: приёмка по выбранной закупке +
-                сборка + упаковка + этикетка (этикетка — после полного набора комплекта).
-              </>
+              expressCollectPackOnly ? (
+                <>
+                  Отсканируйте <strong>грузоместо</strong>, затем <strong>товар</strong> или{' '}
+                  <strong>комплектующую</strong>: сборка + упаковка + этикетка. Приёмка в этом режиме не
+                  выполняется.
+                </>
+              ) : (
+                <>
+                  Отсканируйте <strong>грузоместо</strong>, затем <strong>товар</strong> или{' '}
+                  <strong>комплектующую</strong>: сборка + упаковка + этикетка. Закупка нужна только если
+                  товара ещё нет на складе.
+                </>
+              )
             ) : isOzon ? (
               <>
                 Создайте грузоместа кнопкой <strong>«Короб на Ozon»</strong> или{' '}
