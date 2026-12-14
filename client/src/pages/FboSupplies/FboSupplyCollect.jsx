@@ -2,7 +2,7 @@
  * Вкладка «Сборка»: совместный сбор по поставке FBO — скан → печать этикетки, прогресс собрано/нужно.
  */
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { fboSuppliesApi } from '../../services/fboSupplies.api';
 import { Button } from '../../components/common/Button/Button';
 import { Modal } from '../../components/common/Modal/Modal';
@@ -19,6 +19,9 @@ import { packedCellClass } from './fboPackedCell.js';
 import { filterSupplyItemsByQuery, normalizeProductSearchQuery } from '../../utils/productSearch';
 import { useProductAddresses } from '../../hooks/useProductAddresses';
 import { AddressBadge } from '../../components/addressStorage/AddressBadge';
+import { OrderLabelIcon } from '../../components/common/OrderLabelIcon/OrderLabelIcon';
+import { useToastMessage } from '../../context/UiFeedbackContext.jsx';
+import '../Assembly/Assembly.css';
 
 const POLL_MS = 3000;
 const NO_CATEGORY_VALUE = '__none__';
@@ -32,6 +35,211 @@ function fmtTime(iso) {
   });
 }
 
+function cellGroups(address) {
+  if (address == null) return [];
+  const raw = String(address).trim();
+  if (!raw || raw === 'null' || raw === 'undefined' || raw === '—' || raw === '-') return [];
+  return raw
+    .split(/\s*,\s*/)
+    .map((code) => code.split(/[-–—./\s·]+/).filter(Boolean))
+    .filter((parts) => parts.length > 0);
+}
+
+function CollectCell({ address }) {
+  const groups = cellGroups(address);
+  if (!groups.length) {
+    return <span className="assembly-cell-read__n assembly-cell-read__n--empty">—</span>;
+  }
+  return (
+    <span className="assembly-cell-read__n">
+      {groups.map((parts, groupIndex) => (
+        <span key={groupIndex} className="assembly-cell-read__code">
+          {groupIndex > 0 ? <span className="assembly-cell-read__comma">, </span> : null}
+          {parts.map((part, partIndex) => (
+            <React.Fragment key={`${part}-${partIndex}`}>
+              {partIndex > 0 ? (
+                <span className="assembly-cell-read__dot" aria-hidden="true">
+                  ·
+                </span>
+              ) : null}
+              <span className="assembly-cell-read__part">{part}</span>
+            </React.Fragment>
+          ))}
+        </span>
+      ))}
+    </span>
+  );
+}
+
+function CollectLine({ article, quantity, address, shelfCount, extra = null }) {
+  const shelfEmpty = shelfCount === 0;
+  return (
+    <div className="assembly-hint-line assembly-hint-line--cols">
+      <span className="assembly-hint-line__left">
+        <span className="assembly-next__sku">
+          {article || '—'}
+          <span className="assembly-next__qty">×{quantity > 0 ? quantity : '—'}</span>
+        </span>
+        {extra}
+      </span>
+      <span className="assembly-cell-read" title="Ячейка хранения">
+        <CollectCell address={address} />
+      </span>
+      <span className={`assembly-shelf-read${shelfEmpty ? ' assembly-shelf-read--empty' : ''}`}>
+        <span className="assembly-shelf-read__cap">в ячейке</span>
+        <span className="assembly-shelf-read__n">{shelfCount == null ? '—' : shelfCount}</span>
+      </span>
+    </div>
+  );
+}
+
+/** «Казаков Денис Леонидович» → «Казаков Д. Л.» */
+function personShortName(name) {
+  const parts = String(name || '')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (!parts.length) return '—';
+  if (parts.length === 1) return parts[0];
+  const initials = parts
+    .slice(1)
+    .map((part) => `${part.charAt(0).toUpperCase()}.`)
+    .join(' ');
+  return `${parts[0]} ${initials}`;
+}
+
+function formatFeedTime(value) {
+  if (!value) return '—';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '—';
+  return date.toLocaleString('ru-RU', {
+    day: '2-digit',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
+export function CollectItemDetails({
+  item,
+  addresses,
+  onPrint,
+  printingId,
+  printing,
+  showCollector = false,
+  packedInCargo = null,
+}) {
+  const shelf =
+    item.sourceOnHand == null || item.sourceOnHand === ''
+      ? null
+      : Number.isFinite(Number(item.sourceOnHand))
+        ? Number(item.sourceOnHand)
+        : null;
+  const qty = Math.max(0, Number(item.remaining ?? item.planned) || 0) || Number(item.planned) || 0;
+  const who = showCollector ? personShortName(item.lastCollectorName || '') : '';
+  return (
+    <>
+      <div className="assembly-next__name-row">
+        <span className="assembly-next__name" title={item.productName || item.name || item.sku || ''}>
+          {item.productName || item.name || item.sku || '—'}
+        </span>
+        <span
+          className={`assembly-next__kind${
+            item.isKit ? ' assembly-next__kind--kit' : ' assembly-next__kind--product'
+          }`}
+        >
+          {item.isKit ? 'Комплект' : 'Товар'}
+        </span>
+        {!item.complete && item.inStock === false ? (
+          <span className="fbo-collect-out-of-stock-badge">нет на складе</span>
+        ) : null}
+      </div>
+      <div className="assembly-hint-cols">
+        <div className="assembly-hint-cols__goods">
+          <div className="assembly-hint-lines">
+            <CollectLine
+              article={item.sku || item.productName || '—'}
+              quantity={qty}
+              address={addresses.addressFor(item.productId)}
+              shelfCount={shelf}
+            />
+            {item.isKit && (item.kitComponents || []).length > 0 ? (
+              <>
+                <div className="assembly-hint-line assembly-hint-line--section">Комплектующие</div>
+                {(item.kitComponents || []).map((c) => {
+                  const need = Number(c.need) || 1;
+                  const got = Number(c.got) || 0;
+                  const left = Math.max(0, need - got);
+                  return (
+                    <CollectLine
+                      key={c.productId}
+                      article={c.sku || `#${c.productId}`}
+                      quantity={left > 0 ? left : need}
+                      address={addresses.addressFor(c.productId)}
+                      shelfCount={null}
+                      extra={
+                        got > 0 ? (
+                          <span
+                            className={`assembly-hint-line__remaining${
+                              left > 0 ? '' : ' assembly-hint-line__remaining--done'
+                            }`}
+                          >
+                            {left > 0 ? `${got}/${need}` : 'готово'}
+                          </span>
+                        ) : null
+                      }
+                    />
+                  );
+                })}
+              </>
+            ) : null}
+          </div>
+        </div>
+        <dl className="assembly-hint-cols__order">
+          <div className="assembly-hint-meta">
+            <dt>Собрано</dt>
+            <dd>
+              {item.collected} / {item.planned}
+            </dd>
+          </div>
+          {packedInCargo != null ? (
+            <div className="assembly-hint-meta">
+              <dt>В грузоместе</dt>
+              <dd>{packedInCargo} шт.</dd>
+            </div>
+          ) : null}
+          <div className="assembly-hint-meta">
+            <dt>Упаковка</dt>
+            <dd>{item.displayAttributeValue || '—'}</dd>
+          </div>
+          <div className="assembly-hint-meta">
+            <dt>Стикер</dt>
+            <dd className="fbo-collect-sticker">
+              <span className="fbo-collect-sticker__code">{item.barcode || '—'}</span>
+              <button
+                type="button"
+                className="assembly-label-link assembly-label-link-inline"
+                title="Печать 1 этикетки"
+                aria-label="Печать этикетки"
+                disabled={!item.productId || printingId === item.id || printing}
+                onClick={() => onPrint(item)}
+              >
+                {printingId === item.id ? '…' : <OrderLabelIcon size={18} />}
+              </button>
+            </dd>
+          </div>
+          {who ? (
+            <div className="assembly-hint-meta">
+              <dt>Собрал</dt>
+              <dd>{who}</dd>
+            </div>
+          ) : null}
+        </dl>
+      </div>
+    </>
+  );
+}
+
 function closePrintSlot(slot) {
   if (!slot || slot.closed) return;
   try {
@@ -39,38 +247,6 @@ function closePrintSlot(slot) {
   } catch {
     /* ignore */
   }
-}
-
-/** Что сканировать для следующей позиции: SKU товара или ещё нужные комплектующие. */
-function getNextScanTargets(item) {
-  if (!item) return [];
-  if (item.isKit && Array.isArray(item.kitComponents) && item.kitComponents.length > 0) {
-    // Только то, что ещё не набрано для текущего комплекта — уже отсканированное не показываем.
-    const pending = item.kitComponents.filter(
-      (c) => (Number(c.got) || 0) < (Number(c.need) || 1)
-    );
-    return pending.map((c) => {
-      const need = Number(c.need) || 1;
-      const got = Number(c.got) || 0;
-      const left = Math.max(0, need - got);
-      return {
-        key: `c-${c.productId}`,
-        productId: c.productId,
-        sku: c.sku || `#${c.productId}`,
-        need: left > 0 ? left : need,
-        labelNeed: need,
-      };
-    });
-  }
-  return [
-    {
-      key: `p-${item.productId || item.id}`,
-      productId: item.productId,
-      sku: item.sku || item.productName || item.name || `#${item.id}`,
-      need: null,
-      labelNeed: null,
-    },
-  ];
 }
 
 export function FboSupplyCollect({
@@ -91,6 +267,7 @@ export function FboSupplyCollect({
   const [manualPrintingId, setManualPrintingId] = useState(null);
   const [categoryFilter, setCategoryFilter] = useState('');
   const [lastScannedItemId, setLastScannedItemId] = useState(null);
+  const [openCollectedIds, setOpenCollectedIds] = useState(() => new Set());
   const scanLockRef = useRef(false);
   const { printProductLabel, printing, error: printHookError, setError: setPrintHookError } =
     useProductLabelPrint(printHelperUrl);
@@ -240,7 +417,33 @@ export function FboSupplyCollect({
     // «Следующий» — только то, что есть на складе.
     return filteredItems.find((it) => !it.complete && it.inStock !== false) || null;
   }, [filteredItems, state?.myStickySupplyItemId, lastScannedItemId]);
-  const nextTargets = useMemo(() => getNextScanTargets(nextItem), [nextItem]);
+  const queueItems = useMemo(() => filteredItems.filter((it) => !it.complete), [filteredItems]);
+  const collectedItems = useMemo(() => {
+    return filteredItems
+      .filter((it) => it.complete)
+      .sort((a, b) => {
+        const ta = a.lastCollectedAt ? new Date(a.lastCollectedAt).getTime() : 0;
+        const tb = b.lastCollectedAt ? new Date(b.lastCollectedAt).getTime() : 0;
+        if (tb !== ta) return tb - ta;
+        return Number(b.id) - Number(a.id);
+      });
+  }, [filteredItems]);
+  const collectedFeedRef = useRef(null);
+  useLayoutEffect(() => {
+    const el = collectedFeedRef.current;
+    if (!el || el.scrollTop >= 48) return;
+    el.scrollTop = 0;
+  }, [collectedItems]);
+  const recentFeed = useMemo(
+    () => [...(state?.recentScans || [])].slice(0, 12).reverse(),
+    [state?.recentScans]
+  );
+  const recentFeedRef = useRef(null);
+  useLayoutEffect(() => {
+    const el = recentFeedRef.current;
+    if (!el) return;
+    el.scrollTop = el.scrollHeight;
+  }, [recentFeed]);
 
   const sendToPrinter = useCallback(
     async (printInfo, printSlot = null) => {
@@ -347,6 +550,7 @@ export function FboSupplyCollect({
       const code = String(barcode || '').trim();
       if (!code || !supplyId || scanLockRef.current) return;
       scanLockRef.current = true;
+      setOpenCollectedIds(new Set());
       setScanning(true);
       setErr(null);
       setPrintHookError?.(null);
@@ -418,12 +622,164 @@ export function FboSupplyCollect({
     }
   };
 
+  useToastMessage(err || printHookError, 'error');
+
   if (loading && !state) {
     return <div className="fbo-collect-panel">Загрузка сбора…</div>;
   }
 
+  const workers =
+    (state?.activeUsers || []).length > 0
+      ? state.activeUsers.map((u) => personShortName(u.userName)).join(', ')
+      : '—';
+
   return (
     <div className="fbo-collect-panel">
+      <div className="assembly-work fbo-collect-work">
+      <div className="assembly-work__current">
+      <div className="assembly-next" aria-live="polite">
+        <div className="assembly-stage__current">
+          <div className="assembly-hint-card assembly-hint-card--readable">
+            <div className="assembly-next__label">
+              <span>{nextItem ? 'Следующий' : 'Сборка'}</span>
+              <div className="assembly-next__header-scan">
+                <BarcodeScanField
+                  id={`fbo-collect-scan-${supplyId}`}
+                  placeholder="Отсканируйте штрихкод"
+                  className="assembly-scan-input"
+                  formClassName="fbo-collect-scan-form warehouse-ops-scan-form warehouse-ops-scan-form--no-btn"
+                  disabled={scanning || printing}
+                  loading={scanning || printing}
+                  onScan={(code) => doScan(code)}
+                  enableGlobalCapture
+                />
+              </div>
+            </div>
+
+            {nextItem ? (
+              <CollectItemDetails
+                item={nextItem}
+                addresses={addresses}
+                onPrint={handleManualPrint}
+                printingId={manualPrintingId}
+                printing={printing}
+              />
+            ) : (
+              <>
+                <div className="assembly-next__skus assembly-next__skus--done">
+                  {filteredItems.length > 0
+                    ? filteredItems.some((it) => !it.complete)
+                      ? 'На складе больше нечего собирать — остались позиции без остатка'
+                      : 'Всё собрано по текущему фильтру'
+                    : 'Нет позиций по текущему фильтру'}
+                </div>
+              </>
+            )}
+
+            {state?.myPendingComponent?.sku || state?.myPendingComponent?.productId ? (
+              <div className="fbo-collect-flash fbo-collect-flash--ok" role="status">
+                Ожидаем вторую щётку к{' '}
+                {state.myPendingComponent.sku || `#${state.myPendingComponent.productId}`} —
+                от неё зависит комплект (550+400 или 650+400)
+              </div>
+            ) : null}
+            {lastMsg && !err && !printHookError ? (
+              <div className="fbo-collect-flash fbo-collect-flash--ok" role="status">
+                {lastMsg}
+              </div>
+            ) : null}
+          </div>
+        </div>
+      </div>
+      {collectedItems.length > 0 ? (
+        <div className="assembly-collected">
+          <h2 className="assembly-section-title">
+            {`Собранные (${collectedItems.length}${searchActive || categoryFilter ? ', с фильтром' : ''})`}
+          </h2>
+          <div className="assembly-feed" ref={collectedFeedRef} aria-label="Собранные товары">
+            {collectedItems.map((it) => {
+              const open = openCollectedIds.has(it.id);
+              return (
+                <article
+                  key={it.id}
+                  className={`assembly-feed__item${open ? ' assembly-feed__item--open' : ''}`}
+                >
+                  <div
+                    className="assembly-feed__summary"
+                    role="button"
+                    tabIndex={0}
+                    aria-expanded={open}
+                    title={open ? 'Свернуть товар' : 'Раскрыть товар'}
+                    onClick={() =>
+                      setOpenCollectedIds((prev) => {
+                        const next = new Set(prev);
+                        if (next.has(it.id)) next.delete(it.id);
+                        else next.add(it.id);
+                        return next;
+                      })
+                    }
+                    onKeyDown={(e) => {
+                      if (e.key !== 'Enter' && e.key !== ' ') return;
+                      e.preventDefault();
+                      setOpenCollectedIds((prev) => {
+                        const next = new Set(prev);
+                        if (next.has(it.id)) next.delete(it.id);
+                        else next.add(it.id);
+                        return next;
+                      });
+                    }}
+                  >
+                    <time className="assembly-feed__time" dateTime={it.lastCollectedAt || undefined}>
+                      {formatFeedTime(it.lastCollectedAt)}
+                    </time>
+                    <div className="assembly-feed__head">
+                      <span className="assembly-feed__line">{it.sku || it.productName || '—'}</span>
+                    </div>
+                    <span className="assembly-feed__sticker">{it.barcode || '—'}</span>
+                    {it.productId ? (
+                      <button
+                        type="button"
+                        className="assembly-label-link"
+                        title="Печать этикетки"
+                        aria-label="Печать этикетки"
+                        disabled={manualPrintingId === it.id || printing}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleManualPrint(it);
+                        }}
+                      >
+                        {manualPrintingId === it.id ? '…' : <OrderLabelIcon size={20} />}
+                      </button>
+                    ) : (
+                      <span className="assembly-feed__print-spacer" aria-hidden="true" />
+                    )}
+                  </div>
+                  {open ? (
+                    <div className="assembly-stage__current assembly-feed__card">
+                      <div className="assembly-hint-card assembly-hint-card--readable">
+                        <div className="assembly-next__label">
+                          <span>{formatFeedTime(it.lastCollectedAt)}</span>
+                        </div>
+                        <CollectItemDetails
+                          item={it}
+                          addresses={addresses}
+                          onPrint={handleManualPrint}
+                          printingId={manualPrintingId}
+                          printing={printing}
+                          showCollector
+                        />
+                      </div>
+                    </div>
+                  ) : null}
+                </article>
+              );
+            })}
+          </div>
+        </div>
+      ) : null}
+      </div>
+
+      <div className="assembly-work__queue">
       <div className="fbo-collect-toolbar">
         <div className="fbo-collect-filters">
           <label className="fbo-collect-category-filter">
@@ -455,120 +811,25 @@ export function FboSupplyCollect({
             />
           </label>
         </div>
-      </div>
-
-      <div
-        className={`fbo-collect-next${
-          !nextItem && filteredItems.length > 0 ? ' fbo-collect-next--done' : ''
-        }`}
-        aria-live="polite"
-      >
-        <div className="fbo-collect-next__row">
-          <div className="fbo-collect-next__scan">
-            <BarcodeScanField
-              id={`fbo-collect-scan-${supplyId}`}
-              label="Скан"
-              placeholder="Штрихкод / артикул"
-              className="warehouse-ops-scan-input fbo-collect-scan-input"
-              formClassName="fbo-collect-scan-form warehouse-ops-scan-form warehouse-ops-scan-form--no-btn"
-              disabled={scanning || printing}
-              loading={scanning || printing}
-              onScan={(code) => doScan(code)}
-              enableGlobalCapture
-            />
-            <div className="fbo-collect-summary muted-hint">
-              Собрано {state?.collectedTotal ?? 0} из {state?.plannedTotal ?? 0}
-              {state?.itemCount != null
-                ? ` · позиций готово: ${state.completeCount ?? 0}/${state.itemCount}`
-                : null}
-            </div>
+        <dl className="fbo-collect-supply-stats">
+          <div>
+            <dt className="muted-hint">Штук</dt>
+            <dd>
+              {state?.collectedTotal ?? 0} из {state?.plannedTotal ?? 0}
+            </dd>
           </div>
-
-          {nextItem ? (
-            <div className="fbo-collect-next__body">
-              <div className="fbo-collect-next__label">Следующий к сборке</div>
-              <div className="fbo-collect-next__name">
-                {nextItem.productName || nextItem.name || nextItem.sku || '—'}
-              </div>
-              <div className="fbo-collect-next__skus">
-                <span
-                  className={`fbo-collect-next__kind${
-                    nextItem.isKit ? ' fbo-collect-next__kind--kit' : ' fbo-collect-next__kind--product'
-                  }`}
-                >
-                  {nextItem.isKit ? 'Комплект' : 'Товар'}
-                </span>
-                {nextTargets.length > 0 ? (
-                  nextTargets.map((t) => (
-                    <span key={t.key} className="fbo-collect-next__sku">
-                      {t.sku}
-                      {t.need != null && t.need > 0 ? (
-                        <span className="fbo-collect-next__qty">×{t.need}</span>
-                      ) : null}
-                      {t.productId ? (
-                        <AddressBadge large address={addresses.addressFor(t.productId)} />
-                      ) : null}
-                    </span>
-                  ))
-                ) : (
-                  <span className="fbo-collect-next__sku">
-                    {nextItem.sku || nextItem.productName || '—'}
-                  </span>
-                )}
-              </div>
-              {nextItem.displayAttributeValue ? (
-                <div className="fbo-collect-next__attr">
-                  <span className="fbo-collect-next__attr-label">Упаковка:</span>{' '}
-                  {nextItem.displayAttributeValue}
-                </div>
-              ) : null}
-              <div className="fbo-collect-next__progress muted-hint">
-                {nextItem.collected} / {nextItem.planned}
-              </div>
-            </div>
-          ) : filteredItems.length > 0 ? (
-            <div className="fbo-collect-next__body">
-              <div className="fbo-collect-next__skus fbo-collect-next__skus--done">
-                {filteredItems.some((it) => !it.complete)
-                  ? 'На складе больше нечего собирать — остались позиции без остатка'
-                  : 'Всё собрано по текущему фильтру'}
-              </div>
-            </div>
-          ) : (
-            <div className="fbo-collect-next__body fbo-collect-next__body--empty" />
-          )}
-
-          <div className="fbo-collect-next__aside">
-            <div className="fbo-collect-users" aria-live="polite">
-              <span className="fbo-collect-users__label">Сейчас работают</span>
-              <span className="fbo-collect-users__names">
-                {(state?.activeUsers || []).length > 0
-                  ? state.activeUsers.map((u) => u.userName).join(', ')
-                  : '—'}
-              </span>
-            </div>
-            {state?.myPendingComponent?.sku || state?.myPendingComponent?.productId ? (
-              <div className="fbo-collect-flash fbo-collect-flash--ok" role="status" aria-live="polite">
-                Ожидаем вторую щётку к{' '}
-                {state.myPendingComponent.sku || `#${state.myPendingComponent.productId}`} —
-                от неё зависит комплект (550+400 или 650+400)
-              </div>
-            ) : null}
-            {lastMsg || err || printHookError ? (
-              <div
-                className={`fbo-collect-flash${
-                  err || printHookError ? ' fbo-collect-flash--error' : ' fbo-collect-flash--ok'
-                }`}
-                role="status"
-                aria-live="polite"
-              >
-                {err || printHookError || lastMsg}
-              </div>
-            ) : null}
+          <div>
+            <dt className="muted-hint">Позиций</dt>
+            <dd>
+              {state?.completeCount ?? 0} из {state?.itemCount ?? 0}
+            </dd>
           </div>
-        </div>
+          <div>
+            <dt className="muted-hint">Работают</dt>
+            <dd>{workers}</dd>
+          </div>
+        </dl>
       </div>
-
       <div className="table-responsive fbo-collect-table-wrap">
         <table className="table table-sm fbo-items-table">
           <thead>
@@ -585,14 +846,18 @@ export function FboSupplyCollect({
             </tr>
           </thead>
           <tbody>
-            {filteredItems.length === 0 ? (
+            {queueItems.length === 0 ? (
               <tr>
                 <td colSpan={addresses.enabled ? 7 : 6} className="text-muted">
-                  {searchActive || categoryFilter ? 'Ничего не найдено' : 'Нет позиций'}
+                  {collectedItems.length > 0
+                    ? 'Все позиции собраны'
+                    : searchActive || categoryFilter
+                      ? 'Ничего не найдено'
+                      : 'Нет позиций'}
                 </td>
               </tr>
             ) : (
-              filteredItems.map((it) => {
+              queueItems.map((it) => {
                 const cls = packedCellClass(it.collected, it.planned);
                 const comps = it.kitComponents || [];
                 const isNext = nextItem && it.id === nextItem.id;
@@ -653,12 +918,12 @@ export function FboSupplyCollect({
                       </span>
                     </td>
                     <td className="fbo-collect-collector">
-                      {it.lastCollectorName || (it.collected > 0 ? '—' : '—')}
+                      {it.lastCollectorName ? personShortName(it.lastCollectorName) : '—'}
                     </td>
                     <td className="text-center">
                       <button
                         type="button"
-                        className="btn btn-link btn-sm fbo-collect-print-btn"
+                        className="assembly-label-link fbo-collect-print-btn"
                         title="Печать 1 этикетки"
                         disabled={!it.productId || manualPrintingId === it.id || printing}
                         onClick={(e) => {
@@ -667,7 +932,7 @@ export function FboSupplyCollect({
                           handleManualPrint(it);
                         }}
                       >
-                        {manualPrintingId === it.id ? '…' : '🖨️'}
+                        {manualPrintingId === it.id ? '…' : <OrderLabelIcon size={18} />}
                       </button>
                     </td>
                   </tr>
@@ -678,19 +943,29 @@ export function FboSupplyCollect({
         </table>
       </div>
 
-      {(state?.recentScans || []).length > 0 ? (
-        <div className="fbo-collect-recent">
-          <div className="fbo-packing-section-title">Последние сканы</div>
-          <ul className="fbo-collect-recent-list">
-            {state.recentScans.slice(0, 12).map((s) => (
-              <li key={s.id}>
-                <span className="muted-hint">{fmtTime(s.createdAt)}</span>{' '}
-                {s.userName || 'Сотрудник'}: <code>{s.itemSku || s.barcode || '—'}</code>
-              </li>
+      {recentFeed.length > 0 ? (
+        <>
+          <h2 className="assembly-section-title">Последние сканы ({recentFeed.length})</h2>
+          <p className="assembly-section-hint">Свежие внизу.</p>
+          <div className="assembly-feed fbo-collect-feed" ref={recentFeedRef} aria-label="Последние сканы">
+            {recentFeed.map((s) => (
+              <article key={s.id} className="assembly-feed__item">
+                <time className="assembly-feed__time" dateTime={s.createdAt || undefined}>
+                  {fmtTime(s.createdAt)}
+                </time>
+                <div className="assembly-feed__body">
+                  <div className="assembly-feed__head">
+                    <span className="assembly-feed__who">{personShortName(s.userName || 'Сотрудник')}</span>
+                    <span className="assembly-feed__line">{s.itemSku || s.barcode || '—'}</span>
+                  </div>
+                </div>
+              </article>
             ))}
-          </ul>
-        </div>
+          </div>
+        </>
       ) : null}
+      </div>
+      </div>
 
       <Modal
         isOpen={Boolean(overagePrompt)}

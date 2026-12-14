@@ -418,6 +418,24 @@ export function buildWbPriceUploadPayload({
  * YM offer price: value = после скидки; discountBase = до скидки (скидка 5–99%).
  * @see https://yandex.ru/dev/market/partner-api/doc/ru/reference/business-assortment/updateBusinessPrices
  */
+function ymRejectedOffersMessage(text) {
+  try {
+    const data = JSON.parse(text || '{}');
+    const rejected = data?.result?.rejectedOffers || data?.rejectedOffers || [];
+    if (!Array.isArray(rejected) || rejected.length === 0) return '';
+    const first = rejected[0] || {};
+    const reason =
+      first.reason ||
+      first.comment ||
+      first.errors?.[0]?.message ||
+      first.error?.message ||
+      JSON.stringify(first);
+    return String(reason).slice(0, 180);
+  } catch {
+    return '';
+  }
+}
+
 export function buildYmOfferPrice({ value, priceBeforeDiscount = null }) {
   const v = floorRub(value);
   if (v == null) return null;
@@ -1050,7 +1068,7 @@ async function pushYmForProduct(ctx, floor, sellingTarget, orgId, profileId, mod
   const apiKey = integrationsService._normalizeYandexApiKey(cfg?.api_key ?? cfg?.apiKey);
   const campaignId = String(cfg?.campaign_id ?? cfg?.campaignId ?? '').trim();
   const businessIdRaw = cfg?.business_id ?? cfg?.businessId;
-  const businessId =
+  let businessId =
     businessIdRaw != null && String(businessIdRaw).trim() !== ''
       ? String(businessIdRaw).trim()
       : '';
@@ -1064,13 +1082,24 @@ async function pushYmForProduct(ctx, floor, sellingTarget, orgId, profileId, mod
 
   const targetPrice =
     floorRub(sellingTarget) ?? floorRub(floor);
-  const useBusiness = Boolean(businessId);
-  const pricesPath = useBusiness
+  const configuredBusinessId = businessId;
+  if (!businessId && campaignId) {
+    try {
+      const meta = await integrationsService._fetchYandexCampaignSnapshot(campaignId, apiKey);
+      const resolved = meta?.businessId != null ? String(meta.businessId).trim() : '';
+      if (resolved) businessId = resolved;
+    } catch (e) {
+      logger.warn('[MP MinPrice Push] YM businessId resolve failed', { message: e?.message || String(e) });
+    }
+  }
+  if (!businessId) {
+    return { marketplace: 'ym', skipped: true, reason: 'no_business_id' };
+  }
+  const useBusinessPrice = Boolean(configuredBusinessId);
+  const pricesPath = useBusinessPrice
     ? `/v2/businesses/${encodeURIComponent(businessId)}/offer-prices`
     : `/v2/campaigns/${encodeURIComponent(campaignId)}/offer-prices`;
-  const updatesPath = useBusiness
-    ? `/v2/businesses/${encodeURIComponent(businessId)}/offer-prices/updates`
-    : `/v2/campaigns/${encodeURIComponent(campaignId)}/offer-prices/updates`;
+  const updatesPath = `/v3/businesses/${encodeURIComponent(businessId)}/offer-prices/update`;
 
   let currentPrice = null;
   try {
@@ -1126,9 +1155,11 @@ async function pushYmForProduct(ctx, floor, sellingTarget, orgId, profileId, mod
   }
 
   const agent = getYandexHttpsAgent();
-  const offerPayload = useBusiness
-    ? { offerId, price: priceObj }
-    : { id: offerId, price: priceObj };
+  const offerPayload = { offerId, price: priceObj };
+  if (!useBusinessPrice && campaignId) {
+    const cid = Number(campaignId);
+    if (Number.isFinite(cid) && cid > 0) offerPayload.campaignId = cid;
+  }
   const { response, text } = await fetchWithRetry(
     `https://api.partner.market.yandex.ru${updatesPath}`,
     {
@@ -1141,13 +1172,14 @@ async function pushYmForProduct(ctx, floor, sellingTarget, orgId, profileId, mod
       agent,
       body: JSON.stringify({ offers: [offerPayload] }),
     },
-    { label: 'YM offer-prices updates' }
+    { label: 'YM offer-prices update' }
   );
-  if (!response.ok) {
+  const rejected = ymRejectedOffersMessage(text);
+  if (!response.ok || rejected) {
     return {
       marketplace: 'ym',
       ok: false,
-      error: `offer-prices ${response.status}: ${text.substring(0, 200)}`,
+      error: `offer-prices ${response.status}${rejected ? `: ${rejected}` : `: ${text.substring(0, 200)}`}`,
     };
   }
   logger.info('[MP MinPrice Push] YM OK', {
@@ -1157,7 +1189,7 @@ async function pushYmForProduct(ctx, floor, sellingTarget, orgId, profileId, mod
     selling: targetPrice,
     before: priceObj.discountBase ?? null,
     previous: currentPrice,
-    via: useBusiness ? 'business' : 'campaign',
+    via: useBusinessPrice ? 'business' : 'campaign',
   });
   return {
     marketplace: 'ym',

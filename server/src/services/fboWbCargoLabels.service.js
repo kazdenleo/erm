@@ -1,5 +1,5 @@
 /**
- * Локальные этикетки грузомест WB: QR с полным `$Ts;…;TAS`, читаемый номер короба под ним.
+ * Локальные этикетки грузомест WB: QR с полным `$Ts;…;TAS`, на этикетке только номер короба.
  */
 
 import bwipjs from 'bwip-js';
@@ -9,7 +9,6 @@ import fboSuppliesPackingService from './fboSuppliesPacking.service.js';
 import fboSuppliesService from './fboSupplies.service.js';
 import {
   decodeWbCargoBoxNumber,
-  decodeWbCargoTechCode,
   formatCargoBarcodeLabel,
   isWbCargoQrPayload,
 } from '../utils/wbCargoQr.js';
@@ -32,7 +31,6 @@ async function renderWbCargoLabelPng(barcode) {
   const H = Math.round(LABEL_H_MM * PX_PER_MM);
   const pad = Math.round(2 * PX_PER_MM);
   const boxNo = isWbCargoQrPayload(barcode) ? decodeWbCargoBoxNumber(barcode) : null;
-  const tech = isWbCargoQrPayload(barcode) ? decodeWbCargoTechCode(barcode) : null;
   const title = boxNo || formatCargoBarcodeLabel(barcode);
   const qrPayload = String(barcode || '').trim();
   if (!qrPayload) {
@@ -42,8 +40,7 @@ async function renderWbCargoLabelPng(barcode) {
   }
 
   const titleH = Math.round(H * 0.22);
-  // Техкод под QR только если он отличается от номера (короткий alphanumeric)
-  const techH = tech && tech !== title ? Math.round(H * 0.1) : 0;
+  const techH = 0;
   const qrAvail = H - pad * 2 - titleH - techH;
   const qrSide = Math.min(W - pad * 2, qrAvail);
 
@@ -63,7 +60,6 @@ async function renderWbCargoLabelPng(barcode) {
   const qrX = Math.round((W - qrSide) / 2);
   const qrY = pad + titleH;
   const titleFs = Math.min(36, Math.max(18, Math.floor((W - pad * 2) / Math.max(1, title.length) * 1.4)));
-  const techFs = Math.max(10, Math.floor(techH * 0.75));
   const fontCss = getLabelSvgFontFaceCss();
 
   const svg = `<?xml version="1.0" encoding="UTF-8"?>
@@ -74,12 +70,6 @@ ${fontCss}
   <rect width="100%" height="100%" fill="#fff"/>
   <text x="${W / 2}" y="${pad + titleH * 0.78}" font-family="${LABEL_FONT_FAMILY}" font-size="${titleFs}"
         font-weight="700" text-anchor="middle" fill="#000">${escXml(title)}</text>
-  ${
-    techH
-      ? `<text x="${W / 2}" y="${qrY + qrSide + techH * 0.75}" font-family="${LABEL_FONT_FAMILY}" font-size="${techFs}"
-        text-anchor="middle" fill="#333">${escXml(tech)}</text>`
-      : ''
-  }
 </svg>`;
 
   return sharp(Buffer.from(svg))

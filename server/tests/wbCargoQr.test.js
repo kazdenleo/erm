@@ -30,8 +30,18 @@ describe('wbCargoQr', () => {
   it('formats UI label as WB portal box number', () => {
     assert.equal(formatCargoBarcodeLabel(sample), '15655909');
     assert.equal(formatCargoBarcodeLabel('WB_48506'), 'WB_48506');
-    // Старый/чужой техкод BJm* — номер портала не извлекается
-    assert.equal(formatCargoBarcodeLabel('$Ts;EqN;yKGq;1;BJmumHml;TAS'), 'BJmumHml');
+    // Новые этикетки: 25 бит с бита 5. Сверено с packageId в ЛК WB.
+    assert.equal(decodeWbCargoBoxNumber('$Ts;FV5;Qkhc;1;BJmpU3Rp;TAS'), '19294804');
+    assert.equal(decodeWbCargoBoxNumber('$Ts;Ovl;2MoE;1;BZn1UrmF;TAS'), '23493972');
+    assert.equal(decodeWbCargoBoxNumber('$Ts;Gi3;zukM;1;BZn1c+tR;TAS'), '23493980');
+    assert.equal(formatCargoBarcodeLabel('$Ts;EqN;yKGq;1;BJmumHml;TAS'), '19295142');
+    assert.equal(formatCargoBarcodeLabel('$Ts;Koj;R4Xl;1;BJm1uo6Z;TAS'), '19295598');
+    assert.equal(decodeWbCargoBoxNumber('$Ts;J8E;suxK;1;BZn/68H1;TAS'), '23494650');
+    assert.equal(formatCargoBarcodeLabel('$Ts;J8E;suxK;1;BZn/68H1;TAS'), '23494650');
+    assert.equal(formatCargoBarcodeLabel('BZn/68H1'), '23494650');
+    assert.equal(formatCargoBarcodeLabel('BJmumHml'), '19295142');
+    assert.equal(formatCargoBarcodeLabel('SM3109S'), 'SM3109S');
+    assert.equal(formatCargoBarcodeLabel('WB_48506'), 'WB_48506');
   });
 
   it('normalizes doubled QR scan', async () => {

@@ -75,6 +75,24 @@ describe('pickAssemblyStageGroups', () => {
     expect(stage.sideGroup.key).toBe('a');
   });
 
+  test('без стикера всё равно показываем следующий, если других нет', () => {
+    const stage = pickAssemblyStageGroups({
+      assemblyGroups: [a],
+      canAssembleGroup: () => false,
+    });
+    expect(stage.currentGroup.key).toBe('a');
+    expect(stage.currentRole).toBe('next');
+  });
+
+  test('если есть заказ со стикером, следующим берём его', () => {
+    const stage = pickAssemblyStageGroups({
+      assemblyGroups: [a, b],
+      canAssembleGroup: (g) => g.key === 'b',
+    });
+    expect(stage.currentGroup.key).toBe('b');
+    expect(stage.currentRole).toBe('next');
+  });
+
   test('собрали последний: слева пусто, справа собранный', () => {
     const stage = pickAssemblyStageGroups({
       assemblyGroups: [],

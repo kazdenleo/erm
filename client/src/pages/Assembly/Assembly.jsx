@@ -1,13 +1,13 @@
 /**
  * Assembly Page
  * Сборка FBS: на экране собираемый заказ.
- * Последний собранный скрыт; стрелка справа подменяет карточку на 3 секунды.
+ * Собранные заказы — списком под карточкой, каждый раскрывается той же карточкой.
  * Скан сначала пробует заказ с левой карточки (очередь), затем — первый из списка
  * с этим товаром. Пока текущий состав не закрыт — остаёмся на нём, если скан ещё нужен;
  * если отсканирован «чужой» артикул, ищем в очереди комплект из уже снятых + нового.
  */
 
-import React, { useMemo, useState, useRef, useEffect, useCallback } from 'react';
+import React, { useMemo, useState, useRef, useEffect, useLayoutEffect, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import { productCardPath } from '../../utils/productCardPath.js';
 import { Button } from '../../components/common/Button/Button';
@@ -68,6 +68,7 @@ import {
 } from '../../utils/assemblyKitScan.js';
 import { stockMovementsApi } from '../../services/stockMovements.api';
 import { useProductAddresses } from '../../hooks/useProductAddresses';
+import { useToastMessage } from '../../context/UiFeedbackContext.jsx';
 import './Assembly.css';
 
 function resolveApiBaseUrl() {
@@ -177,6 +178,16 @@ function openLabelPrintFallbackPage(url) {
   document.body.appendChild(iframe);
 }
 
+function rowCategoryId(o) {
+  const id = Number(o?.productCategoryId ?? o?.product_category_id);
+  return Number.isFinite(id) && id > 0 ? String(id) : '';
+}
+
+function groupMatchesCategory(rows, categoryFilter) {
+  if (!categoryFilter) return true;
+  return (rows || []).some((o) => rowCategoryId(o) === categoryFilter);
+}
+
 function normMarketplace(o) {
   const m = (o?.marketplace || '').toLowerCase();
   if (m === 'wb') return 'wildberries';
@@ -187,6 +198,32 @@ function normMarketplace(o) {
 const ARTICLE_SORT_LOCALE_OPTS = { sensitivity: 'base', numeric: true };
 
 /** Артикул для сортировки списка сборки (SKU каталога → offerId МП). */
+function formatCollectedFeedTime(value) {
+  if (!value) return '—';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '—';
+  return date.toLocaleString('ru-RU', {
+    day: '2-digit',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
+/** «Казаков Денис Леонидович» → «Казаков Д. Л.» */
+function personShortName(name) {
+  const parts = String(name || '')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (parts.length <= 1) return parts[0] || '';
+  const initials = parts
+    .slice(1)
+    .map((part) => `${part.charAt(0).toUpperCase()}.`)
+    .join(' ');
+  return `${parts[0]} ${initials}`;
+}
+
 function assemblyOrderArticleKey(o) {
   if (!o) return '';
   const v =
@@ -435,6 +472,64 @@ function useAssemblyHintStock(recommendation, epoch, cache) {
   return { stock };
 }
 
+/** Раскрытая карточка собранного заказа — тот же вид, что у собираемого. */
+function CollectedOrderCard({
+  group,
+  mpDisplay,
+  stockEpoch,
+  stockCache,
+  onPrint,
+  assembledBy = '',
+}) {
+  const recommendation = useMemo(() => buildAssemblyNextRecommendation(group), [group]);
+  const { stock } = useAssemblyHintStock(recommendation, stockEpoch, stockCache);
+  const productIds = useMemo(() => {
+    const ids = [];
+    if (!recommendation) return ids;
+    const items =
+      Array.isArray(recommendation.items) && recommendation.items.length > 0
+        ? recommendation.items
+        : [recommendation];
+    for (const item of items) {
+      ids.push(item.productId);
+      for (const c of item.components || []) ids.push(c.productId ?? c.product_id);
+    }
+    for (const c of stock?.components || []) ids.push(c.productId);
+    return ids;
+  }, [recommendation, stock]);
+  const { addressFor } = useProductAddresses(productIds);
+  const orderId =
+    recommendation?.order?.orderId != null ? String(recommendation.order.orderId) : '';
+  const when = formatCollectedFeedTime(group?.primary?.assembledAt);
+  return (
+    <div className="assembly-stage__current assembly-feed__card">
+      <AssemblyHintCard
+        readable
+        label={when}
+        recommendation={recommendation}
+        hintStock={stock}
+        mpDisplay={mpDisplay}
+        showPacking
+        addressFor={addressFor}
+        assembledBy={assembledBy}
+        stickerAction={
+          orderId ? (
+            <button
+              type="button"
+              className="assembly-label-link assembly-label-link-inline"
+              title="Печать этикетки заказа"
+              aria-label="Печать этикетки заказа"
+              onClick={() => onPrint(orderId)}
+            >
+              <OrderLabelIcon size={18} />
+            </button>
+          ) : null
+        }
+      />
+    </div>
+  );
+}
+
 export function Assembly() {
   const { enabled: chestnyZnakEnabled } = useChestnyZnakEnabled();
   const [assemblyOrders, setAssemblyOrders] = useState([]);
@@ -442,6 +537,7 @@ export function Assembly() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [marketplaceFilter, setMarketplaceFilter] = useState('all');
+  const [categoryFilter, setCategoryFilter] = useState('');
   const [sortField, setSortField] = useState(() => readStoredAssemblySort().field); // 'name' | 'article' | 'route'
   const [sortDir, setSortDir] = useState(() => readStoredAssemblySort().dir); // 'asc' | 'desc'
   useEffect(() => {
@@ -464,6 +560,9 @@ export function Assembly() {
   /** URL локального Print Helper для тихой печати (с сервера или из env) — один билд для всех ПК */
   const [printHelperUrl, setPrintHelperUrl] = useState(PRINT_HELPER_URL_DEFAULT);
   const [labelPrintError, setLabelPrintError] = useState(null);
+  useToastMessage(error, 'error');
+  useToastMessage(scanError, 'error');
+  useToastMessage(labelPrintError, 'error');
   /** orderId -> true, если файл этикетки уже загружен на сервер (можно показывать иконку печати) */
   const [labelReadyByOrderId, setLabelReadyByOrderId] = useState(() => ({}));
   /** Почему этикетка/стикер не получены (с сервера) — подсказка на кнопке с часами. */
@@ -477,7 +576,7 @@ export function Assembly() {
   /** Ключ группы, собранной последней на этой странице (скан или кнопка в таблице). */
   const [lastCollectedKey, setLastCollectedKey] = useState('');
   /** На 3 секунды вместо собираемого показывается последний собранный. */
-  const [showPreviousOrder, setShowPreviousOrder] = useState(false);
+  const [openCollectedKeys, setOpenCollectedKeys] = useState(() => new Set());
   const barcodeInputRef = useRef(null);
   const doSearchRef = useRef(async () => {});
   const orderKeyRef = useRef('');
@@ -495,6 +594,8 @@ export function Assembly() {
   /** Пока идёт markCollected + печать — игнорируем сканы (иначе сканер шлёт второй ввод и открывается чужой заказ с тем же товаром → вторая этикетка). */
   const printingFlowRef = useRef(false);
   const scanLoadingRef = useRef(false);
+  const collectedFeedRef = useRef(null);
+  const collectedFeedStickRef = useRef(true);
   const stickerFetchTriedRef = useRef(new Set());
   const labelCheckedAtRef = useRef(new Map());
   const [labelRecheckTick, setLabelRecheckTick] = useState(0);
@@ -1102,6 +1203,7 @@ export function Assembly() {
     scanLoadingRef.current = true;
     setScanError(null);
     setScanLoading(true);
+    setOpenCollectedKeys(new Set());
     try {
       const cur = currentOrderDataRef.current;
       const qty = scannedQuantitiesRef.current || {};
@@ -1179,6 +1281,16 @@ export function Assembly() {
           setScanError(
             'Заказ относится к другому маркетплейсу. Сбросьте фильтр или выберите нужный МП.'
           );
+          playEventSound(SOUND_EVENTS.scan_error);
+          return;
+        }
+        if (
+          categoryFilter &&
+          rowCategoryId(data.order) &&
+          rowCategoryId(data.order) !== categoryFilter
+        ) {
+          clearScanField(barcodeInputRef.current);
+          setScanError('Заказ из другой категории. Сбросьте фильтр или выберите нужную категорию.');
           playEventSound(SOUND_EVENTS.scan_error);
           return;
         }
@@ -1644,10 +1756,26 @@ export function Assembly() {
 
   /** Одна строка таблицы = один заказ (группа по session key); комплектующие в ячейках */
   const assemblyTableGroups = useMemo(
-    () => groupAssemblyRowsBySessionKey(filtered),
-    [filtered]
+    () =>
+      groupAssemblyRowsBySessionKey(filtered).filter((g) =>
+        groupMatchesCategory(g.rows, categoryFilter)
+      ),
+    [filtered, categoryFilter]
   );
   assemblyTableGroupsRef.current = assemblyTableGroups;
+
+  /** Смена фильтра категории сбрасывает сессию, если заказ не в этой категории. */
+  useEffect(() => {
+    if (!categoryFilter || !currentOrderKey) return;
+    const visible = assemblyTableGroups.some((g) => g.key === currentOrderKey);
+    if (visible) return;
+    setCurrentOrderData(null);
+    setCurrentOrderKey('');
+    setScannedQuantities({});
+    setPickedQuantities({});
+    markedCollectedKeyRef.current = '';
+    autoFinishKeyRef.current = '';
+  }, [categoryFilter, currentOrderKey, assemblyTableGroups]);
   assemblyListOrderRef.current = useMemo(
     () =>
       assemblyTableGroups.flatMap(({ rows }) =>
@@ -1665,9 +1793,36 @@ export function Assembly() {
   }, [collectedOrdersSorted, marketplaceFilter]);
 
   const collectedTableGroups = useMemo(
-    () => groupAssemblyRowsBySessionKey(collectedFiltered),
-    [collectedFiltered]
+    () =>
+      groupAssemblyRowsBySessionKey(collectedFiltered).filter((g) =>
+        groupMatchesCategory(g.rows, categoryFilter)
+      ),
+    [collectedFiltered, categoryFilter]
   );
+
+  const categoryOptions = useMemo(() => {
+    const map = new Map();
+    for (const o of [...assembledOrders, ...collectedOrdersSorted]) {
+      const id = rowCategoryId(o);
+      if (!id || map.has(id)) continue;
+      const name = String(o.productCategoryName || o.product_category_name || '').trim();
+      map.set(id, name || `Категория ${id}`);
+    }
+    return [...map.entries()]
+      .map(([id, name]) => ({ id, name }))
+      .sort((a, b) => a.name.localeCompare(b.name, 'ru'));
+  }, [assembledOrders, collectedOrdersSorted]);
+  const onCollectedFeedScroll = useCallback(() => {
+    const el = collectedFeedRef.current;
+    if (!el) return;
+    collectedFeedStickRef.current = el.scrollTop < 48;
+  }, []);
+
+  useLayoutEffect(() => {
+    const el = collectedFeedRef.current;
+    if (!el || !collectedFeedStickRef.current) return;
+    el.scrollTop = 0;
+  }, [collectedTableGroups]);
 
   useEffect(() => {
     if (!currentOrderKey) return;
@@ -1678,7 +1833,7 @@ export function Assembly() {
   const currentOrderAssembled =
     String(currentOrderData?.order?.status ?? '').toLowerCase() === 'assembled';
 
-  /** Собираемый заказ; последний собранный открывается стрелкой и сам скрывается. */
+  /** Собираемый заказ. Собранные смотрят в списке под карточкой. */
   const stage = useMemo(
     () =>
       pickAssemblyStageGroups({
@@ -1710,37 +1865,27 @@ export function Assembly() {
     () => buildAssemblyNextRecommendation(stage.currentGroup),
     [stage.currentGroup]
   );
-  const sideRecommendation = useMemo(
-    () => buildAssemblyNextRecommendation(stage.sideGroup),
-    [stage.sideGroup]
-  );
-
   const { stock: currentHintStock } = useAssemblyHintStock(
     currentRecommendation,
-    nextStockEpoch,
-    stockCacheRef.current
-  );
-  const { stock: sideHintStock } = useAssemblyHintStock(
-    sideRecommendation,
     nextStockEpoch,
     stockCacheRef.current
   );
 
   const hintProductIds = useMemo(() => {
     const ids = [];
-    for (const rec of [currentRecommendation, sideRecommendation]) {
-      if (!rec) continue;
-      const items = Array.isArray(rec.items) && rec.items.length > 0 ? rec.items : [rec];
+    if (currentRecommendation) {
+      const items =
+        Array.isArray(currentRecommendation.items) && currentRecommendation.items.length > 0
+          ? currentRecommendation.items
+          : [currentRecommendation];
       for (const item of items) {
         ids.push(item.productId);
         for (const c of item.components || []) ids.push(c.productId ?? c.product_id);
       }
     }
-    for (const hs of [currentHintStock, sideHintStock]) {
-      for (const c of hs?.components || []) ids.push(c.productId);
-    }
+    for (const c of currentHintStock?.components || []) ids.push(c.productId);
     return ids;
-  }, [currentRecommendation, sideRecommendation, currentHintStock, sideHintStock]);
+  }, [currentRecommendation, currentHintStock]);
   const { addressFor: hintAddressFor } = useProductAddresses(hintProductIds);
 
   // Собранный заказ сервер уже вычел из «на полке» — сканы сессии повторно не вычитаем.
@@ -1753,15 +1898,6 @@ export function Assembly() {
         pickedQuantities,
       }),
     [currentRecommendation, overlayOrderKey, pickedQuantities]
-  );
-  const sideScanOverlay = useMemo(
-    () =>
-      nextRecommendationScanOverlay({
-        recommendation: sideRecommendation,
-        currentOrderKey: overlayOrderKey,
-        pickedQuantities,
-      }),
-    [sideRecommendation, overlayOrderKey, pickedQuantities]
   );
 
   /** Сколько осталось отсканировать по productId — только у собираемого (не собранного) заказа. */
@@ -1776,27 +1912,10 @@ export function Assembly() {
     return map;
   }, [overlayOrderKey, currentRecommendation?.groupKey, compositionLines]);
 
-  const sideLabelOrderId =
-    sideRecommendation?.order?.orderId != null ? String(sideRecommendation.order.orderId) : '';
-
-  useEffect(() => {
-    if (!showPreviousOrder) return undefined;
-    const timer = setTimeout(() => setShowPreviousOrder(false), 3000);
-    return () => clearTimeout(timer);
-  }, [showPreviousOrder]);
-
   if (loading) {
     return (
       <div className="card assembly-page" data-tour="page-assembly">
         <div className="loading">Загрузка заказов...</div>
-      </div>
-    );
-  }
-
-  if (error) {
-    return (
-      <div className="card assembly-page" data-tour="page-assembly">
-        <div className="error">Ошибка: {error}</div>
       </div>
     );
   }
@@ -1831,38 +1950,28 @@ export function Assembly() {
         </div>
       ) : (
       <>
+      <div className="assembly-work">
+      <div className="assembly-work__current">
       <div
         className={`assembly-next${
-          !currentRecommendation && !sideRecommendation ? ' assembly-next--empty' : ''
+          !currentRecommendation ? ' assembly-next--empty' : ''
         }`}
         aria-live="polite"
       >
         <div className="assembly-stage__flip">
           <div
             className={`assembly-stage__current${
-              showPreviousOrder
-                ? ' assembly-stage__side--previous'
-                : stage.currentRole === 'current'
-                  ? ''
-                  : ' assembly-stage__current--next'
+              stage.currentRole === 'current' ? '' : ' assembly-stage__current--next'
             }`}
           >
             <AssemblyHintCard
-              readable={!showPreviousOrder}
-              label={
-                showPreviousOrder
-                  ? assemblyStageLabel('previous')
-                  : assemblyStageLabel(stage.currentRole)
-              }
-              recommendation={showPreviousOrder ? sideRecommendation : currentRecommendation}
-              hintStock={showPreviousOrder ? sideHintStock : currentHintStock}
-              overlay={showPreviousOrder ? sideScanOverlay : currentScanOverlay}
+              readable
+              label={assemblyStageLabel(stage.currentRole)}
+              recommendation={currentRecommendation}
+              hintStock={currentHintStock}
+              overlay={currentScanOverlay}
               mpDisplay={mpDisplay}
-              emptyText={
-                showPreviousOrder
-                  ? 'Соберите заказ — он появится здесь'
-                  : 'Нет заказов на сборке по текущему фильтру'
-              }
+              emptyText="Нет заказов на сборке по текущему фильтру"
               headerScan={
                 <FastScanInput
                   id="assembly-barcode"
@@ -1877,37 +1986,12 @@ export function Assembly() {
                   disabled={scanLoading}
                 />
               }
-              remainingByPid={showPreviousOrder ? null : currentRemainingByPid}
+              remainingByPid={currentRemainingByPid}
               showPacking
               addressFor={hintAddressFor}
-              stickerAction={
-                showPreviousOrder &&
-                sideLabelOrderId &&
-                labelReadyByOrderId?.[sideLabelOrderId] === true ? (
-                  <button
-                    type="button"
-                    className="assembly-label-link assembly-label-link-inline"
-                    title="Печать этикетки"
-                    aria-label="Печать этикетки заказа"
-                    onClick={() => requestLabelPrint(sideLabelOrderId)}
-                  >
-                    <OrderLabelIcon size={18} />
-                  </button>
-                ) : null
-              }
-              scan={
-                scanError || labelPrintError ? (
-                <div className="assembly-next__scan assembly-next__scan--in-card">
-                  {scanError && <p className="assembly-scan-error">{scanError}</p>}
-                  {labelPrintError && (
-                    <p className="assembly-scan-error assembly-label-error">{labelPrintError}</p>
-                  )}
-                </div>
-                ) : null
-              }
+              scan={null}
             >
-              {!showPreviousOrder &&
-              currentOrderData &&
+              {currentOrderData &&
               currentRecommendation?.groupKey === currentOrderKey ? (
                 <AssemblySessionPanel
                   currentOrderData={currentOrderData}
@@ -1921,28 +2005,120 @@ export function Assembly() {
               ) : null}
             </AssemblyHintCard>
           </div>
-          <button
-            type="button"
-            className="assembly-stage__flip-btn"
-            aria-pressed={showPreviousOrder}
-            title={showPreviousOrder ? 'К собираемому заказу' : 'Последний собранный'}
-            aria-label={showPreviousOrder ? 'Вернуть собираемый заказ' : 'Последний собранный'}
-            onClick={() => setShowPreviousOrder((open) => !open)}
-          >
-            <svg width="28" height="28" viewBox="0 0 24 24" aria-hidden="true">
-              <path
-                d={showPreviousOrder ? 'M15 5 L8 12 L15 19' : 'M9 5 L16 12 L9 19'}
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.4"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-            </svg>
-          </button>
         </div>
       </div>
+      <div className="assembly-collected">
+      <h2 className="assembly-section-title">
+        {`Собранные заказы (${collectedTableGroups.length}${
+          marketplaceFilter !== 'all' || categoryFilter ? ', с фильтром' : ''
+        })`}
+      </h2>
+      {collectedTableGroups.length === 0 ? (
+        <div className="assembly-empty assembly-empty-muted">
+          <p>
+            {collectedOrdersSorted.length === 0
+              ? 'Пока нет заказов в статусе «Собран».'
+              : 'Нет собранных заказов по выбранному маркетплейсу.'}
+          </p>
+        </div>
+      ) : (
+        <div
+          className="assembly-feed"
+          ref={collectedFeedRef}
+          onScroll={onCollectedFeedScroll}
+          aria-label="Лента собранных заказов"
+        >
+          {collectedTableGroups.map(({ key: groupKey, rows, primary }) => {
+            const mp = primary.marketplace;
+            const apiOrderId = marketplaceOrderIdForApi(rows, mp);
+            const stickerOrderId = apiOrderId || String(primary.orderId ?? '');
+            const who = personShortName(primary.assembledByFullName || primary.assembledByEmail || '');
+            const open = openCollectedKeys.has(groupKey);
+            return (
+              <article
+                key={groupKey}
+                className={`assembly-feed__item${open ? ' assembly-feed__item--open' : ''}`}
+              >
+                <div
+                  className="assembly-feed__summary"
+                  role="button"
+                  tabIndex={0}
+                  aria-expanded={open}
+                  title={open ? 'Свернуть заказ' : 'Раскрыть заказ'}
+                  onClick={() =>
+                    setOpenCollectedKeys((prev) => {
+                      const next = new Set(prev);
+                      if (next.has(groupKey)) next.delete(groupKey);
+                      else next.add(groupKey);
+                      return next;
+                    })
+                  }
+                  onKeyDown={(e) => {
+                    if (e.key !== 'Enter' && e.key !== ' ') return;
+                    e.preventDefault();
+                    setOpenCollectedKeys((prev) => {
+                      const next = new Set(prev);
+                      if (next.has(groupKey)) next.delete(groupKey);
+                      else next.add(groupKey);
+                      return next;
+                    });
+                  }}
+                >
+                  <time className="assembly-feed__time" dateTime={primary.assembledAt || undefined}>
+                    {formatCollectedFeedTime(primary.assembledAt)}
+                  </time>
+                  <div className="assembly-feed__head">
+                    <MarketplaceBadge marketplace={mp} />
+                    <Link
+                      to={`/orders/${encodeURIComponent(mp)}/${encodeURIComponent(stickerOrderId)}`}
+                      className="assembly-order-link"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      {stickerOrderId}
+                    </Link>
+                  </div>
+                  <OrderStickerDisplay
+                    order={primary}
+                    groupOrders={rows}
+                    className="assembly-feed__sticker"
+                  />
+                  {stickerOrderId ? (
+                    <button
+                      type="button"
+                      className="assembly-label-link"
+                      title="Печать этикетки заказа"
+                      aria-label="Печать этикетки заказа"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        requestLabelPrint(stickerOrderId);
+                      }}
+                    >
+                      <OrderLabelIcon size={20} />
+                    </button>
+                  ) : (
+                    <span className="assembly-feed__print-spacer" aria-hidden="true" />
+                  )}
+                </div>
+                {open ? (
+                  /* Карточка собранного заказа */
+                  <CollectedOrderCard
+                    group={{ key: groupKey, rows, primary }}
+                    mpDisplay={mpDisplay}
+                    stockEpoch={nextStockEpoch}
+                    stockCache={stockCacheRef.current}
+                    onPrint={requestLabelPrint}
+                    assembledBy={who}
+                  />
+                ) : null}
+              </article>
+            );
+          })}
+        </div>
+      )}
+      </div>
+      </div>
 
+      <div className="assembly-work__queue">
       <div className="assembly-toolbar">
         <div className="erp-filter-row" role="group" aria-label="Фильтр по маркетплейсу" style={{ marginBottom: 0 }}>
           <button
@@ -1964,6 +2140,25 @@ export function Assembly() {
               <span className={`mp-badge ${mp.badgeClass}`}>{mp.shortLabel}</span>
             </button>
           ))}
+        </div>
+        <label className="assembly-category-filter">
+          <span className="assembly-filter-label">Категория:</span>
+          <select
+            value={categoryFilter}
+            onChange={(e) => setCategoryFilter(e.target.value)}
+            aria-label="Фильтр по категории"
+          >
+            <option value="">Все</option>
+            {categoryOptions.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <div className="assembly-queue-count" title="Заказы на сборке по текущим фильтрам">
+          <span className="assembly-filter-label">Не собрано</span>
+          <strong>{assemblyTableGroups.length}</strong>
         </div>
         <div className="assembly-sort">
           <span className="assembly-filter-label">Сортировка:</span>
@@ -2003,6 +2198,9 @@ export function Assembly() {
             );
           })}
         </div>
+        <Link to="/shipments" className="btn btn-secondary btn-sm assembly-shipments-link">
+          Отгрузки
+        </Link>
       </div>
 
       {filtered.length === 0 ? (
@@ -2018,10 +2216,9 @@ export function Assembly() {
           <table className="assembly-table table">
             <thead>
               <tr>
-                <th>Маркетплейс</th>
+                <th>Заказ</th>
                 <th>Состав</th>
                 <th className="assembly-col-cell">Ячейка</th>
-                <th className="assembly-col-order-id">ID заказа</th>
                 <th className="assembly-col-article">Артикул</th>
                 <th>Товар</th>
                 <th>Кол-во</th>
@@ -2041,8 +2238,16 @@ export function Assembly() {
                     : rows.map((r) => r.quantity ?? 1).join(' + ');
                 return (
                   <tr key={groupKey}>
-                    <td>
-                      <MarketplaceBadge marketplace={mp} />
+                    <td className="assembly-col-order">
+                      <div className="assembly-order-stack">
+                        <MarketplaceBadge marketplace={mp} />
+                        <Link
+                          to={`/orders/${encodeURIComponent(mp)}/${encodeURIComponent(apiOrderId || primary.orderId)}`}
+                          className="assembly-order-link"
+                        >
+                          {apiOrderId || primary.orderId}
+                        </Link>
+                      </div>
                     </td>
                     <td className="assembly-col-composition">
                       <AssemblyCompositionCell rows={rows} />
@@ -2079,14 +2284,6 @@ export function Assembly() {
                         <span className="assembly-cell-empty">—</span>
                       )}
                     </td>
-                    <td className="assembly-col-order-id">
-                      <Link
-                        to={`/orders/${encodeURIComponent(mp)}/${encodeURIComponent(apiOrderId || primary.orderId)}`}
-                        className="assembly-order-link"
-                      >
-                        {apiOrderId || primary.orderId}
-                      </Link>
-                    </td>
                     <td className="assembly-col-article">
                       <div className="assembly-table-lines">
                         {rows.map((o, i) => {
@@ -2104,7 +2301,6 @@ export function Assembly() {
                         {rows.map((o, i) => {
                           const erpPid = assemblyLineProductId(o);
                           const name = o.productName || o.product_name || '—';
-                          const q = o.quantity ?? 1;
                           return (
                             <div key={`${String(o.orderId)}-${i}`} className="assembly-table-line">
                               {erpPid ? (
@@ -2118,7 +2314,6 @@ export function Assembly() {
                               ) : (
                                 name
                               )}
-                              <span className="assembly-table-line-qty">{` — ${q} шт`}</span>
                             </div>
                           );
                         })}
@@ -2226,123 +2421,8 @@ export function Assembly() {
           </table>
         </div>
       )}
-
-      <h2 className="assembly-section-title">
-        {`Собранные заказы (${collectedTableGroups.length}${marketplaceFilter !== 'all' ? ', выбран маркетплейс' : ''})`}
-      </h2>
-      <p className="assembly-section-hint">
-        Статус «Собран» — повторная печать стикера и просмотр этикетки.
-      </p>
-      {collectedTableGroups.length === 0 ? (
-        <div className="assembly-empty assembly-empty-muted">
-          <p>
-            {collectedOrdersSorted.length === 0
-              ? 'Пока нет заказов в статусе «Собран».'
-              : 'Нет собранных заказов по выбранному маркетплейсу.'}
-          </p>
-        </div>
-      ) : (
-        <div className="assembly-table-wrap">
-          <table className="assembly-table table">
-            <thead>
-              <tr>
-                <th>Маркетплейс</th>
-                <th>Состав</th>
-                <th className="assembly-col-order-id">ID заказа</th>
-                <th>Товар</th>
-                <th>Кол-во</th>
-                <th>Собран</th>
-                <th>Собрал</th>
-                <th className="assembly-col-sticker">Стикер</th>
-                <th>Действия</th>
-              </tr>
-            </thead>
-            <tbody>
-              {collectedTableGroups.map(({ key: groupKey, rows, primary }) => {
-                const mp = primary.marketplace;
-                const apiOrderId = marketplaceOrderIdForApi(rows, mp);
-                const qtyCell =
-                  rows.length === 1
-                    ? primary.quantity ?? '—'
-                    : rows.map((r) => r.quantity ?? 1).join(' + ');
-                const assembledLabel = primary.assembledAt
-                  ? new Date(primary.assembledAt).toLocaleString('ru-RU')
-                  : '—';
-                const who =
-                  [primary.assembledByFullName, primary.assembledByEmail].filter(Boolean).join(' · ') || '—';
-                const stickerOrderId = apiOrderId || String(primary.orderId ?? '');
-                const labelReady =
-                  labelReadyByOrderId?.[stickerOrderId] === true ||
-                  rows.some((r) => labelReadyByOrderId?.[String(r.orderId ?? '')] === true);
-                return (
-                  <tr key={groupKey}>
-                    <td>
-                      <MarketplaceBadge marketplace={mp} />
-                    </td>
-                    <td className="assembly-col-composition">
-                      <AssemblyCompositionCell rows={rows} />
-                    </td>
-                    <td className="assembly-col-order-id">
-                      <Link
-                        to={`/orders/${encodeURIComponent(mp)}/${encodeURIComponent(stickerOrderId)}`}
-                        className="assembly-order-link"
-                      >
-                        {stickerOrderId}
-                      </Link>
-                    </td>
-                    <td>
-                      <div className="assembly-table-lines">
-                        {rows.map((o, i) => {
-                          const erpPid = assemblyLineProductId(o);
-                          const name = o.productName || o.product_name || '—';
-                          return (
-                            <div key={`${String(o.orderId)}-${i}`} className="assembly-table-line">
-                              {erpPid ? (
-                                <Link
-                                  to={productCardPath(erpPid)}
-                                  className="assembly-product-link"
-                                  title="Открыть карточку товара"
-                                >
-                                  {name}
-                                </Link>
-                              ) : (
-                                name
-                              )}
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </td>
-                    <td>{qtyCell}</td>
-                    <td>{assembledLabel}</td>
-                    <td>{who}</td>
-                    <td className="assembly-col-sticker">
-                      <OrderStickerDisplay order={primary} groupOrders={rows} />
-                    </td>
-                    <td>
-                      <div className="assembly-row-actions">
-                        <span className="assembly-label-slot">
-                          {labelReady ? (
-                            <button
-                              type="button"
-                              className="assembly-label-link"
-                              title="Печать стикера"
-                              aria-label="Печать этикетки заказа"
-                              onClick={() => requestLabelPrint(stickerOrderId)}
-                            >
-                              <OrderLabelIcon size={20} />
-                            </button>
-                          ) : null}
-                        </span>
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      )}
+      </div>
+      </div>
 
       </>
       )}

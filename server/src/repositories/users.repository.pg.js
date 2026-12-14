@@ -6,7 +6,7 @@ import { query } from '../config/database.js';
 import { looksLikeEmail, normalizePhone } from '../utils/userPhone.js';
 
 const USER_SELECT =
-  'id, email, full_name, last_name, first_name, middle_name, phone, phone_normalized, birth_date::text AS birth_date, base_salary, role, profile_id, is_profile_admin, account_role, must_change_password, COALESCE(session_version, 0) AS session_version, avatar_path, notification_prefs, created_at, updated_at';
+  'id, email, full_name, last_name, first_name, middle_name, phone, phone_normalized, birth_date::text AS birth_date, base_salary, payroll_warehouse_id, role, profile_id, is_profile_admin, account_role, must_change_password, COALESCE(session_version, 0) AS session_version, avatar_path, notification_prefs, created_at, updated_at';
 
 class UsersRepositoryPG {
   async findAll(filters = {}) {
@@ -198,6 +198,11 @@ class UsersRepositoryPG {
           ? null
           : Number(updates.base_salary)
       );
+    }
+    if (updates.payroll_warehouse_id !== undefined) {
+      fields.push(`payroll_warehouse_id = $${i++}`);
+      const wid = updates.payroll_warehouse_id;
+      params.push(wid === '' || wid == null ? null : Number(wid));
     }
     if (updates.role !== undefined) {
       fields.push(`role = $${i++}`);

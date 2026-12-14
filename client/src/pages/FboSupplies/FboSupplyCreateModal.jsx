@@ -5,6 +5,7 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import { Modal } from '../../components/common/Modal/Modal';
+import { ToastOnly } from '../../context/UiFeedbackContext.jsx';
 import { Button } from '../../components/common/Button/Button';
 import { ProductSearchInput } from '../../components/common/ProductSearchInput/ProductSearchInput';
 import { fboSuppliesApi } from '../../services/fboSupplies.api';
@@ -564,7 +565,7 @@ export function FboSupplyCreateModal({
         ) : null}
 
         {draft?.warning ? <p className="fbo-create__hint">{draft.warning}</p> : null}
-        {err ? <div className="alert alert-danger">{err}</div> : null}
+        <ToastOnly message={err} />
 
         <div className="fbo-create__actions">
           <Button variant="secondary" onClick={onClose} disabled={!!busy}>

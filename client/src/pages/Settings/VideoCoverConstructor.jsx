@@ -5,6 +5,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Button } from '../../components/common/Button/Button';
+import { ToastOnly } from '../../context/UiFeedbackContext.jsx';
 import { PageTitle } from '../../components/layout/PageTitle/PageTitle';
 import { categoryVideoCoverTemplatesApi } from '../../services/categoryVideoCoverTemplates.api.js';
 import { userCategoriesApi } from '../../services/userCategories.api.js';
@@ -351,7 +352,7 @@ export function VideoCoverConstructor({ hidePageHeader = false } = {}) {
         </div>
       </div>
 
-      {error ? <div className="alert alert-danger">{error}</div> : null}
+      <ToastOnly message={error} />
       {message ? <div className="alert alert-success">{message}</div> : null}
 
       {loading ? (

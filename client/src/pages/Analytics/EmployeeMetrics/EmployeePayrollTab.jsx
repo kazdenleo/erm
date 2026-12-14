@@ -5,6 +5,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useAuth } from '../../../context/AuthContext.jsx';
 import { usersApi } from '../../../services/users.api.js';
+import { warehousesApi } from '../../../services/warehouses.api.js';
 import { Button } from '../../../components/common/Button/Button';
 import { Modal } from '../../../components/common/Modal/Modal';
 import { isNavFeatureEnabled } from '../../../utils/userNavSections.js';
@@ -52,6 +53,13 @@ function formatMoney(n) {
   return `${Number(n).toLocaleString('ru-RU', { maximumFractionDigits: 2 })} ₽`;
 }
 
+function formatDays(n) {
+  const x = Number(n);
+  if (!Number.isFinite(x)) return '—';
+  if (Math.abs(x - Math.round(x)) < 0.001) return String(Math.round(x));
+  return x.toLocaleString('ru-RU', { maximumFractionDigits: 2 });
+}
+
 function formatDateRu(iso) {
   if (!iso) return '';
   const [y, m, d] = String(iso).split('-').map(Number);
@@ -67,10 +75,11 @@ function monthTitle(ym) {
   return title.charAt(0).toUpperCase() + title.slice(1);
 }
 
-function isWorkingIso(iso) {
+function isWorkingIso(iso, weekendDays) {
   const [y, m, d] = String(iso).split('-').map(Number);
   const dow = new Date(y, m - 1, d).getDay();
-  return dow >= 1 && dow <= 5;
+  const off = weekendDays == null ? [0, 6] : weekendDays.map(Number);
+  return !off.includes(dow);
 }
 
 function payrollQuickRanges() {
@@ -81,34 +90,45 @@ function payrollQuickRanges() {
   const prevYm = shiftYearMonth(ym, -1);
   const prevMonth = monthBounds(prevYm);
   const mid = `${ym}-15`;
-  const from25 = `${prevYm}-25`;
+  const from26 = `${prevYm}-26`;
   const to10 = `${ym}-10`;
   return [
     { id: 'this-month', label: 'Этот месяц', ...thisMonth },
     { id: 'prev-month', label: 'Прошлый месяц', ...prevMonth },
     { id: '1-15', label: '1–15', dateFrom: thisMonth.dateFrom, dateTo: mid },
     { id: '16-end', label: '16 — конец', dateFrom: `${ym}-16`, dateTo: thisMonth.dateTo },
-    { id: '25-10', label: '25 → 10', dateFrom: from25, dateTo: to10 },
+    { id: '11-25', label: '11 → 25', dateFrom: `${ym}-11`, dateTo: `${ym}-25` },
+    { id: '25-10', label: '25 → 10', dateFrom: from26, dateTo: to10 },
     { id: 'month-to-date', label: 'С начала месяца', dateFrom: thisMonth.dateFrom, dateTo: today },
   ];
 }
 
-function buildMonthGrid(yearMonth, absenceDates, periodFrom, periodTo) {
+function buildMonthGrid(yearMonth, absences, periodFrom, periodTo, weekendDays) {
   const [y, m] = String(yearMonth).split('-').map(Number);
   const first = new Date(y, m - 1, 1);
   const daysInMonth = new Date(y, m, 0).getDate();
   const start = (first.getDay() + 6) % 7;
-  const absences = new Set(absenceDates || []);
+  const byDate = new Map();
+  for (const row of absences || []) {
+    if (row && typeof row === 'object') byDate.set(String(row.date).slice(0, 10), row);
+    else byDate.set(String(row).slice(0, 10), { date: String(row).slice(0, 10), hours: null });
+  }
   const cells = [];
   for (let i = 0; i < start; i += 1) cells.push(null);
   for (let day = 1; day <= daysInMonth; day += 1) {
     const iso = `${yearMonth}-${pad2(day)}`;
-    const isWorking = isWorkingIso(iso);
+    const hit = byDate.get(iso);
+    const hours = hit && hit.hours != null && hit.hours !== '' ? Number(hit.hours) : null;
+    const isAbsent = Boolean(hit);
+    const isPartial = isAbsent && hours != null;
     cells.push({
       day,
       iso,
-      isWorking,
-      isAbsent: absences.has(iso),
+      isWorking: isWorkingIso(iso, weekendDays),
+      isAbsent,
+      isPartial,
+      hours: isPartial ? hours : null,
+      hoursLabel: !isAbsent ? '' : isPartial ? `${formatDays(hours)}ч` : 'день',
       inPeriod: (!periodFrom || iso >= periodFrom) && (!periodTo || iso <= periodTo),
     });
   }
@@ -133,6 +153,10 @@ export function EmployeePayrollTab() {
   const [detailLoading, setDetailLoading] = useState(false);
   const [calMonth, setCalMonth] = useState(currentYearMonth);
   const [calAbsences, setCalAbsences] = useState([]);
+  const [schedule, setSchedule] = useState(null);
+  const [warehouses, setWarehouses] = useState([]);
+  const [pickedDay, setPickedDay] = useState(null);
+  const [hoursValue, setHoursValue] = useState('');
   const [saving, setSaving] = useState(false);
   const [salaryEdit, setSalaryEdit] = useState(null);
   const [salaryValue, setSalaryValue] = useState('');
@@ -181,7 +205,16 @@ export function EmployeePayrollTab() {
     async (userId, ym) => {
       try {
         const res = await usersApi.getUserPayroll(userId, { yearMonth: ym }, profileId);
-        setCalAbsences(res?.data?.absenceDates || []);
+        const data = res?.data || {};
+        setCalAbsences(data.absences || (data.absenceDates || []).map((date) => ({ date, hours: null })));
+        setSchedule({
+          weekendDays: data.weekendDays,
+          dayHours: data.dayHours,
+          shiftStart: data.shiftStart,
+          shiftEnd: data.shiftEnd,
+          payrollWarehouseId: data.payrollWarehouseId ?? null,
+          warehouseName: data.warehouseName || null,
+        });
       } catch {
         setCalAbsences([]);
       }
@@ -253,35 +286,69 @@ export function EmployeePayrollTab() {
     await loadCalMonthAbsences(selected.userId, next);
   };
 
+  useEffect(() => {
+    if (!canPayroll) return;
+    let cancelled = false;
+    warehousesApi
+      .getAll()
+      .then((res) => {
+        const list = Array.isArray(res) ? res : res?.data || res?.warehouses || [];
+        if (!cancelled) setWarehouses(Array.isArray(list) ? list : []);
+      })
+      .catch(() => {
+        if (!cancelled) setWarehouses([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [canPayroll]);
+
   const closeDetail = () => {
     if (saving) return;
     setSelected(null);
     setDetail(null);
     setCalAbsences([]);
+    setSchedule(null);
+    setPickedDay(null);
+    setHoursValue('');
   };
 
-  const toggleDay = async (iso) => {
-    if (!selected || saving) return;
+  const pickDay = (cell) => {
+    if (!cell?.isWorking || saving) return;
+    setPickedDay(cell.iso);
+    setHoursValue(cell.isPartial && cell.hours != null ? String(cell.hours) : '');
+  };
+
+  const saveAbsence = async (iso, { hours, present }) => {
+    if (!selected || saving || !iso) return;
     setSaving(true);
     try {
       const res = await usersApi.toggleUserAbsence(
         selected.userId,
-        { date: iso, dateFrom: period.dateFrom, dateTo: period.dateTo },
+        { date: iso, hours, present, dateFrom: period.dateFrom, dateTo: period.dateTo },
         profileId
       );
       setDetail(res?.data || null);
-      const ym = String(iso).slice(0, 7);
-      if (ym === calMonth) {
-        setCalAbsences((prev) => {
-          const set = new Set(prev);
-          if (set.has(iso)) set.delete(iso);
-          else set.add(iso);
-          return Array.from(set).sort();
-        });
-      }
+      await loadCalMonthAbsences(selected.userId, calMonth);
       await load();
     } catch (err) {
-      appNotify(err?.response?.data?.message || err?.message || 'Не удалось сохранить день');
+      appNotify(err?.response?.data?.message || err?.message || 'Не удалось сохранить пропуск');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const saveWarehouse = async (warehouseId) => {
+    if (!selected || saving) return;
+    setSaving(true);
+    try {
+      await usersApi.update(selected.userId, {
+        payrollWarehouseId: warehouseId ? Number(warehouseId) : null,
+      });
+      await loadEmployeeDetail(selected, period);
+      await load();
+    } catch (err) {
+      appNotify(err?.response?.data?.message || err?.message || 'Не удалось сохранить склад');
     } finally {
       setSaving(false);
     }
@@ -310,16 +377,19 @@ export function EmployeePayrollTab() {
   };
 
   const calGrid = useMemo(
-    () => buildMonthGrid(calMonth, calAbsences, dateFrom, dateTo),
-    [calMonth, calAbsences, dateFrom, dateTo]
+    () => buildMonthGrid(calMonth, calAbsences, dateFrom, dateTo, schedule?.weekendDays),
+    [calMonth, calAbsences, dateFrom, dateTo, schedule]
   );
+  const pickedCell = calGrid.find((cell) => cell && cell.iso === pickedDay) || null;
+  const ownWarehouses = warehouses.filter((w) => w.type === 'warehouse' || w.type == null);
+  const dayHours = Number(schedule?.dayHours) > 0 ? Number(schedule.dayHours) : 9;
 
   return (
     <div className="employee-payroll">
       <p className="employee-payroll__hint">
-        Укажите любые даты «С» / «По» — зарплата считается только за рабочие дни (пн–пт) внутри
-        периода, пропуски вычитаются. Формула по каждому месяцу: оклад × отработанные дни периода /
-        рабочие дни полного месяца.
+        Оклад за месяц фиксированный. Выплаты «11 → 25» и «25 → 10» — по половине оклада.
+        Целый пропуск вычитается по дневной ставке месяца. Несколько часов вычитаются как доля
+        смены склада, к которому привязан сотрудник. Без склада смена пн–пт, 09:00–18:00.
       </p>
 
       <div className="sales-analytics__filters erp-filter-bar employee-payroll__filters">
@@ -391,12 +461,16 @@ export function EmployeePayrollTab() {
                   <tr key={row.userId}>
                     <td>
                       <div className="employee-payroll__name">{row.name}</div>
-                      {row.phone ? <div className="employee-payroll__phone">{row.phone}</div> : null}
+                      {row.warehouseName ? (
+                        <div className="employee-payroll__phone">{row.warehouseName}</div>
+                      ) : row.phone ? (
+                        <div className="employee-payroll__phone">{row.phone}</div>
+                      ) : null}
                     </td>
                     <td className="sales-analytics__num">{formatMoney(row.baseSalary)}</td>
-                    <td className="sales-analytics__num">{row.missedDays}</td>
+                    <td className="sales-analytics__num">{formatDays(row.missedDays)}</td>
                     <td className="sales-analytics__num">
-                      {row.workedDays} / {row.workingDaysCount}
+                      {formatDays(row.workedDays)} / {row.workingDaysCount}
                     </td>
                     <td className="sales-analytics__num">
                       <strong>{formatMoney(row.salary)}</strong>
@@ -496,7 +570,7 @@ export function EmployeePayrollTab() {
                 />
               </label>
               <div className="employee-payroll__presets">
-                {quickRanges.slice(0, 5).map((p) => {
+                {quickRanges.map((p) => {
                   const active = dateFrom === p.dateFrom && dateTo === p.dateTo;
                   return (
                     <Button
@@ -519,7 +593,7 @@ export function EmployeePayrollTab() {
               </div>
               <div>
                 Пропуски:{' '}
-                <strong>{detailLoading ? '…' : detail?.missedDays ?? '—'}</strong>
+                <strong>{detailLoading ? '…' : formatDays(detail?.missedDays)}</strong>
                 {!detailLoading && detail ? ` из ${detail.workingDaysCount}` : null}
               </div>
               <div>
@@ -546,10 +620,73 @@ export function EmployeePayrollTab() {
                 →
               </Button>
             </div>
+            <label className="employee-payroll__salary-label">
+              Склад
+              <select
+                className="login-input"
+                style={{ width: '100%', marginTop: 4 }}
+                value={schedule?.payrollWarehouseId || ''}
+                disabled={!canEditBaseSalary || saving || detailLoading}
+                onChange={(e) => saveWarehouse(e.target.value)}
+              >
+                <option value="">Не привязан — пн–пт, 09:00–18:00</option>
+                {ownWarehouses.map((w) => (
+                  <option key={w.id} value={String(w.id)}>
+                    {w.name || w.address || `Склад #${w.id}`}
+                  </option>
+                ))}
+              </select>
+            </label>
             <p className="employee-payroll__hint">
-              Период задаётся датами выше (можно 1–15 или 25 → 10). Календарь — для отметок
-              пропусков; дни вне периода затемнены.
+              Смена {schedule?.shiftStart || '09:00'}–{schedule?.shiftEnd || '18:00'} ({formatDays(dayHours)} ч).
+              Нажмите рабочий день и укажите часы или весь день. Дни вне периода затемнены.
             </p>
+            {pickedCell?.isWorking ? (
+              <div className="employee-payroll__hours">
+                <label>
+                  {formatDateRu(pickedCell.iso)}, часов из {formatDays(dayHours)}
+                  <input
+                    type="number"
+                    min="0.5"
+                    max={dayHours}
+                    step="0.5"
+                    className="login-input"
+                    value={hoursValue}
+                    disabled={saving}
+                    onChange={(e) => setHoursValue(e.target.value)}
+                  />
+                </label>
+                <Button
+                  type="button"
+                  variant="primary"
+                  size="small"
+                  disabled={saving || hoursValue === ''}
+                  onClick={() => saveAbsence(pickedCell.iso, { hours: hoursValue, present: false })}
+                >
+                  Сохранить часы
+                </Button>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="small"
+                  disabled={saving}
+                  onClick={() => saveAbsence(pickedCell.iso, { hours: null, present: false })}
+                >
+                  Весь день
+                </Button>
+                {pickedCell.isAbsent ? (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="small"
+                    disabled={saving}
+                    onClick={() => saveAbsence(pickedCell.iso, { present: true })}
+                  >
+                    Снять
+                  </Button>
+                ) : null}
+              </div>
+            ) : null}
             <div className="employee-payroll__cal">
               {WEEKDAY_LABELS.map((label) => (
                 <div key={label} className="employee-payroll__cal-head">
@@ -563,7 +700,8 @@ export function EmployeePayrollTab() {
                 const cls = [
                   'employee-payroll__cal-day',
                   cell.isWorking ? 'is-working' : 'is-weekend',
-                  cell.isAbsent ? 'is-absent' : '',
+                  cell.isPartial ? 'is-partial' : cell.isAbsent ? 'is-absent' : '',
+                  pickedDay === cell.iso ? 'is-picked' : '',
                   !cell.inPeriod ? 'is-out-of-period' : '',
                 ]
                   .filter(Boolean)
@@ -577,13 +715,18 @@ export function EmployeePayrollTab() {
                     title={
                       !cell.isWorking
                         ? 'Выходной'
-                        : cell.isAbsent
-                          ? 'Пропуск — нажмите, чтобы снять'
-                          : 'Рабочий день — нажмите, чтобы отметить пропуск'
+                        : cell.isPartial
+                          ? `Пропуск ${cell.hoursLabel}`
+                          : cell.isAbsent
+                            ? 'Пропуск на весь день'
+                            : 'Рабочий день'
                     }
-                    onClick={() => toggleDay(cell.iso)}
+                    onClick={() => pickDay(cell)}
                   >
-                    {cell.day}
+                    <span>{cell.day}</span>
+                    {cell.hoursLabel ? (
+                      <span className="employee-payroll__cal-hours">{cell.hoursLabel}</span>
+                    ) : null}
                   </button>
                 );
               })}

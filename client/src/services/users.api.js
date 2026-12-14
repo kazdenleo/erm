@@ -120,9 +120,10 @@ export const usersApi = {
     return response.data;
   },
 
-  async toggleUserAbsence(id, { date, present, dateFrom, dateTo }, profileId) {
+  async toggleUserAbsence(id, { date, present, hours, dateFrom, dateTo }, profileId) {
     const body = { date };
     if (present !== undefined) body.present = present;
+    if (hours !== undefined) body.hours = hours;
     if (dateFrom) body.dateFrom = dateFrom;
     if (dateTo) body.dateTo = dateTo;
     if (profileId != null) body.profileId = profileId;

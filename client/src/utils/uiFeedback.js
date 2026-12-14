@@ -16,10 +16,11 @@ function ensureHost() {
     const style = document.createElement('style');
     style.id = 'ui-feedback-fallback-style';
     style.textContent = `
-      .ui-feedback-toasts{position:fixed;z-index:12000;left:50%;bottom:88px;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:8px;pointer-events:none;max-width:min(520px,calc(100vw - 24px));}
-      .ui-feedback-toast{padding:12px 22px;border-radius:10px;color:#fff;font-size:15px;font-weight:600;box-shadow:0 8px 24px rgba(15,23,42,.22);text-align:center;white-space:pre-wrap;}
+      .ui-feedback-toasts{position:fixed;z-index:12000;top:16px;right:16px;display:flex;flex-direction:column;align-items:flex-end;gap:8px;pointer-events:none;max-width:min(420px,calc(100vw - 24px));}
+      .ui-feedback-toast{padding:12px 22px;border-radius:10px;color:#fff;font-size:15px;font-weight:600;box-shadow:0 8px 24px rgba(15,23,42,.22);text-align:left;white-space:pre-wrap;pointer-events:auto;max-width:100%;}
       .ui-feedback-toast--success{background:#059669;}
       .ui-feedback-toast--error{background:#dc2626;}
+      .ui-feedback-toast--warning{background:#b45309;}
       .ui-feedback-toast--info{background:#334155;}
       .ui-feedback-fallback{position:fixed;inset:0;z-index:12050;display:flex;align-items:center;justify-content:center;background:rgba(15,23,42,.45);padding:16px;}
       .ui-feedback-fallback__card{width:min(440px,100%);background:#fff;color:#111827;border-radius:12px;box-shadow:0 16px 48px rgba(15,23,42,.28);padding:20px 20px 16px;font:500 15px/1.45 system-ui,sans-serif;}
@@ -55,7 +56,7 @@ function domToast(message, options = {}) {
   if (!text) return;
   const stack = toastHost();
   if (!stack) return;
-  const variant = options.variant === 'error' || options.variant === 'info' ? options.variant : 'success';
+  const variant = ['error', 'info', 'warning'].includes(options.variant) ? options.variant : 'success';
   const el = document.createElement('div');
   el.className = `ui-feedback-toast ui-feedback-toast--${variant}`;
   el.setAttribute('role', 'status');
@@ -150,10 +151,19 @@ export function registerUiFeedback(next) {
   };
 }
 
-/** Зелёный toast как при сохранении товара; variant: success | error | info */
+const recentToasts = [];
+
+/** Зелёный toast как при сохранении товара; variant: success | error | warning | info */
 export function toast(message, options = {}) {
-  const text = message == null ? '' : String(message);
-  if (!text.trim()) return;
+  const text = message == null ? '' : String(message).trim();
+  if (!text) return;
+  const now = Date.now();
+  const dupMs = Number(options.dedupMs) > 0 ? Number(options.dedupMs) : 8000;
+  for (let i = recentToasts.length - 1; i >= 0; i -= 1) {
+    if (now - recentToasts[i].at > dupMs) recentToasts.splice(i, 1);
+  }
+  if (recentToasts.some((item) => item.text === text)) return;
+  recentToasts.push({ text, at: now });
   impl.toast(text, options);
 }
 
@@ -162,7 +172,11 @@ export function toastSuccess(message) {
 }
 
 export function toastError(message) {
-  toast(message, { variant: 'error' });
+  toast(message, { variant: 'error', durationMs: 5600 });
+}
+
+export function toastWarning(message) {
+  toast(message, { variant: 'warning', durationMs: 5600 });
 }
 
 /** Наше модальное подтверждение. Возвращает Promise<boolean>. */

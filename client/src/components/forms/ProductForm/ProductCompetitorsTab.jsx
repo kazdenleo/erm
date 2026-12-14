@@ -6,6 +6,7 @@ import { productsApi } from '../../../services/products.api';
 import { Button } from '../../common/Button/Button';
 
 import { appConfirm } from '../../../utils/uiFeedback.js';
+import { ToastOnly } from '../../../context/UiFeedbackContext.jsx';
 
 const MP_LABEL = { wb: 'Wildberries', ym: 'Яндекс.Маркет', ozon: 'Ozon' };
 const OZON_COLOR = {
@@ -264,7 +265,7 @@ export function ProductCompetitorsTab({ productId, productCost }) {
         ))}
       </div>
 
-      {error ? <div className="alert alert-danger py-2">{error}</div> : null}
+      <ToastOnly message={error} />
       {message ? <div className="alert alert-success py-2">{message}</div> : null}
 
       {loading ? (

@@ -47,10 +47,12 @@ export function pickAssemblyStageGroups({
     collected[0] ||
     null;
 
-  // Следующим предлагаем только заказ, который можно собрать (например, есть стикер).
+  // Сначала заказ, который уже можно закрыть (есть стикер). Если таких нет —
+  // показываем первый из очереди, иначе карточка пустая при живой строке в таблице.
   const canAssemble = typeof canAssembleGroup === 'function' ? canAssembleGroup : () => true;
-  const mainGroup =
-    inProgress || queue.find((g) => g.key !== previous?.key && canAssemble(g)) || null;
+  const nextReady = queue.find((g) => g.key !== previous?.key && canAssemble(g));
+  const nextAny = queue.find((g) => g.key !== previous?.key);
+  const mainGroup = inProgress || nextReady || nextAny || null;
   const sideGroup = previous && previous.key !== mainGroup?.key ? previous : null;
 
   return {

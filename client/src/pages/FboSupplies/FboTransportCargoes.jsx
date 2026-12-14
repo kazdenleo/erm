@@ -4,6 +4,7 @@
 
 import React, { useMemo, useState } from 'react';
 import { fboSuppliesApi } from '../../services/fboSupplies.api';
+import { ToastOnly } from '../../context/UiFeedbackContext.jsx';
 import { Button } from '../../components/common/Button/Button';
 import { playEventSound, SOUND_EVENTS } from '../../utils/soundSettings';
 
@@ -170,7 +171,7 @@ export function FboTransportCargoes({
         ТГМ — паллета, к которой прикрепляют короба. Сначала создайте ТГМ, затем привяжите короба.
         «Подтянуть из Ozon» также подхватывает ТГМ и привязки.
       </p>
-      {error ? <div className="alert alert-danger py-2">{error}</div> : null}
+      <ToastOnly message={error} />
       {msg && !error ? <div className="alert alert-success py-2">{msg}</div> : null}
 
       {transportCargoes.length === 0 ? (

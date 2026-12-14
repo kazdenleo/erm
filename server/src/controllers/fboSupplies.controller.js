@@ -1578,10 +1578,10 @@ class FboSuppliesController {
     try {
       const { id } = req.params;
       const profileId = req.user?.profileId ?? null;
-      const { fromBarcode, toBarcode } = req.body || {};
+      const { fromBarcode, toBarcode, cargoUnitId } = req.body || {};
       const data = await fboSuppliesReturnService.assignCargoLabel(
         id,
-        { fromBarcode, toBarcode },
+        { fromBarcode, toBarcode, cargoUnitId },
         { profileId }
       );
       logPackingAction(req, id, 'assign_label');

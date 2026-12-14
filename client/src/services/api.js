@@ -6,6 +6,7 @@
 import axios from 'axios';
 import { getApiSessionContext, setApiSessionContext } from './apiSession.js';
 import { clearStoredOrganizationId } from '../utils/organizationSessionSync.js';
+import { toastError } from '../utils/uiFeedback.js';
 
 /** База API для axios, window.open печати и т.п. Экспортируем, чтобы другие клиентские модули не дублировали логику. */
 export function resolveApiBaseUrl() {
@@ -230,8 +231,14 @@ api.interceptors.response.use(
     } else {
       const status = error.response?.status;
       const data = error.response?.data;
-      const msg = data?.message || data?.error || error.message;
-      console.error('[API Error]', status ? `HTTP ${status}` : error.code || error.message, msg || '', data || '');
+      const msg =
+        (typeof data?.message === 'string' && data.message.trim()) ||
+        (typeof data?.error === 'string' && data.error.trim()) ||
+        '';
+      console.error('[API Error]', status ? `HTTP ${status}` : error.code || error.message, msg || error.message, data || '');
+      if (msg && error.config?.skipErrorToast !== true) {
+        toastError(msg);
+      }
     }
     return Promise.reject(error);
   }

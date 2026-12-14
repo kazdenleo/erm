@@ -4,13 +4,18 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { fboSuppliesApi } from '../../services/fboSupplies.api';
+import { ToastOnly } from '../../context/UiFeedbackContext.jsx';
+
 import { Button } from '../../components/common/Button/Button';
 import { BarcodeScanField } from '../../components/common/BarcodeScanField/BarcodeScanField';
 import { playEventSound, SOUND_EVENTS } from '../../utils/soundSettings';
 import { getFboSupplyStatusLabel } from '../../constants/fboSupplyStatuses';
+import { formatCargoBarcodeLabel } from './fboPackingFormat.js';
 
 function cargoTitle(unit) {
-  return unit?.barcodeLabel || unit?.barcode || `#${unit?.id}`;
+  const formatted = formatCargoBarcodeLabel(unit?.barcode || '');
+  if (formatted && formatted !== '—') return formatted;
+  return unit?.barcodeLabel || `#${unit?.id}`;
 }
 
 function contentsSummary(unit) {
@@ -75,6 +80,13 @@ export function FboSupplyReturn({
 
   const cargoUnits = state?.cargoUnits || [];
   const progress = state?.progress || { total: 0, returned: 0, pending: 0 };
+  const relabeledIds = useMemo(() => {
+    const ids = new Set(assignedIds);
+    for (const unit of cargoUnits) {
+      if (unit?.labelAssignedAt) ids.add(Number(unit.id));
+    }
+    return ids;
+  }, [assignedIds, cargoUnits]);
 
   const handleReturnScan = useCallback(
     async (raw) => {
@@ -149,17 +161,20 @@ export function FboSupplyReturn({
       if (!code || scanLockRef.current || !canAssignLabels) return;
 
       if (!labelStep) {
-        const unit = cargoUnits.find(
-          (c) =>
-            String(c.barcode) === code ||
-            String(c.barcodeLabel) === code ||
-            String(c.id) === code
-        );
+        const scannedLabel = formatCargoBarcodeLabel(code);
+        const unit = cargoUnits.find((c) => {
+          const raw = String(c.barcode || '');
+          const label = String(c.barcodeLabel || '');
+          if (raw === code || label === code || String(c.id) === code) return true;
+          if (!scannedLabel || scannedLabel === '—' || scannedLabel === 'QR WB') return false;
+          return label === scannedLabel || formatCargoBarcodeLabel(raw) === scannedLabel;
+        });
         if (!unit) {
-          // Сервер подтвердит при втором шаге; на первом шаге ищем локально и на сервере через «from»
-          setLabelStep({ fromBarcode: code, fromLabel: code });
-          setMsg(`Коробка ${code}: отсканируйте новую этикетку`);
-          playEventSound(SOUND_EVENTS.scan_ok);
+          setErr(
+            'Этой коробки нет в поставке. Сначала сканируйте текущую коробку из списка, новую этикетку — вторым сканом.'
+          );
+          setMsg(null);
+          playEventSound(SOUND_EVENTS.scan_error);
           return;
         }
         setLabelStep({
@@ -180,8 +195,11 @@ export function FboSupplyReturn({
         const data = await fboSuppliesApi.assignReturnLabel(supplyId, {
           fromBarcode: labelStep.fromBarcode,
           toBarcode: code,
+          cargoUnitId: labelStep.cargoUnitId,
         });
-        setMsg(data.message || 'Этикетка присвоена');
+        const fromLabel = formatCargoBarcodeLabel(labelStep.fromBarcode);
+        const toLabel = formatCargoBarcodeLabel(code);
+        setMsg(`Этикетка присвоена: ${fromLabel} → ${toLabel}`);
         playEventSound(SOUND_EVENTS.scan_ok);
         if (data.cargoUnitId != null) {
           setAssignedIds((prev) => new Set(prev).add(Number(data.cargoUnitId)));
@@ -240,7 +258,7 @@ export function FboSupplyReturn({
 
   return (
     <div className="fbo-return">
-      {err ? <div className="alert alert-danger">{err}</div> : null}
+      <ToastOnly message={err} />
       {msg ? <div className="alert alert-success">{msg}</div> : null}
 
       <div className="fbo-return__progress">
@@ -350,14 +368,14 @@ export function FboSupplyReturn({
             >
               {printing ? 'Печать…' : 'Печать всех этикеток'}
             </Button>
-            {assignedIds.size > 0 ? (
+            {relabeledIds.size > 0 ? (
               <Button
                 type="button"
                 variant="secondary"
                 disabled={printing}
-                onClick={() => printLabels([...assignedIds])}
+                onClick={() => printLabels([...relabeledIds])}
               >
-                Печать перепривязанных ({assignedIds.size})
+                Печать перепривязанных ({relabeledIds.size})
               </Button>
             ) : null}
           </div>
@@ -372,7 +390,7 @@ export function FboSupplyReturn({
           <ul className="fbo-return__cargo-list">
             {cargoUnits.map((unit) => {
               const returned = Boolean(unit.returnedAt);
-              const assigned = assignedIds.has(Number(unit.id));
+              const assigned = relabeledIds.has(Number(unit.id));
               return (
                 <li
                   key={unit.id}

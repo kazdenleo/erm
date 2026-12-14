@@ -5,6 +5,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { fboSuppliesApi } from '../../services/fboSupplies.api';
+import { ToastOnly } from '../../context/UiFeedbackContext.jsx';
 import { useSuppliers } from '../../hooks/useSuppliers';
 import { useOrganizations } from '../../hooks/useOrganizations';
 import { useWarehouses } from '../../hooks/useWarehouses';
@@ -899,7 +900,7 @@ export function FboPurchaseCalculation() {
         </div>
       ) : null}
 
-      {err && <div className="alert alert-danger">{err}</div>}
+      <ToastOnly message={err} />
       {!calc && !err ? (
         <div className="alert alert-info">
           Склад выбирается до расчёта. Вернитесь к поставкам, укажите склад и снова нажмите «Рассчитать закупку».

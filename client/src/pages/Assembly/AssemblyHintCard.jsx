@@ -26,6 +26,42 @@ function KindBadge({ kind }) {
   );
 }
 
+function cellGroups(address) {
+  if (address == null) return [];
+  const raw = String(address).trim();
+  if (!raw || raw === 'null' || raw === 'undefined' || raw === '—' || raw === '-') return [];
+  return raw
+    .split(/\s*,\s*/)
+    .map((code) => code.split(/[-–—./\s·]+/).filter(Boolean))
+    .filter((parts) => parts.length > 0);
+}
+
+function CellCode({ address }) {
+  const groups = cellGroups(address);
+  if (!groups.length) {
+    return <span className="assembly-cell-read__n assembly-cell-read__n--empty">—</span>;
+  }
+  return (
+    <span className="assembly-cell-read__n">
+      {groups.map((parts, groupIndex) => (
+        <span key={groupIndex} className="assembly-cell-read__code">
+          {groupIndex > 0 ? <span className="assembly-cell-read__comma">, </span> : null}
+          {parts.map((part, partIndex) => (
+            <React.Fragment key={`${part}-${partIndex}`}>
+              {partIndex > 0 ? (
+                <span className="assembly-cell-read__dot" aria-hidden="true">
+                  ·
+                </span>
+              ) : null}
+              <span className="assembly-cell-read__part">{part}</span>
+            </React.Fragment>
+          ))}
+        </span>
+      ))}
+    </span>
+  );
+}
+
 function shelfLeft(stock, scanned) {
   if (!stock) return null;
   return Math.max(0, stockOnShelf(stock) - (Number(scanned) || 0));
@@ -65,6 +101,27 @@ function HintLine({
   readable = false,
 }) {
   const shelfEmpty = shelfCount === 0;
+  if (readable) {
+    return (
+      <div className={`assembly-hint-line assembly-hint-line--cols${kit ? ' assembly-hint-line--kit' : ''}`}>
+        <span className="assembly-hint-line__left">
+          <span className="assembly-next__sku">
+            {article || '—'}
+            <span className="assembly-next__qty">×{quantity > 0 ? quantity : '—'}</span>
+          </span>
+          <HintExtras packing={packing} remaining={remaining} />
+        </span>
+        <span className="assembly-cell-read" title="Ячейка хранения">
+          <CellCode address={address} />
+        </span>
+        <span className={`assembly-shelf-read${shelfEmpty ? ' assembly-shelf-read--empty' : ''}`}>
+          <span className="assembly-shelf-read__cap">в ячейке</span>
+          <span className="assembly-shelf-read__n">{shelfCount == null ? '—' : shelfCount}</span>
+        </span>
+      </div>
+    );
+  }
+
   return (
     <div className={`assembly-hint-line${kit ? ' assembly-hint-line--kit' : ''}`}>
       <span className="assembly-hint-line__left">
@@ -108,6 +165,7 @@ export function AssemblyHintCard({
   stickerAction = null,
   addressFor = null,
   readable = false,
+  assembledBy = '',
   children = null,
 }) {
   const addressOf = (productId) => {
@@ -224,8 +282,8 @@ export function AssemblyHintCard({
         </div>
         <dl className="assembly-hint-cols__order">
           <div className="assembly-hint-meta">
-            <dt>Маркетплейс</dt>
-            <dd>
+            <dt>Заказ</dt>
+            <dd className="assembly-hint-meta__order">
               {mp ? (
                 <span className={`mp-badge ${mp.badgeClass}`} title={mp.name} aria-label={mp.name}>
                   {mp.shortLabel}
@@ -233,11 +291,8 @@ export function AssemblyHintCard({
               ) : (
                 '—'
               )}
+              <span>{orderNo ? `№ ${orderNo}` : '—'}</span>
             </dd>
-          </div>
-          <div className="assembly-hint-meta">
-            <dt>Заказ</dt>
-            <dd>{orderNo ? `№ ${orderNo}` : '—'}</dd>
           </div>
           <div className="assembly-hint-meta">
             <dt>Стикер</dt>
@@ -246,6 +301,12 @@ export function AssemblyHintCard({
               {stickerAction}
             </dd>
           </div>
+          {assembledBy ? (
+            <div className="assembly-hint-meta">
+              <dt>Собрал</dt>
+              <dd>{assembledBy}</dd>
+            </div>
+          ) : null}
           {showPacking ? (
             <div className="assembly-hint-meta">
               <dt>Упаковка</dt>

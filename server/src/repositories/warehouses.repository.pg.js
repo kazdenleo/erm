@@ -28,6 +28,12 @@ function normalizeMainWarehouseIds(row) {
   return [...new Set(ids)];
 }
 
+function hm(value) {
+  if (value == null) return null;
+  const m = /(\d{2}):(\d{2})/.exec(String(value));
+  return m ? `${m[1]}:${m[2]}` : null;
+}
+
 function mapWarehouseRow(row) {
   if (!row) return null;
   const parsePush = (v) => {
@@ -50,6 +56,8 @@ function mapWarehouseRow(row) {
     wbWarehouseName: row.wb_warehouse_name,
     isFboStock: row.is_fbo_stock === true,
     weekendDays: row.weekend_days ?? null,
+    shiftStart: hm(row.shift_start),
+    shiftEnd: hm(row.shift_end),
     pushMarketplaceStock: parsePush(row.push_marketplace_stock),
     pushStockOzon: parsePush(row.push_stock_ozon),
     pushStockWb: parsePush(row.push_stock_wb),
@@ -230,8 +238,8 @@ class WarehousesRepositoryPG {
     // Пытаемся вставить с полем wb_warehouse_name и organization_id
     try {
       const result = await query(`
-        INSERT INTO warehouses (type, name, address, supplier_id, main_warehouse_id, order_acceptance_time, wb_warehouse_name, organization_id, profile_id, is_fbo_stock, weekend_days, push_marketplace_stock, push_stock_ozon, push_stock_wb, push_stock_ym)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+        INSERT INTO warehouses (type, name, address, supplier_id, main_warehouse_id, order_acceptance_time, wb_warehouse_name, organization_id, profile_id, is_fbo_stock, weekend_days, push_marketplace_stock, push_stock_ozon, push_stock_wb, push_stock_ym, shift_start, shift_end)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::smallint[], $12, $13, $14, $15, $16, $17)
         RETURNING *
       `, [
         warehouseData.type || 'warehouse',
@@ -249,6 +257,8 @@ class WarehousesRepositoryPG {
         warehouseData.push_stock_ozon !== false,
         warehouseData.push_stock_wb !== false,
         warehouseData.push_stock_ym !== false,
+        warehouseData.shift_start || null,
+        warehouseData.shift_end || null,
       ]);
       
       return mapWarehouseRow(result.rows[0]);
@@ -322,8 +332,8 @@ class WarehousesRepositoryPG {
       let paramIndex = 1;
       
       const allowedFields = includeWbWarehouseName 
-        ? ['type', 'name', 'address', 'supplier_id', 'main_warehouse_id', 'order_acceptance_time', 'wb_warehouse_name', 'organization_id', 'is_fbo_stock', 'weekend_days', 'push_marketplace_stock', 'push_stock_ozon', 'push_stock_wb', 'push_stock_ym']
-        : ['type', 'name', 'address', 'supplier_id', 'main_warehouse_id', 'order_acceptance_time', 'organization_id', 'is_fbo_stock', 'weekend_days', 'push_marketplace_stock', 'push_stock_ozon', 'push_stock_wb', 'push_stock_ym'];
+        ? ['type', 'name', 'address', 'supplier_id', 'main_warehouse_id', 'order_acceptance_time', 'wb_warehouse_name', 'organization_id', 'is_fbo_stock', 'weekend_days', 'shift_start', 'shift_end', 'push_marketplace_stock', 'push_stock_ozon', 'push_stock_wb', 'push_stock_ym']
+        : ['type', 'name', 'address', 'supplier_id', 'main_warehouse_id', 'order_acceptance_time', 'organization_id', 'is_fbo_stock', 'weekend_days', 'shift_start', 'shift_end', 'push_marketplace_stock', 'push_stock_ozon', 'push_stock_wb', 'push_stock_ym'];
       
       for (const field of allowedFields) {
         if (updates.hasOwnProperty(field)) {
@@ -341,6 +351,9 @@ class WarehousesRepositoryPG {
             updateFields.push(`${field} = $${paramIndex++}`);
             params.push(value);
             console.log(`[WarehousesRepository] Adding wb_warehouse_name to update:`, value);
+          } else if (field === 'weekend_days') {
+            updateFields.push(`${field} = $${paramIndex++}::smallint[]`);
+            params.push(value);
           } else {
             updateFields.push(`${field} = $${paramIndex++}`);
             params.push(value);

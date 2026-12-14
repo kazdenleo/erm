@@ -1,9 +1,11 @@
 /**
  * Ozon Seller API: очередь, пауза между запросами, retry при 429, cooldown по Client-Id.
+ * priority:'interactive' — ответ на вопрос/отзыв: впереди FBS и остатков, короткие ретраи.
  * priority:'high' (FBS-заказы) обходит накопленный stock/FBO-трафик.
  * Во время окна синка заказов normal-запросы ждут его окончания.
  */
 import integrationsService from '../services/integrations.service.js';
+import logger from './logger.js';
 
 /** Мин. интервал между запросами одного Client-Id (Ozon — лимит на секунду). */
 export const OZON_SELLER_API_MIN_GAP_MS = Math.max(
@@ -19,8 +21,14 @@ export const OZON_SELLER_API_COOLDOWN_MS = Math.max(
 
 let ozonSellerApiNormalQueue = Promise.resolve();
 let ozonSellerApiHighQueue = Promise.resolve();
-let ozonSellerApiExecLock = Promise.resolve();
+let ozonSellerApiInteractiveQueue = Promise.resolve();
 let ozonSellerApiHighPending = 0;
+let ozonSellerApiInteractivePending = 0;
+/** Приоритетный mutex: interactive обгоняет high, high обгоняет normal. */
+let ozonExecHeld = false;
+const ozonExecInteractiveWaiters = [];
+const ozonExecHighWaiters = [];
+const ozonExecNormalWaiters = [];
 /** Глубина «окна» синка FBS-заказов — normal (остатки/FBO) ждёт. */
 let ozonOrdersSyncWindowDepth = 0;
 
@@ -153,13 +161,50 @@ function rateLimitError(cause) {
   return err;
 }
 
-async function withOzonSellerApiExecLock(fn) {
-  let release;
-  const prev = ozonSellerApiExecLock;
-  ozonSellerApiExecLock = new Promise((r) => {
-    release = r;
+function ozonPriorityTier(priority) {
+  if (priority === 'interactive') return 'interactive';
+  if (priority === 'high') return 'high';
+  return 'normal';
+}
+
+function acquireOzonExecLock(priority) {
+  const tier = ozonPriorityTier(priority);
+  return new Promise((resolve) => {
+    const grant = () => {
+      ozonExecHeld = true;
+      let released = false;
+      resolve(() => {
+        if (released) return;
+        released = true;
+        ozonExecHeld = false;
+        const next =
+          ozonExecInteractiveWaiters.shift() ||
+          ozonExecHighWaiters.shift() ||
+          ozonExecNormalWaiters.shift();
+        if (next) next();
+      });
+    };
+    const waiters =
+      tier === 'interactive'
+        ? ozonExecInteractiveWaiters
+        : tier === 'high'
+          ? ozonExecHighWaiters
+          : ozonExecNormalWaiters;
+    const lineIsClear =
+      !ozonExecHeld &&
+      ozonExecInteractiveWaiters.length === 0 &&
+      (tier === 'interactive' || ozonExecHighWaiters.length === 0) &&
+      (tier !== 'normal' || ozonExecNormalWaiters.length === 0);
+    if (lineIsClear) {
+      grant();
+      return;
+    }
+    waiters.push(grant);
   });
-  await prev;
+}
+
+async function withOzonSellerApiExecLock(fn, priority = 'normal') {
+  const release = await acquireOzonExecLock(priority);
   try {
     return await fn();
   } finally {
@@ -174,15 +219,24 @@ const OZON_NORMAL_QUEUE_MAX_WAIT_MS = Math.max(
 );
 
 function enqueueOzonSellerApi(priority, fn) {
-  const isHigh = priority === 'high';
-  if (isHigh) ozonSellerApiHighPending += 1;
+  const tier = ozonPriorityTier(priority);
+  if (tier === 'interactive') ozonSellerApiInteractivePending += 1;
+  if (tier === 'high') ozonSellerApiHighPending += 1;
 
   const run = async () => {
     try {
-      if (!isHigh) {
+      if (tier !== 'interactive') {
         const waitStarted = Date.now();
-        while (ozonSellerApiHighPending > 0 || ozonOrdersSyncWindowDepth > 0) {
-          if (Date.now() - waitStarted >= OZON_NORMAL_QUEUE_MAX_WAIT_MS) {
+        while (
+          ozonSellerApiInteractivePending > 0 ||
+          (tier === 'normal' && (ozonSellerApiHighPending > 0 || ozonOrdersSyncWindowDepth > 0))
+        ) {
+          const interactiveWaiting = ozonSellerApiInteractivePending > 0;
+          // Окно FBS не должно держать остатки вечно. Ответ покупателю — не обгоняем.
+          if (!interactiveWaiting && tier === 'normal' && Date.now() - waitStarted >= OZON_NORMAL_QUEUE_MAX_WAIT_MS) {
+            break;
+          }
+          if (interactiveWaiting && Date.now() - waitStarted >= 25_000) {
             break;
           }
           await sleep(50);
@@ -190,11 +244,19 @@ function enqueueOzonSellerApi(priority, fn) {
       }
       return await fn();
     } finally {
-      if (isHigh) ozonSellerApiHighPending = Math.max(0, ozonSellerApiHighPending - 1);
+      if (tier === 'interactive') {
+        ozonSellerApiInteractivePending = Math.max(0, ozonSellerApiInteractivePending - 1);
+      }
+      if (tier === 'high') ozonSellerApiHighPending = Math.max(0, ozonSellerApiHighPending - 1);
     }
   };
 
-  if (isHigh) {
+  if (tier === 'interactive') {
+    const p = ozonSellerApiInteractiveQueue.then(run, run);
+    ozonSellerApiInteractiveQueue = p.catch(() => {});
+    return p;
+  }
+  if (tier === 'high') {
     const p = ozonSellerApiHighQueue.then(run, run);
     ozonSellerApiHighQueue = p.catch(() => {});
     return p;
@@ -208,13 +270,13 @@ function enqueueOzonSellerApi(priority, fn) {
  * Ждём gap/cooldown ВНЕ exec-lock — иначе high (ответ на вопрос) блокируется на весь cooldown.
  * @returns {'ready'|'timeout'}
  */
-async function waitClientGapAndCooldown(clientKey, minGapMs, maxWaitMs = null) {
+async function waitClientGapAndCooldown(clientKey, minGapMs, maxWaitMs = null, { ignoreCooldown = false } = {}) {
   const started = Date.now();
   for (;;) {
     const coolUntil = cooldownUntilByClient.get(clientKey) || 0;
     const last = lastAtByClient.get(clientKey) || 0;
     const now = Date.now();
-    const waitCool = coolUntil - now;
+    const waitCool = ignoreCooldown ? 0 : coolUntil - now;
     const waitGap = last + minGapMs - now;
     const wait = Math.max(waitCool, waitGap, 0);
     if (wait <= 0) return 'ready';
@@ -244,19 +306,28 @@ async function runWithGapAndRetry(
     priority = 'normal',
   } = {}
 ) {
-  const isHigh = priority === 'high';
-  const maxWaitMs = isHigh ? OZON_HIGH_PRIORITY_MAX_COOLDOWN_WAIT_MS : null;
+  const tier = ozonPriorityTier(priority);
+  const isHigh = tier === 'high';
+  const isInteractive = tier === 'interactive';
+  // Ответ покупателю не ждёт cooldown фонового синка — иначе клик сгорает в 429, не дойдя до Ozon.
+  const maxWaitMs = isInteractive ? 1_500 : isHigh ? OZON_HIGH_PRIORITY_MAX_COOLDOWN_WAIT_MS : null;
+  const gapOpts = { ignoreCooldown: isInteractive };
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
     try {
       // Gap/cooldown — вне lock. Lock только на сам HTTP.
-      const gate = await waitClientGapAndCooldown(clientKey, minGapMs, maxWaitMs);
-      if (gate === 'timeout') {
+      const gate = await waitClientGapAndCooldown(clientKey, minGapMs, maxWaitMs, gapOpts);
+      if (gate === 'timeout' && !(isInteractive && attempt === 0)) {
         throw rateLimitError(new Error('cooldown wait timeout for high-priority call'));
       }
       return await withOzonSellerApiExecLock(async () => {
         // Короткий re-check gap под lock (без долгого cooldown sleep).
-        const recheck = await waitClientGapAndCooldown(clientKey, minGapMs, isHigh ? 2_000 : 5_000);
-        if (recheck === 'timeout') {
+        const recheck = await waitClientGapAndCooldown(
+          clientKey,
+          minGapMs,
+          isInteractive ? 400 : isHigh ? 2_000 : 5_000,
+          gapOpts
+        );
+        if (recheck === 'timeout' && !isInteractive) {
           throw rateLimitError(new Error('exec-lock gap timeout'));
         }
         try {
@@ -265,19 +336,31 @@ async function runWithGapAndRetry(
           // Пауза от конца ответа — иначе быстрые 200 мс-запросы снова бьют per-second.
           lastAtByClient.set(clientKey, Date.now());
         }
-      });
+      }, priority);
     } catch (e) {
       if (!isOzonRateLimitError(e) || attempt >= maxAttempts - 1) {
         if (isOzonRateLimitError(e)) {
-          noteOzonClientRateLimited(clientKey, Math.min(90_000, OZON_SELLER_API_COOLDOWN_MS * 2));
+          const cool = isInteractive ? 15_000 : Math.min(90_000, OZON_SELLER_API_COOLDOWN_MS * 2);
+          noteOzonClientRateLimited(clientKey, cool);
+          if (isInteractive) {
+            logger.warn('[Ozon API] interactive call rate-limited', {
+              clientKey,
+              attempts: attempt + 1,
+              cause: e?.cause?.message || e?.message || String(e),
+            });
+          }
           throw rateLimitError(e);
         }
         throw e;
       }
+      if (isInteractive) {
+        await sleep(Math.min(4_000, 1500 * (attempt + 1)));
+        continue;
+      }
       const coolMs = Math.min(90_000, OZON_SELLER_API_COOLDOWN_MS + attempt * 15_000);
       noteOzonClientRateLimited(clientKey, coolMs);
       if (isHigh) {
-        // Интерактиву лучше сразу сказать «подождите», чем ждать 60с до обрыва nginx.
+        // FBS: не крутим долгий retry на 429 — пусть cooldown остынет.
         throw rateLimitError(e);
       }
       await sleep(Math.min(30_000, 1500 * 2 ** attempt));
@@ -290,11 +373,13 @@ function withRawFlag(ozonApiOpts) {
 }
 
 export async function ozonApiPostWithRetry(path, body, ozonApiOpts, opts = {}) {
-  const { priority = 'normal', ...retryOpts } = opts;
+  const { priority = 'normal', timeoutMs, ...retryOpts } = opts;
   const clientKey = await resolveOzonClientKey(ozonApiOpts || {});
+  const rawOpts = withRawFlag(ozonApiOpts);
+  if (timeoutMs != null && Number(timeoutMs) > 0) rawOpts.timeoutMs = Number(timeoutMs);
   return enqueueOzonSellerApi(priority, () =>
     runWithGapAndRetry(
-      () => integrationsService._ozonApiPost(path, body, withRawFlag(ozonApiOpts)),
+      () => integrationsService._ozonApiPost(path, body, rawOpts),
       { ...retryOpts, clientKey, priority }
     )
   );

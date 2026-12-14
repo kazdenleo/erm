@@ -22,6 +22,7 @@ import { normalizeAccountRoleKey } from '../utils/userNavSections.js';
 import {
   getPayrollSummary,
   getUserPayrollPeriod,
+  normalizePayrollWarehouseId,
   parseBaseSalaryInput,
   setUserAbsencesMonth,
   toggleUserAbsenceDay,
@@ -529,6 +530,15 @@ export const usersController = {
         updates.base_salary = parseBaseSalaryInput(updates.baseSalary ?? updates.base_salary);
         delete updates.baseSalary;
       }
+      if (updates.payrollWarehouseId !== undefined || updates.payroll_warehouse_id !== undefined) {
+        const profileForWarehouse =
+          updates.profile_id !== undefined ? updates.profile_id : existing.profile_id;
+        updates.payroll_warehouse_id = await normalizePayrollWarehouseId(
+          profileForWarehouse,
+          updates.payrollWarehouseId ?? updates.payroll_warehouse_id
+        );
+        delete updates.payrollWarehouseId;
+      }
       let passwordChanged = false;
       if (updates.password) {
         updates.password_hash = await bcrypt.hash(updates.password, SALT_ROUNDS);
@@ -738,14 +748,17 @@ export const usersController = {
       if (!profileId) {
         return res.status(400).json({ ok: false, message: 'Укажите профиль' });
       }
+      const body = req.body || {};
       const data = await toggleUserAbsenceDay({
         profileId,
         userId: req.params.id,
-        date: req.body?.date ?? req.body?.absenceDate,
-        present: req.body?.present,
+        date: body.date ?? body.absenceDate,
+        present: body.present,
+        hours: body.hours,
+        hasHours: Object.prototype.hasOwnProperty.call(body, 'hours'),
         createdByUserId: req.user.id,
-        dateFrom: req.body?.dateFrom ?? req.body?.from,
-        dateTo: req.body?.dateTo ?? req.body?.to,
+        dateFrom: body.dateFrom ?? body.from,
+        dateTo: body.dateTo ?? body.to,
       });
       res.json({ ok: true, data });
     } catch (error) {

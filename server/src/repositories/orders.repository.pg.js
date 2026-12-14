@@ -58,6 +58,14 @@ function rowToCamel(row) {
         ? String(row.product_sku).trim()
         : null,
     productName: row.product_name,
+    productCategoryId:
+      row.product_category_id != null && row.product_category_id !== ''
+        ? Number(row.product_category_id)
+        : null,
+    productCategoryName:
+      row.product_category_name != null && String(row.product_category_name).trim() !== ''
+        ? String(row.product_category_name).trim()
+        : null,
     quantity: row.quantity,
     price: parseFloat(row.price),
     status: row.status,
@@ -316,6 +324,11 @@ class OrdersRepositoryPG {
         assembler.email AS assembled_by_email,
         assembler.full_name AS assembled_by_full_name,
         COALESCE(p.sku, pm.matched_product_sku) AS product_sku,
+        COALESCE(p.user_category_id, pm.matched_category_id) AS product_category_id,
+        (
+          SELECT uc.name FROM user_categories uc
+          WHERE uc.id = COALESCE(p.user_category_id, pm.matched_category_id)
+        ) AS product_category_name,
         COALESCE(o.reserved_qty, 0) AS reserved_qty,
         CASE
           WHEN COALESCE(o.reserve_need_qty, 0) > 0 THEN o.reserve_need_qty
@@ -351,6 +364,8 @@ class OrdersRepositoryPG {
             assembler.email AS assembled_by_email,
             assembler.full_name AS assembled_by_full_name,
             p.sku AS product_sku,
+            p.user_category_id AS product_category_id,
+            (SELECT uc.name FROM user_categories uc WHERE uc.id = p.user_category_id) AS product_category_name,
             COALESCE(o.reserved_qty, 0) AS reserved_qty,
             CASE
               WHEN COALESCE(o.reserve_need_qty, 0) > 0 THEN o.reserve_need_qty
@@ -701,6 +716,11 @@ class OrdersRepositoryPG {
         assembler.email AS assembled_by_email,
         assembler.full_name AS assembled_by_full_name,
         COALESCE(p.sku, pm.matched_product_sku) AS product_sku,
+        COALESCE(p.user_category_id, pm.matched_category_id) AS product_category_id,
+        (
+          SELECT uc.name FROM user_categories uc
+          WHERE uc.id = COALESCE(p.user_category_id, pm.matched_category_id)
+        ) AS product_category_name,
         COALESCE(o.reserved_qty, 0) AS reserved_qty,
         CASE
           WHEN COALESCE(o.reserve_need_qty, 0) > 0 THEN o.reserve_need_qty

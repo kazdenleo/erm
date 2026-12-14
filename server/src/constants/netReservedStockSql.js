@@ -21,6 +21,17 @@ export const NET_RESERVED_MOVEMENT_ROW_CASE_SQL = `
 /** GREATEST(0, SUM(...)) для агрегата по product_id. */
 export const NET_RESERVED_SUM_EXPR_SQL = `GREATEST(0, COALESCE(SUM(${NET_RESERVED_MOVEMENT_ROW_CASE_SQL}), 0))`;
 
+/**
+ * Ключ корзины резерва: строка поставки FBO отдельно, всё остальное (заказы) — одной корзиной.
+ * Минус по одной строке FBO не должен обнулять плюс по другой.
+ */
+export const FBO_RESERVE_BUCKET_KEY_SQL = `
+  CASE
+    WHEN COALESCE(meta->>'fbo_supply_item_id', '') ~ '^[0-9]+$'
+      THEN meta->>'fbo_supply_item_id'
+    ELSE ''
+  END`;
+
 /** Нетто «в пути» по журналу incoming (не ниже нуля в отображении и снимках). */
 export const INCOMING_NET_SUM_EXPR_SQL = 'GREATEST(0, COALESCE(SUM(quantity_change), 0))';
 

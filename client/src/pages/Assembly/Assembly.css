@@ -75,7 +75,7 @@
   flex: 6 1 0;
   min-width: 0;
   text-align: left;
-  padding: 10px 12px;
+  padding: 14px 16px;
   background: linear-gradient(180deg, #f0fdf4 0%, #f8fafc 100%);
   border: 1px solid #86efac;
   border-radius: 8px;
@@ -103,6 +103,7 @@
 
 .assembly-stage__flip {
   display: flex;
+  flex-direction: column;
   align-items: stretch;
   gap: 8px;
   width: 100%;
@@ -112,27 +113,43 @@
   flex: 1 1 auto;
 }
 
+.assembly-stage__flip-nav {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+}
+
 .assembly-stage__flip-btn {
-  flex: 0 0 46px;
+  flex: 0 0 auto;
+  align-self: center;
+  width: 44px;
+  height: 26px;
   display: flex;
   align-items: center;
   justify-content: center;
   padding: 0;
-  border-radius: 8px;
-  border: 1px solid #94a3b8;
-  background: #fff;
-  color: #1e293b;
+  border-radius: 999px;
+  border: 1px solid var(--border, #d7e3dc);
+  background: var(--card, #fff);
+  color: var(--brand, #1faa6e);
   cursor: pointer;
 }
 
 .assembly-stage__flip-btn:hover {
-  background: #f8fafc;
-  border-color: #64748b;
+  background: var(--primary-50, #e8f8f0);
+  border-color: var(--brand, #1faa6e);
 }
 
 .assembly-stage__flip-btn[aria-pressed='true'] {
-  background: #e2e8f0;
-  border-color: #64748b;
+  background: var(--primary-50, #e8f8f0);
+  border-color: var(--brand, #1faa6e);
+}
+
+.assembly-stage__flip-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+  background: var(--card, #fff);
+  border-color: var(--border, #d7e3dc);
 }
 
 .assembly-stage__current,
@@ -453,70 +470,213 @@
   font-weight: 500;
 }
 
-/* Собираемый заказ: артикул, ячейка и остаток читаются с ~1 м. */
-.assembly-hint-card--readable .assembly-hint-line {
-  align-items: center;
+/* Собираемый заказ: те же DM Sans и зелёная палитра, цифры крупнее остального текста. */
+.assembly-hint-card--readable .assembly-hint-cols {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px 0;
+  align-items: start;
+}
+
+.assembly-hint-card--readable {
+  gap: 12px;
+  width: max-content;
+  max-width: 100%;
+}
+
+.assembly-hint-card--readable .assembly-hint-lines {
+  display: grid !important;
+  width: max-content;
+  grid-template-columns: minmax(16rem, max-content) minmax(12.75rem, max-content) max-content;
+  justify-content: start;
+  column-gap: 18px;
+  align-items: baseline;
+  margin: 0;
+}
+
+.assembly-hint-card--readable .assembly-next__label,
+.assembly-hint-card--readable .assembly-next__name-row,
+.assembly-hint-card--readable .assembly-hint-cols__order {
+  width: 0;
+  min-width: 100%;
+  box-sizing: border-box;
+}
+
+.assembly-hint-card--readable .assembly-next__name-row {
+  margin: 0;
+  min-height: 1.4em;
+}
+
+.assembly-hint-card--readable .assembly-hint-cols__order {
+  flex-direction: row;
   flex-wrap: wrap;
-  row-gap: 6px;
-  padding: 8px 0;
+  align-items: flex-start;
+  width: 100%;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 10px 12px;
+  background: var(--card, #fff);
+  border: 1px solid var(--border, #d7e3dc);
+  border-radius: 10px;
+  gap: 8px 18px;
+}
+
+.assembly-hint-card--readable .assembly-hint-meta {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  white-space: normal;
+}
+
+.assembly-hint-card--readable .assembly-hint-meta dt {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--muted, #5a6f64);
+}
+
+.assembly-hint-card--readable .assembly-hint-meta dd {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.25;
+  color: var(--text, #0c1210);
+  word-break: break-word;
+}
+
+.assembly-hint-meta__order {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+}
+
+.assembly-hint-card--readable .assembly-next__name {
+  font-weight: 600;
+  color: var(--muted, #5a6f64);
+}
+
+.assembly-hint-card--readable .assembly-hint-line--cols {
+  display: grid !important;
+  grid-template-columns: subgrid;
+  grid-column: 1 / -1;
+  align-items: baseline;
+  width: auto !important;
+  gap: 0 18px;
+  padding: 3px 0;
+  border-bottom: none;
+}
+
+.assembly-hint-card--readable .assembly-hint-line.assembly-hint-line--section {
+  display: block !important;
+  grid-column: 1 / -1;
+  width: auto !important;
+  margin: 0;
+  padding: 16px 0 0;
+  border-bottom: none;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted, #5a6f64);
 }
 
 .assembly-hint-card--readable .assembly-hint-line__left {
-  align-items: center;
-  gap: 8px 14px;
+  align-items: baseline;
+  gap: 8px;
 }
 
 .assembly-hint-card--readable .assembly-next__sku {
-  font-size: 36px;
-  font-weight: 800;
-  line-height: 1.05;
-  letter-spacing: -0.02em;
-  color: #0f172a;
+  font-family: var(--font-sans);
+  font-size: 28px;
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: 0;
+  color: var(--text, #0c1210);
   word-break: break-word;
 }
 
 .assembly-hint-card--readable .assembly-next__qty {
   margin-left: 8px;
-  font-size: 40px;
-  font-weight: 800;
-  color: #166534;
+  font-family: var(--font-sans);
+  font-size: 28px;
+  font-weight: 700;
+  color: var(--brand, #1faa6e);
 }
 
-.assembly-hint-card--readable .address-badge {
-  margin-left: 4px;
-  font-size: 40px;
-  font-weight: 800;
+.assembly-cell-read {
+  display: flex;
+  flex-direction: row;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
   line-height: 1;
-  letter-spacing: -0.02em;
-  color: #0f172a;
+  white-space: nowrap;
+}
+
+.assembly-cell-read__cap,
+.assembly-shelf-read__cap {
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted, #5a6f64);
+}
+
+.assembly-cell-read__n {
+  display: inline-flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  min-width: 6.6em;
+  font-family: var(--font-sans);
+  font-size: 32px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0;
+  color: var(--text, #0c1210);
+  white-space: nowrap;
+}
+
+.assembly-cell-read__part {
+  font-variant-numeric: tabular-nums;
+}
+
+.assembly-cell-read__dot {
+  margin: 0 0.22em;
+  color: var(--brand, #1faa6e);
+  font-weight: 700;
+}
+
+.assembly-cell-read__n--empty {
+  letter-spacing: 0;
+  color: var(--muted, #5a6f64);
+  font-weight: 600;
 }
 
 .assembly-shelf-read {
-  display: inline-flex;
-  flex-direction: column;
-  align-items: flex-end;
-  flex: 0 0 auto;
+  display: flex;
+  flex-direction: row;
+  align-items: baseline;
+  justify-self: start;
+  min-width: 0;
+  gap: 8px;
   line-height: 1;
-}
-
-.assembly-shelf-read__cap {
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: #64748b;
+  white-space: nowrap;
 }
 
 .assembly-shelf-read__n {
-  font-size: 48px;
-  font-weight: 800;
-  letter-spacing: -0.03em;
-  color: #0f172a;
+  display: inline-block;
+  min-width: 2ch;
+  font-family: var(--font-sans);
+  font-size: 32px;
+  font-weight: 700;
+  letter-spacing: 0;
+  color: var(--text, #0c1210);
   font-variant-numeric: tabular-nums;
 }
 
 .assembly-shelf-read--empty .assembly-shelf-read__n {
-  color: #b91c1c;
+  color: var(--error, #e11d48);
 }
 
 .assembly-next__components {
@@ -587,6 +747,16 @@
   border-radius: 8px;
 }
 
+@media (max-width: 1100px) {
+  .assembly-work {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .assembly-work__current {
+    position: static;
+  }
+}
+
 @media (max-width: 900px) {
   .assembly-stage__split {
     flex-wrap: wrap;
@@ -632,20 +802,31 @@
   }
 
   .assembly-stage__flip-btn {
-    flex-basis: 40px;
+    width: 44px;
+    height: 26px;
   }
 
-  .assembly-hint-card--readable .assembly-next__sku {
-    font-size: 28px;
+  .assembly-hint-card--readable .assembly-hint-cols,
+  .assembly-hint-card--readable .assembly-hint-lines,
+  .assembly-hint-card--readable .assembly-hint-line--cols {
+    grid-template-columns: minmax(0, 1fr);
   }
 
+  .assembly-hint-card--readable .assembly-cell-read,
+  .assembly-shelf-read {
+    align-items: flex-start;
+    justify-self: start;
+  }
+
+  .assembly-hint-card--readable .assembly-next__sku,
   .assembly-hint-card--readable .assembly-next__qty,
   .assembly-hint-card--readable .address-badge {
-    font-size: 30px;
+    font-size: 22px;
   }
 
+  .assembly-cell-read__n,
   .assembly-shelf-read__n {
-    font-size: 36px;
+    font-size: 26px;
   }
 
   .assembly-shelf-read {
@@ -772,6 +953,79 @@
   color: var(--text, #212529);
 }
 
+.assembly-feed {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 380px;
+  overflow-y: auto;
+  padding: 2px 4px 2px 0;
+}
+
+.assembly-feed__item {
+  display: grid;
+  grid-template-columns: 8.75rem minmax(0, 1fr) 28px;
+  gap: 4px 16px;
+  align-items: center;
+  padding: 10px 12px;
+  background: var(--card, #fff);
+  border: 1px solid var(--border, #d7e3dc);
+  border-radius: 10px;
+}
+
+.assembly-feed__time {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted, #5a6f64);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.assembly-feed__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.assembly-feed__who {
+  color: var(--muted, #5a6f64);
+  font-size: 13px;
+}
+
+.assembly-feed__lines {
+  margin-top: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.assembly-feed__line {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.35;
+  color: var(--text, #0c1210);
+}
+
+.assembly-feed__line--component {
+  font-weight: 600;
+  color: var(--muted, #5a6f64);
+}
+
+.assembly-feed__qty {
+  color: var(--brand, #1faa6e);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.assembly-feed__print-spacer {
+  width: 28px;
+  height: 28px;
+}
+
 .assembly-section-hint {
   margin: 0 0 16px;
   font-size: 13px;
@@ -810,12 +1064,92 @@
   margin: 0 0 12px;
 }
 
+.assembly-work {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 16px 20px;
+  align-items: start;
+  margin-bottom: 8px;
+}
+
+.assembly-work__current {
+  position: sticky;
+  top: 12px;
+  width: max-content;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.assembly-work__current .assembly-next {
+  margin-bottom: 0;
+}
+
+.assembly-collected {
+  width: 0;
+  min-width: 100%;
+  margin-top: 16px;
+}
+
+.assembly-collected .assembly-section-title {
+  margin: 0 0 6px;
+}
+
+.assembly-collected .assembly-section-hint {
+  margin-bottom: 8px;
+}
+
+.assembly-collected .assembly-feed {
+  max-height: 420px;
+}
+
+.assembly-collected .assembly-feed__item {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.assembly-collected .assembly-feed__summary {
+  display: grid;
+  grid-template-columns: 8.75rem minmax(0, 1fr) minmax(6rem, 1fr) 28px;
+  gap: 4px 16px;
+  align-items: center;
+  cursor: pointer;
+}
+
+.assembly-collected .assembly-feed__sticker {
+  justify-self: end;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--text, #0c1210);
+}
+
+.assembly-collected .assembly-feed__summary:hover {
+  color: var(--brand, #1faa6e);
+}
+
+.assembly-feed__card {
+  max-width: 100%;
+}
+
+.assembly-work__queue {
+  min-width: 0;
+}
+
+.assembly-work__queue .assembly-section-title {
+  margin-top: 20px;
+}
+
+.assembly-work__queue .assembly-feed {
+  max-height: 320px;
+}
+
 .assembly-toolbar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 16px 24px;
-  margin-bottom: 20px;
+  margin-bottom: 12px;
 }
 
 .assembly-filters,
@@ -830,6 +1164,43 @@
   font-size: 14px;
   color: var(--muted, #666);
   margin-right: 4px;
+}
+
+.assembly-category-filter {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+}
+
+.assembly-queue-count {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.assembly-queue-count strong {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--text, #0c1210);
+  font-variant-numeric: tabular-nums;
+}
+
+.assembly-shipments-link {
+  margin-left: auto;
+  text-decoration: none;
+}
+
+.assembly-category-filter select {
+  height: 32px;
+  max-width: 240px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border, #d7e3dc);
+  background: #fff;
+  color: var(--text, #0c1210);
+  font: inherit;
+  font-size: 14px;
 }
 
 .assembly-filters .btn {
@@ -898,6 +1269,19 @@
 
 .assembly-cell-empty {
   color: var(--muted, #666);
+}
+
+.assembly-order-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.assembly-col-order {
+  width: 1%;
+  white-space: nowrap;
+  vertical-align: top;
 }
 
 .assembly-col-order-id,

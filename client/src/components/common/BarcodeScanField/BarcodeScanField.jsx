@@ -17,6 +17,7 @@ function BarcodeScanFieldInner({
   formClassName = 'warehouse-ops-scan-form warehouse-ops-scan-form--no-btn',
   hint,
   enableGlobalCapture = false,
+  autoFocus = true,
   debounceMs,
   minLength,
   children,
@@ -26,6 +27,7 @@ function BarcodeScanFieldInner({
     onScan,
     disabled: busy,
     enableGlobalCapture,
+    autoFocus,
     debounceMs,
     minLength,
   });

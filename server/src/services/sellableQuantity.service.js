@@ -11,6 +11,7 @@ import {
   mergeJournalAndOrderAttributedReserved,
 } from './orderAttributedReserve.service.js';
 import {
+  FBO_RESERVE_BUCKET_KEY_SQL,
   NET_RESERVED_MOVEMENT_ROW_CASE_SQL,
   NET_RESERVED_SUM_EXPR_SQL,
   RAW_RESERVED_SUM_EXPR_SQL,
@@ -158,9 +159,15 @@ export async function syncProductReservedQuantityFromJournal(productId, opts = {
 async function queryWarehouseScopedReservedFromMovements(run, productId, whId) {
   const pid = typeof productId === 'string' ? parseInt(productId, 10) : Number(productId);
   const strictR = await run(
-    `SELECT ${NET_RESERVED_SUM_EXPR_SQL}::int AS rv
-     FROM stock_movements
-     WHERE product_id = $1 AND type IN ('reserve', 'unreserve') AND warehouse_id = $2`,
+    `SELECT COALESCE(SUM(bucket_rv), 0)::int AS rv
+     FROM (
+       SELECT GREATEST(0, COALESCE(SUM(${NET_RESERVED_MOVEMENT_ROW_CASE_SQL}), 0))::int AS bucket_rv
+       FROM stock_movements
+       WHERE product_id = $1
+         AND type IN ('reserve', 'unreserve')
+         AND warehouse_id = $2
+       GROUP BY ${FBO_RESERVE_BUCKET_KEY_SQL}
+     ) buckets`,
     [pid, whId]
   );
   return Number(strictR.rows[0]?.rv ?? 0) || 0;

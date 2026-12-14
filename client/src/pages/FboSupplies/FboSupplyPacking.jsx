@@ -28,7 +28,11 @@ import {
   isSupplyItemPackingComplete,
   sortSupplyItemsForPacking,
 } from './fboSupplyPackingSort.js';
-import { filterSupplyItemsByQuery, normalizeProductSearchQuery } from '../../utils/productSearch';
+import {
+  filterSupplyItemsByQuery,
+  normalizeProductSearchQuery,
+  supplyItemMatchesQuery,
+} from '../../utils/productSearch';
 import { ozonPlacementZoneLabel } from '../../constants/ozonPlacementZones';
 import { FboSupplyItemPackingCell } from './FboSupplyItemPackingCell.jsx';
 import { fboBoxPrintKind } from '../../utils/labelPrinterSettings.js';
@@ -38,11 +42,29 @@ useProductLabelPrint,
   resolvePrintHelperUrl,
 } from '../../hooks/useProductLabelPrint.js';
 import { appConfirm } from '../../utils/uiFeedback.js';
+import { useToastMessage } from '../../context/UiFeedbackContext.jsx';
+import { useProductAddresses } from '../../hooks/useProductAddresses';
+import { CollectItemDetails } from './FboSupplyCollect.jsx';
+import '../Assembly/Assembly.css';
 import { FBO_SUPPLY_PROGRESS_MODE_COLLECT_PACK } from '../../utils/profileFlags.js';
 
 /** Лимит сервера на одно создание грузомест в Ozon. */
 const OZON_CARGO_CREATE_MAX = 30;
 const NO_CATEGORY_VALUE = '__none__';
+
+const EMPTY_EXPRESS_FOCUS_ITEM = {
+  productName: '—',
+  sku: '—',
+  barcode: '—',
+  collected: '—',
+  planned: '—',
+  remaining: null,
+  displayAttributeValue: '—',
+  isKit: false,
+  inStock: null,
+  sourceOnHand: null,
+  productId: null,
+};
 
 function expressPurchaseStorageKey(supplyId) {
   return `fbo-express-purchase:${supplyId}`;
@@ -55,6 +77,192 @@ function formatExpressPurchaseOption(p) {
   const left = Math.max(0, exp - rec);
   const wh = p?.warehouse_name ? ` · ${p.warehouse_name}` : '';
   return `№${p.id} · ${supplier} · осталось ${left} шт.${wh}`;
+}
+
+function CargoActionsMenu({
+  isOzon,
+  isWb,
+  isYm,
+  scanLoading,
+  creatingOnOzon,
+  syncingFromOzon,
+  printingLabels,
+  hasCargo,
+  ozonCreateCount,
+  onOzonCreateCountChange,
+  ozonCreatePrint,
+  onOzonCreatePrintChange,
+  onCreateOnOzon,
+  onSyncFromOzon,
+  onPrintLabels,
+  onPrintYmLabels,
+}) {
+  const rootRef = useRef(null);
+  const [open, setOpen] = useState(false);
+  const busy = Boolean(creatingOnOzon) || syncingFromOzon || printingLabels;
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const onPointer = (event) => {
+      if (!rootRef.current?.contains(event.target)) setOpen(false);
+    };
+    const onKey = (event) => {
+      if (event.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('mousedown', onPointer);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onPointer);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [open]);
+
+  const run = (action) => {
+    setOpen(false);
+    action();
+  };
+
+  const label = creatingOnOzon
+    ? 'Ozon…'
+    : syncingFromOzon
+      ? 'Загрузка…'
+      : printingLabels
+        ? 'Печать…'
+        : 'Грузоместа';
+
+  const itemDisabled = scanLoading || busy;
+
+  return (
+    <div className="fbo-cargo-menu" ref={rootRef}>
+      <Button
+        type="button"
+        variant="secondary"
+        disabled={scanLoading || busy}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        className="fbo-cargo-menu__toggle"
+        onClick={() => setOpen((value) => !value)}
+      >
+        {label}
+        <span className="fbo-cargo-menu__caret" aria-hidden="true" />
+      </Button>
+      {open ? (
+        <div className="fbo-cargo-menu__panel" role="menu">
+          {isOzon ? (
+            <>
+              <div className="fbo-cargo-menu__opts">
+                <label className="fbo-ozon-create-opts__count" title="Сколько грузомест создать на Ozon за раз">
+                  Кол-во
+                  <input
+                    type="number"
+                    min={1}
+                    max={OZON_CARGO_CREATE_MAX}
+                    step={1}
+                    value={ozonCreateCount}
+                    disabled={Boolean(creatingOnOzon)}
+                    onChange={(event) => onOzonCreateCountChange(event.target.value.replace(/[^\d]/g, ''))}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter') event.preventDefault();
+                    }}
+                  />
+                </label>
+                <label
+                  className="fbo-ozon-create-opts__print"
+                  title="После создания сразу получить этикетки новых грузомест и отправить на печать"
+                >
+                  <input
+                    type="checkbox"
+                    checked={ozonCreatePrint}
+                    disabled={Boolean(creatingOnOzon)}
+                    onChange={(event) => onOzonCreatePrintChange(event.target.checked)}
+                  />
+                  Печать этикеток после создания
+                </label>
+              </div>
+              <button
+                type="button"
+                role="menuitem"
+                className="fbo-cargo-menu__item"
+                disabled={itemDisabled}
+                onClick={() => run(() => onCreateOnOzon('box'))}
+              >
+                Короб на Ozon
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                className="fbo-cargo-menu__item"
+                disabled={itemDisabled}
+                onClick={() => run(() => onCreateOnOzon('pallet'))}
+              >
+                Паллета на Ozon
+              </button>
+              <div className="fbo-cargo-menu__sep" />
+              <button
+                type="button"
+                role="menuitem"
+                className="fbo-cargo-menu__item"
+                disabled={itemDisabled}
+                onClick={() => run(onSyncFromOzon)}
+              >
+                Подтянуть из Ozon
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                className="fbo-cargo-menu__item"
+                disabled={scanLoading || Boolean(creatingOnOzon) || printingLabels || !hasCargo}
+                onClick={() => run(onPrintLabels)}
+              >
+                Печать этикеток
+              </button>
+            </>
+          ) : null}
+          {isWb ? (
+            <button
+              type="button"
+              role="menuitem"
+              className="fbo-cargo-menu__item"
+              disabled={scanLoading || printingLabels || !hasCargo}
+              title="QR-этикетки коробов WB: в коде полный $Ts, на печати — номер короба"
+              onClick={() => run(onPrintLabels)}
+            >
+              Печать этикеток
+            </button>
+          ) : null}
+          {isYm ? (
+            <button
+              type="button"
+              role="menuitem"
+              className="fbo-cargo-menu__item"
+              disabled={scanLoading || printingLabels}
+              title="Скачать ярлыки грузомест, созданные в кабинете Маркета, и отправить на печать"
+              onClick={() => run(onPrintYmLabels)}
+            >
+              Ярлыки Маркета
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function cargoContentMatchesQuery(line, query) {
+  return supplyItemMatchesQuery(
+    {
+      productName: line?.productName,
+      name: line?.productName,
+      sku: line?.sku,
+      barcode: line?.barcode || line?.productBarcode,
+    },
+    query
+  );
+}
+
+function cargoMatchesProductQuery(cargo, query) {
+  if (!normalizeProductSearchQuery(query)) return true;
+  return (cargo?.contents || []).some((line) => cargoContentMatchesQuery(line, query));
 }
 
 function fmtDt(iso) {
@@ -107,6 +315,7 @@ export function FboSupplyPacking({
   onBreakdownClick,
   onItemQuantitySaved,
   itemSearchQuery = '',
+  onItemSearchQueryChange,
   printHelperUrl = '',
   /** packing — обычная упаковка; express — приёмка+сборка+упаковка+этикетка за один скан */
   mode = 'packing',
@@ -117,9 +326,6 @@ export function FboSupplyPacking({
   deductStock = true,
 }) {
   const isExpress = mode === 'express';
-  const expressCollectPackOnly = expressProgressMode === FBO_SUPPLY_PROGRESS_MODE_COLLECT_PACK;
-  const expressNeedsPurchase =
-    isExpress && deductStock && expressProgressMode != null && !expressCollectPackOnly;
   const [scanLoading, setScanLoading] = useState(false);
   const { enabled: chestnyZnakEnabled } = useChestnyZnakEnabled();
   const [scanError, setScanError] = useState(null);
@@ -136,15 +342,32 @@ export function FboSupplyPacking({
   const [placementWarning, setPlacementWarning] = useState(null);
   const [overageConfirm, setOverageConfirm] = useState(null);
   const [overageConfirmBusy, setOverageConfirmBusy] = useState(false);
-  /** Экспресс: список номеров ГМ скрыт по умолчанию. */
-  const [expressCargoListOpen, setExpressCargoListOpen] = useState(false);
+  /** Экспресс: какие грузоместа раскрыты в списке. */
+  const [openExpressCargoIds, setOpenExpressCargoIds] = useState(() => new Set());
   const [categoryFilter, setCategoryFilter] = useState('');
   const [expressPurchases, setExpressPurchases] = useState([]);
   const [expressPurchasesLoading, setExpressPurchasesLoading] = useState(false);
   const [expressPurchasesError, setExpressPurchasesError] = useState(null);
   const [expressPurchaseId, setExpressPurchaseId] = useState('');
+  const [expressFocus, setExpressFocus] = useState(null);
+  const expressAddressIds = useMemo(() => {
+    const item = expressFocus?.item;
+    if (!isExpress || !item) return [];
+    const ids = [];
+    if (item.productId) ids.push(item.productId);
+    for (const component of item.kitComponents || []) {
+      if (component.productId) ids.push(component.productId);
+    }
+    return ids;
+  }, [isExpress, expressFocus]);
+  const expressAddresses = useProductAddresses(expressAddressIds, {
+    warehouseId: deductionWarehouseId,
+  });
   /** null — ещё не знаем; collect_pack — приёмка уже отдельно, закупка не нужна. */
   const [expressProgressMode, setExpressProgressMode] = useState(null);
+  const expressCollectPackOnly = expressProgressMode === FBO_SUPPLY_PROGRESS_MODE_COLLECT_PACK;
+  const expressNeedsPurchase =
+    isExpress && deductStock && expressProgressMode != null && !expressCollectPackOnly;
   const scanLoadingRef = useRef(false);
   const { printProductLabel, printing: labelPrinting, setError: setPrintHookError } =
     useProductLabelPrint(printHelperUrl);
@@ -161,11 +384,28 @@ export function FboSupplyPacking({
     [supplyItems, statsByItemId]
   );
 
+  const selectedExpressPurchase = useMemo(() => {
+    if (!isExpress || !expressNeedsPurchase || !expressPurchaseId) return null;
+    return expressPurchases.find((p) => String(p.id) === String(expressPurchaseId)) || null;
+  }, [isExpress, expressNeedsPurchase, expressPurchaseId, expressPurchases]);
+
+  const expressSupplierId = useMemo(() => {
+    const raw = selectedExpressPurchase?.supplier_id;
+    if (raw == null || raw === '') return null;
+    const n = Number(raw);
+    return Number.isFinite(n) ? n : null;
+  }, [selectedExpressPurchase]);
+
+  const supplierScopedItems = useMemo(() => {
+    if (!isExpress || expressSupplierId == null) return sortedSupplyItems;
+    return sortedSupplyItems.filter((it) => Number(it.supplierId) === expressSupplierId);
+  }, [isExpress, expressSupplierId, sortedSupplyItems]);
+
   const categoryOptions = useMemo(() => {
     if (!isExpress) return [];
     const map = new Map();
     let hasNone = false;
-    for (const it of sortedSupplyItems) {
+    for (const it of supplierScopedItems) {
       const id = it.productCategoryId;
       if (id == null) {
         hasNone = true;
@@ -182,10 +422,17 @@ export function FboSupplyPacking({
       opts.push({ value: NO_CATEGORY_VALUE, label: 'Без категории' });
     }
     return opts;
-  }, [isExpress, sortedSupplyItems]);
+  }, [isExpress, supplierScopedItems]);
+
+  useEffect(() => {
+    if (!categoryFilter) return;
+    if (!categoryOptions.some((opt) => opt.value === categoryFilter)) {
+      setCategoryFilter('');
+    }
+  }, [categoryFilter, categoryOptions]);
 
   const filteredSupplyItems = useMemo(() => {
-    let list = sortedSupplyItems;
+    let list = supplierScopedItems;
     if (isExpress && categoryFilter) {
       list = list.filter((it) => {
         if (categoryFilter === NO_CATEGORY_VALUE) return it.productCategoryId == null;
@@ -193,7 +440,7 @@ export function FboSupplyPacking({
       });
     }
     return filterSupplyItemsByQuery(list, itemSearchQuery);
-  }, [sortedSupplyItems, itemSearchQuery, isExpress, categoryFilter]);
+  }, [supplierScopedItems, itemSearchQuery, isExpress, categoryFilter]);
 
   /** Экспресс: только то, что ещё нужно отсканировать (план ≠ упаковано). */
   const expressPendingItems = useMemo(
@@ -205,7 +452,8 @@ export function FboSupplyPacking({
   );
 
   const itemSearchActive = Boolean(normalizeProductSearchQuery(itemSearchQuery));
-  const expressFilterActive = Boolean(categoryFilter) || itemSearchActive;
+  const expressSupplierFilterActive = isExpress && expressSupplierId != null;
+  const expressFilterActive = Boolean(categoryFilter) || itemSearchActive || expressSupplierFilterActive;
 
   const cargoUnits = packing?.cargoUnits || [];
   const ozonMeta = packing?.ozonMeta;
@@ -220,6 +468,17 @@ export function FboSupplyPacking({
       return Number(a.id) - Number(b.id);
     });
   }, [cargoUnits, activeCargoUnitId]);
+
+  const visibleCargoUnits = useMemo(() => {
+    if (!itemSearchActive) return sortedCargoUnits;
+    return sortedCargoUnits.filter((cargo) => cargoMatchesProductQuery(cargo, itemSearchQuery));
+  }, [sortedCargoUnits, itemSearchActive, itemSearchQuery]);
+
+  const expressCargoFeed = useMemo(() => {
+    const list = [...cargoUnits].sort((a, b) => Number(a.id) - Number(b.id));
+    if (!itemSearchActive) return list;
+    return list.filter((cargo) => cargoMatchesProductQuery(cargo, itemSearchQuery));
+  }, [cargoUnits, itemSearchActive, itemSearchQuery]);
 
   useEffect(() => {
     if (!isExpress) {
@@ -326,6 +585,15 @@ export function FboSupplyPacking({
     }
   }, [cargoUnits, activeCargoUnitId]);
 
+  useEffect(() => {
+    if (!isExpress || activeCargoUnitId == null) return;
+    const key = String(activeCargoUnitId);
+    setOpenExpressCargoIds((prev) => {
+      if (prev.size === 1 && prev.has(key)) return prev;
+      return new Set([key]);
+    });
+  }, [isExpress, activeCargoUnitId]);
+
   const sendExpressPrint = useCallback(
     async (printInfo) => {
       if (!printInfo?.productId) return;
@@ -399,6 +667,13 @@ export function FboSupplyPacking({
       if (!data?.statusReverted) {
         setScanMsg(data?.message || 'Готово');
       }
+      if (isExpress && data?.collect?.item) {
+        setExpressFocus({
+          item: data.collect.item,
+          label: data.action === 'kit_progress' ? 'Комплектующая' : 'Собрано и упаковано',
+          quantityInCargo: data.quantityInCargo ?? null,
+        });
+      }
       playEventSound(SOUND_EVENTS.scan_ok);
       if (isExpress && data?.action === 'kit_progress') {
         // Комплектующая принята — этикетка и упаковка после полного набора комплекта.
@@ -423,9 +698,14 @@ export function FboSupplyPacking({
   );
 
   const handleScan = useCallback(
-    async (raw, { allowOverage = false } = {}) => {
+    async (raw, { allowOverage = false, scanMode } = {}) => {
       const trimmed = (raw || '').trim();
       if (trimmed.length < 2 || scanLoadingRef.current) return;
+      const mode = scanMode === 'cargo' || scanMode === 'product'
+        ? scanMode
+        : newCargoMode
+          ? 'cargo'
+          : 'product';
       setScanError(null);
       setScanMsg(null);
       setWeightWarning(null);
@@ -436,7 +716,7 @@ export function FboSupplyPacking({
         const scanPayload = {
           barcode: trimmed,
           activeCargoUnitId,
-          scanMode: newCargoMode ? 'cargo' : 'product',
+          scanMode: mode,
           ...(allowOverage ? { allowOverage: true } : {}),
           ...(isExpress && expressPurchaseId && Number(expressPurchaseId) > 0
             ? { purchaseId: Number(expressPurchaseId) }
@@ -445,7 +725,7 @@ export function FboSupplyPacking({
         const data = isExpress
           ? await fboSuppliesApi.expressScan(supplyId, scanPayload)
           : await fboSuppliesApi.packingScan(supplyId, scanPayload);
-        await applyScanResult(data, { scannedAsNewCargo: newCargoMode });
+        await applyScanResult(data, { scannedAsNewCargo: mode === 'cargo' });
       } catch (e) {
         playEventSound(SOUND_EVENTS.scan_error);
         const payload = e.response?.data || {};
@@ -453,7 +733,7 @@ export function FboSupplyPacking({
         if (
           (payload.code === 'CARGO_BARCODE_IS_PRODUCT' ||
             payload.code === 'PRODUCT_SCANNED_WITHOUT_CARGO') &&
-          newCargoMode
+          mode === 'cargo'
         ) {
           setNewCargoMode(false);
         }
@@ -743,6 +1023,13 @@ export function FboSupplyPacking({
   const isYm = marketplace === 'ym' || marketplace === 'yandex';
   const activeWeightWarning =
     weightWarning || (activeCargo ? cargoWeightExceededMessage(activeCargo) : null);
+  useToastMessage(scanError ? humanizeWbCargoQrInText(scanError) : '', 'error');
+  useToastMessage(placementWarning, 'warning');
+  useToastMessage(!scanError ? activeWeightWarning : '', 'warning');
+  useToastMessage(ozonMeta?.cargoCountWarning, 'warning');
+  useToastMessage(ozonMeta?.filledCargoWarning, 'warning');
+  useToastMessage(ozonMeta?.error ? `Ozon: ${ozonMeta.error}` : '', 'warning');
+  useToastMessage(scanMsg && !scanError ? humanizeWbCargoQrInText(scanMsg) : '', 'success');
   const activePlacementSummary =
     isOzon && activeCargo ? cargoPlacementSummary(activeCargo.contents) : null;
 
@@ -756,18 +1043,15 @@ export function FboSupplyPacking({
 
   return (
     <div className={`fbo-packing${isExpress ? ' fbo-packing--express' : ''}`}>
-      {isExpress ? (
+      {isExpress && expressCollectPackOnly ? (
         <p className="fbo-packing-hint" style={{ marginBottom: 12 }}>
-          {expressCollectPackOnly
-            ? 'Экспресс: отсканируйте грузоместо, затем товар — сборка, упаковка в активное ГМ и печать этикетки. Приёмка уже выполнена отдельно, закупку выбирать не нужно.'
-            : 'Экспресс: выберите закупку, отсканируйте грузоместо, затем товар — за один скан приёмка по этой закупке, сборка, упаковка в активное ГМ и печать этикетки. Если товар уже принят на склад, закупка не нужна. Комплекты можно собирать по комплектующим.'}
+          Экспресс: отсканируйте грузоместо, затем товар — сборка, упаковка в активное ГМ и печать
+          этикетки. Приёмка уже выполнена отдельно, закупку выбирать не нужно.
         </p>
       ) : null}
-      {isExpress ? (
-        <div className="fbo-express-filters" style={{ maxWidth: 720 }}>
-          {expressNeedsPurchase ? (
-            <label className="fbo-collect-category-filter" style={{ flex: '1 1 280px' }}>
-              <span className="muted-hint">Закупка, если товара ещё нет на складе</span>
+      {isExpress && expressNeedsPurchase ? (
+        <div className="fbo-express-filters">
+          <label className="fbo-collect-category-filter" style={{ flex: '1 1 280px' }}>
               <select
                 className="form-select form-select-sm"
                 value={expressPurchaseId}
@@ -786,35 +1070,14 @@ export function FboSupplyPacking({
               </select>
               {expressPurchasesError ? (
                 <span className="text-danger small">{expressPurchasesError}</span>
-              ) : !expressPurchasesLoading && expressPurchases.length === 0 ? (
-                <span className="muted-hint small">
-                  Нет открытых закупок с остатком
-                  {deductionWarehouseId ? ' на складе списания поставки' : ''}
-                </span>
               ) : null}
-            </label>
-          ) : null}
-          <label className="fbo-collect-category-filter">
-            <span className="muted-hint">Категория</span>
-            <select
-              className="form-select form-select-sm"
-              value={categoryFilter}
-              onChange={(e) => setCategoryFilter(e.target.value)}
-              aria-label="Фильтр по категории в экспрессе"
-            >
-              <option value="">Все категории</option>
-              {categoryOptions.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
           </label>
         </div>
       ) : null}
+      {isExpress ? null : (
       <div className="fbo-packing-scan">
         <BarcodeScanField
-          id={isExpress ? 'fbo-express-barcode' : 'fbo-packing-barcode'}
+          id="fbo-packing-barcode"
           label="Штрихкод"
           className="form-control"
           formClassName="fbo-packing-scan-row warehouse-ops-scan-form warehouse-ops-scan-form--no-btn"
@@ -822,12 +1085,8 @@ export function FboSupplyPacking({
             newCargoMode
               ? 'Штрихкод грузоместа (коробки / паллеты), не товара'
               : !activeCargoUnitId
-                ? isExpress
-                  ? 'Сначала грузоместо, затем товар'
-                  : 'Сначала штрихкод грузоместа, затем товар внутрь'
-                : isExpress
-                  ? 'Товар в активное грузоместо (сборка + упаковка)'
-                  : 'Товар в активное грузоместо'
+                ? 'Сначала штрихкод грузоместа, затем товар внутрь'
+                : 'Товар в активное грузоместо'
           }
           loading={scanLoading || labelPrinting}
           disabled={scanLoading || labelPrinting}
@@ -835,21 +1094,7 @@ export function FboSupplyPacking({
           debounceMs={80}
           onScan={handleScan}
           hint={
-            isExpress ? (
-              expressCollectPackOnly ? (
-                <>
-                  Отсканируйте <strong>грузоместо</strong>, затем <strong>товар</strong> или{' '}
-                  <strong>комплектующую</strong>: сборка + упаковка + этикетка. Приёмка в этом режиме не
-                  выполняется.
-                </>
-              ) : (
-                <>
-                  Отсканируйте <strong>грузоместо</strong>, затем <strong>товар</strong> или{' '}
-                  <strong>комплектующую</strong>: сборка + упаковка + этикетка. Закупка нужна только если
-                  товара ещё нет на складе.
-                </>
-              )
-            ) : isOzon ? (
+            isOzon ? (
               <>
                 Создайте грузоместа кнопкой <strong>«Короб на Ozon»</strong> или{' '}
                 <strong>«Паллета на Ozon»</strong> (сразу несколько — поле <strong>«Кол-во»</strong>), либо
@@ -889,112 +1134,102 @@ export function FboSupplyPacking({
             )
           }
         >
-          <Button
-            type="button"
-            variant={newCargoMode ? 'primary' : 'secondary'}
-            disabled={scanLoading || creatingOnOzon}
-            onClick={handleNewCargoMode}
-            title="Добавить или переключить грузоместо по скану коробки"
-          >
-            {newCargoMode ? 'Отмена' : 'Новое грузоместо'}
-          </Button>
-          {isOzon ? (
-            <>
-              <span className="fbo-ozon-create-opts">
-                <label className="fbo-ozon-create-opts__count" title="Сколько грузомест создать на Ozon за раз">
-                  Кол-во
-                  <input
-                    type="number"
-                    min={1}
-                    max={OZON_CARGO_CREATE_MAX}
-                    step={1}
-                    value={ozonCreateCount}
-                    disabled={Boolean(creatingOnOzon)}
-                    onChange={(e) => setOzonCreateCount(e.target.value.replace(/[^\d]/g, ''))}
-                  />
-                </label>
-                <label className="fbo-ozon-create-opts__print" title="После создания сразу получить этикетки новых грузомест и отправить на печать">
-                  <input
-                    type="checkbox"
-                    checked={ozonCreatePrint}
-                    disabled={Boolean(creatingOnOzon)}
-                    onChange={(e) => setOzonCreatePrint(e.target.checked)}
-                  />
-                  печать этикеток
-                </label>
-              </span>
-              <Button
-                type="button"
-                variant="secondary"
-                disabled={scanLoading || creatingOnOzon || syncingFromOzon || printingLabels}
-                onClick={() => handleCreateOnOzon('box')}
-                title="Создать пустые коробки на Ozon (указанное кол-во) и добавить в сборку"
-              >
-                {creatingOnOzon === 'box' ? 'Ozon…' : 'Короб на Ozon'}
-              </Button>
-              <Button
-                type="button"
-                variant="secondary"
-                disabled={scanLoading || creatingOnOzon || syncingFromOzon || printingLabels}
-                onClick={() => handleCreateOnOzon('pallet')}
-                title="Создать пустые паллеты на Ozon (указанное кол-во) и добавить в сборку"
-              >
-                {creatingOnOzon === 'pallet' ? 'Ozon…' : 'Паллета на Ozon'}
-              </Button>
-              <Button
-                type="button"
-                variant="secondary"
-                disabled={scanLoading || creatingOnOzon || syncingFromOzon || printingLabels}
-                onClick={handleSyncFromOzon}
-                title="Подтянуть все короба и ТГМ из Ozon (включая привязанные к транспортным грузоместам)"
-              >
-                {syncingFromOzon ? 'Синхр…' : 'Подтянуть из Ozon'}
-              </Button>
-              <Button
-                type="button"
-                variant="secondary"
-                disabled={scanLoading || creatingOnOzon || printingLabels || !cargoUnits.length}
-                onClick={handlePrintAllCargoLabels}
-                title="Скачать этикетки всех грузомест и отправить на печать"
-              >
-                {printingLabels ? 'Этикетки…' : 'Печать этикеток'}
-              </Button>
-            </>
-          ) : null}
-          {isWb ? (
+          <CargoActionsMenu
+            isOzon={isOzon}
+            isWb={isWb}
+            isYm={isYm}
+            scanLoading={scanLoading}
+            creatingOnOzon={creatingOnOzon}
+            syncingFromOzon={syncingFromOzon}
+            printingLabels={printingLabels}
+            hasCargo={cargoUnits.length > 0}
+            ozonCreateCount={ozonCreateCount}
+            onOzonCreateCountChange={setOzonCreateCount}
+            ozonCreatePrint={ozonCreatePrint}
+            onOzonCreatePrintChange={setOzonCreatePrint}
+            onCreateOnOzon={handleCreateOnOzon}
+            onSyncFromOzon={handleSyncFromOzon}
+            onPrintLabels={handlePrintAllCargoLabels}
+            onPrintYmLabels={handlePrintYmLabels}
+          />
+          <div className="fbo-packing-scan-actions">
+            <Button
+              type="button"
+              variant={newCargoMode ? 'primary' : 'secondary'}
+              disabled={scanLoading || creatingOnOzon}
+              onClick={handleNewCargoMode}
+              title="Добавить или переключить грузоместо по скану коробки"
+            >
+              {newCargoMode ? 'Отмена' : 'Новое грузоместо'}
+            </Button>
             <Button
               type="button"
               variant="secondary"
-              disabled={scanLoading || printingLabels || !cargoUnits.length}
-              onClick={handlePrintAllCargoLabels}
-              title="QR-этикетки коробов WB: в коде полный $Ts, на печати — номер короба"
+              disabled={scanLoading}
+              onClick={() => setRemoveModalOpen(true)}
             >
-              {printingLabels ? 'Этикетки…' : 'Печать этикеток'}
+              Убрать товар
             </Button>
-          ) : null}
-          {isYm ? (
-            <Button
-              type="button"
-              variant="secondary"
-              disabled={scanLoading || printingLabels}
-              onClick={handlePrintYmLabels}
-              title="Скачать ярлыки грузомест, созданные в кабинете Маркета, и отправить на печать"
-            >
-              {printingLabels ? 'Ярлыки…' : 'Ярлыки Маркета'}
-            </Button>
-          ) : null}
-          <Button
-            type="button"
-            variant="secondary"
-            disabled={scanLoading}
-            onClick={() => setRemoveModalOpen(true)}
-          >
-            Убрать товар
-          </Button>
+          </div>
         </BarcodeScanField>
       </div>
+      )}
 
-      {activeCargo ? (
+      {isExpress ? (
+        <div className="fbo-express-toolbar fbo-packing-scan-row">
+          <CargoActionsMenu
+            isOzon={isOzon}
+            isWb={isWb}
+            isYm={isYm}
+            scanLoading={scanLoading}
+            creatingOnOzon={creatingOnOzon}
+            syncingFromOzon={syncingFromOzon}
+            printingLabels={printingLabels}
+            hasCargo={cargoUnits.length > 0}
+            ozonCreateCount={ozonCreateCount}
+            onOzonCreateCountChange={setOzonCreateCount}
+            ozonCreatePrint={ozonCreatePrint}
+            onOzonCreatePrintChange={setOzonCreatePrint}
+            onCreateOnOzon={handleCreateOnOzon}
+            onSyncFromOzon={handleSyncFromOzon}
+            onPrintLabels={handlePrintAllCargoLabels}
+            onPrintYmLabels={handlePrintYmLabels}
+          />
+          <div className="fbo-express-filters__pair fbo-express-filters__pair--toolbar">
+            <label className="fbo-collect-category-filter">
+              <span className="muted-hint">Категория</span>
+              <select
+                className="form-select form-select-sm"
+                value={categoryFilter}
+                onChange={(e) => setCategoryFilter(e.target.value)}
+                aria-label="Фильтр по категории в экспрессе"
+              >
+                <option value="">Все категории</option>
+                {categoryOptions.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="fbo-collect-search-filter">
+              <span className="muted-hint">Поиск</span>
+              <input
+                type="search"
+                className="form-control form-control-sm"
+                value={itemSearchQuery}
+                onChange={(e) => onItemSearchQueryChange?.(e.target.value)}
+                placeholder="Название, артикул или штрихкод"
+                autoComplete="off"
+                spellCheck={false}
+                aria-label="Поиск товаров в экспрессе"
+              />
+            </label>
+          </div>
+        </div>
+      ) : null}
+
+      {activeCargo && !isExpress ? (
         <div
           className={`fbo-packing-active alert ${
             activeCargo.weightExceeded ? 'alert-warning' : 'alert-info'
@@ -1022,107 +1257,53 @@ export function FboSupplyPacking({
             )
           </span>
         </div>
-      ) : (
-        <div className="fbo-packing-active alert alert-warning">
-          {isOzon
-            ? 'Нет активного грузоместа — нажмите «Новое грузоместо» и отсканируйте коробку.'
-            : 'Нет активного грузоместа — отсканируйте коробку или нажмите «Новое грузоместо».'}
-          {isExpress ? ' Затем сканируйте товар для экспресс-упаковки.' : ''}
-        </div>
-      )}
+      ) : null}
 
       {scanLoading ? (
         <div className="alert alert-info" role="status">
           Сканирование…
         </div>
       ) : null}
-      {scanError && (
-        <div className="alert alert-danger">{humanizeWbCargoQrInText(scanError)}</div>
-      )}
-      {placementWarning ? (
-        <div className="alert alert-warning">{placementWarning}</div>
-      ) : null}
-      {activeWeightWarning && !scanError ? (
-        <div className="alert alert-warning">{activeWeightWarning}</div>
-      ) : null}
-      {scanMsg && !scanError && (
-        <div className="alert alert-success">{humanizeWbCargoQrInText(scanMsg)}</div>
-      )}
-
-      {ozonMeta?.cargoCountWarning ? (
-        <div className="alert alert-warning">{ozonMeta.cargoCountWarning}</div>
-      ) : null}
-      {ozonMeta?.filledCargoWarning ? (
-        <div className="alert alert-warning">{ozonMeta.filledCargoWarning}</div>
-      ) : null}
-      {ozonMeta?.error ? (
-        <div className="alert alert-warning">Ozon: {ozonMeta.error}</div>
-      ) : null}
-
-      <div className="fbo-items-toolbar">
-        <h4 className="fbo-packing-section-title" style={{ margin: 0, flex: 1 }}>
-          Грузоместа ({cargoUnits.length})
-          {isExpress && activeCargo?.barcode ? (
-            <span
-              className="text-muted fw-normal"
-              style={{ fontSize: 13, marginLeft: 8 }}
-              title={activeCargo.barcode}
-            >
-              активное: {formatCargoBarcodeLabel(activeCargo.barcode)}
-            </span>
-          ) : null}
-        </h4>
-        {isExpress && cargoUnits.length > 0 ? (
-          <Button
-            variant="secondary"
-            size="small"
-            onClick={() => setExpressCargoListOpen((v) => !v)}
-            title={expressCargoListOpen ? 'Скрыть номера коробок' : 'Показать все грузоместа'}
-          >
-            {expressCargoListOpen ? 'Скрыть номера' : `Номера ГМ (${cargoUnits.length})`}
-          </Button>
-        ) : null}
-      </div>
 
       {isExpress ? (
         <>
-          {cargoUnits.length === 0 ? (
-            <p className="text-muted">
-              {isOzon
-                ? 'Пока нет грузомест — нажмите «Новое грузоместо» и отсканируйте коробку.'
-                : 'Пока нет грузомест — отсканируйте штрихкод коробки или нажмите «Новое грузоместо».'}
-            </p>
-          ) : expressCargoListOpen ? (
-            <div className="fbo-express-cargo-switch" role="list">
-              {sortedCargoUnits.map((cargo) => {
-                const isActive = String(cargo.id) === String(activeCargoUnitId);
-                return (
-                  <button
-                    key={cargo.id}
-                    type="button"
-                    role="listitem"
-                    className={[
-                      'fbo-express-cargo-chip',
-                      isActive ? 'fbo-express-cargo-chip--active' : '',
-                      cargo.weightExceeded ? 'fbo-express-cargo-chip--overweight' : '',
-                    ]
-                      .filter(Boolean)
-                      .join(' ')}
-                    onClick={() => handleSelectCargo(cargo.id)}
-                    title={cargo.barcode}
-                  >
-                    <strong>{formatCargoBarcodeLabel(cargo.barcode)}</strong>
-                    <span className="text-muted">
-                      {cargo.cargoKind === 'pallet' ? 'паллета' : 'короб'} · {cargo.totalQuantity ?? 0} шт.
-                    </span>
-                    {isActive ? <span className="badge bg-primary">активно</span> : null}
-                  </button>
-                );
-              })}
-            </div>
-          ) : null}
-
           <div className="fbo-express-columns">
+            <div className="fbo-express-side">
+            <div className="assembly-next fbo-express-focus" aria-live="polite">
+              <div className="assembly-hint-card assembly-hint-card--readable">
+                <div className="fbo-express-focus__scan">
+                  <BarcodeScanField
+                    id="fbo-express-barcode"
+                    placeholder="Отсканируйте штрихкод товара"
+                    className="assembly-scan-input"
+                    formClassName="fbo-express-focus__scan-form fbo-collect-scan-form warehouse-ops-scan-form warehouse-ops-scan-form--no-btn"
+                    loading={scanLoading || labelPrinting}
+                    disabled={scanLoading || labelPrinting}
+                    enableGlobalCapture
+                    autoFocus={Boolean(activeCargoUnitId)}
+                    debounceMs={80}
+                    onScan={(code) => handleScan(code, { scanMode: 'product' })}
+                  />
+                </div>
+                <div className="assembly-next__label">
+                  <span>{expressFocus?.label || 'Товар'}</span>
+                </div>
+                <CollectItemDetails
+                  item={expressFocus?.item || EMPTY_EXPRESS_FOCUS_ITEM}
+                  addresses={expressAddresses}
+                  onPrint={(it) => {
+                    if (!it?.productId) return;
+                    printProductLabel(it.productId, {
+                      copies: 1,
+                      marketplace: marketplace || undefined,
+                    });
+                  }}
+                  printingId={labelPrinting ? expressFocus?.item?.id : null}
+                  printing={labelPrinting}
+                  packedInCargo={expressFocus?.quantityInCargo ?? '—'}
+                />
+              </div>
+            </div>
             <section className="fbo-express-col fbo-express-col--pending">
               <h4 className="fbo-packing-section-title">
                 К скану
@@ -1134,7 +1315,7 @@ export function FboSupplyPacking({
                 </span>
               </h4>
               <div className="table-responsive fbo-express-col__scroll">
-                <table className="table table-sm table-hover mb-0">
+                <table className="table table-sm table-hover mb-0 fbo-express-pending-table">
                   <thead>
                     <tr>
                       <th>Название</th>
@@ -1147,11 +1328,13 @@ export function FboSupplyPacking({
                     {expressPendingItems.length === 0 ? (
                       <tr>
                         <td colSpan={4} className="text-muted text-center py-3">
-                          {expressFilterActive
-                            ? 'Ничего не найдено'
-                            : filteredSupplyItems.length === 0
-                              ? 'Нет строк'
-                              : 'Всё упаковано'}
+                          {filteredSupplyItems.length === 0
+                            ? expressSupplierFilterActive && !categoryFilter && !itemSearchActive
+                              ? 'Нет товаров этого поставщика'
+                              : expressFilterActive
+                                ? 'Ничего не найдено'
+                                : 'Нет строк'
+                            : 'Всё упаковано'}
                         </td>
                       </tr>
                     ) : null}
@@ -1159,10 +1342,14 @@ export function FboSupplyPacking({
                       const stat = statsByItemId.get(String(it.id));
                       const planned = stat?.planned ?? it.quantity ?? 0;
                       const packed = stat?.packed ?? 0;
-                      const left = Math.max(0, planned - packed);
                       return (
                         <tr key={it.id}>
-                          <td>{it.productName || it.name || '—'}</td>
+                          <td
+                            className="fbo-express-pending-name"
+                            title={it.productName || it.name || ''}
+                          >
+                            {it.productName || it.name || '—'}
+                          </td>
                           <td>{it.sku || '—'}</td>
                           <td>{it.barcode || '—'}</td>
                           <td>
@@ -1183,7 +1370,6 @@ export function FboSupplyPacking({
                                 })
                               }
                             />
-                            <span className="fbo-express-left-qty text-muted">ещё {left}</span>
                           </td>
                         </tr>
                       );
@@ -1192,133 +1378,230 @@ export function FboSupplyPacking({
                 </table>
               </div>
             </section>
+            </div>
 
-            <section className="fbo-express-col fbo-express-col--cargo">
-              <h4 className="fbo-packing-section-title">
-                Состав ГМ
-                {activeCargo ? (
+            <div className="fbo-express-side">
+            <div className="fbo-express-cargo-scan">
+              <BarcodeScanField
+                id="fbo-express-cargo-barcode"
+                label="Грузоместо"
+                placeholder="Штрихкод коробки или паллеты"
+                className="assembly-scan-input"
+                formClassName="fbo-express-cargo-scan__form fbo-collect-scan-form warehouse-ops-scan-form warehouse-ops-scan-form--no-btn"
+                loading={scanLoading || labelPrinting}
+                disabled={scanLoading || labelPrinting}
+                autoFocus={!activeCargoUnitId}
+                debounceMs={80}
+                onScan={(code) => handleScan(code, { scanMode: 'cargo' })}
+              />
+            </div>
+            <div className="fbo-express-cargo-head">
+              <h4 className="fbo-packing-section-title" style={{ margin: 0, flex: 1 }}>
+                Грузоместа ({cargoUnits.length})
+                {activeCargo?.barcode ? (
                   <span
                     className="text-muted fw-normal"
                     style={{ fontSize: 13, marginLeft: 8 }}
                     title={activeCargo.barcode}
                   >
-                    {formatCargoBarcodeLabel(activeCargo.barcode)} · {activeCargo.totalQuantity ?? 0} шт.
+                    активное: {formatCargoBarcodeLabel(activeCargo.barcode)}
                   </span>
                 ) : null}
               </h4>
-              {!activeCargo ? (
-                <p className="text-muted">Нет активного грузоместа.</p>
-              ) : (
-                <div className="fbo-express-col__scroll">
-                  <div className="fbo-express-cargo-meta">
-                    <FboCargoUnitKind
-                      supplyId={supplyId}
-                      cargo={activeCargo}
-                      onPackingChange={handlePackingChange}
-                    />
-                    <FboCargoBarcodeEdit
-                      supplyId={supplyId}
-                      cargo={activeCargo}
-                      onPackingChange={handlePackingChange}
-                    />
-                    {(isOzon || isWb) && activeCargo.barcode ? (
-                      <Button
-                        variant="secondary"
-                        size="small"
-                        disabled={printingLabels}
-                        onClick={(e) => handlePrintCargoLabels([activeCargo.barcode], e)}
-                        title="Печать этикетки грузоместа"
+            </div>
+            {cargoUnits.length === 0 ? (
+              <p className="text-muted" style={{ margin: 0 }}>
+                Пока нет грузомест — отсканируйте штрихкод коробки в поле «Грузоместо».
+              </p>
+            ) : expressCargoFeed.length === 0 ? (
+              <p className="text-muted" style={{ margin: 0 }}>
+                Нет грузомест с этим товаром.
+              </p>
+            ) : (
+              <div className="assembly-collected fbo-express-cargo-feed">
+                <div className="assembly-feed" aria-label="Грузоместа">
+                  {expressCargoFeed.map((cargo) => {
+                    const cargoKey = String(cargo.id);
+                    const open = openExpressCargoIds.has(cargoKey);
+                    const isActive = cargoKey === String(activeCargoUnitId);
+                    const lines = itemSearchActive
+                      ? (cargo.contents || []).filter((line) =>
+                          cargoContentMatchesQuery(line, itemSearchQuery)
+                        )
+                      : cargo.contents || [];
+                    const toggleCargo = () => {
+                      setOpenExpressCargoIds((prev) =>
+                        prev.size === 1 && prev.has(cargoKey) ? new Set() : new Set([cargoKey])
+                      );
+                      handleSelectCargo(cargo.id);
+                    };
+                    return (
+                      <article
+                        key={cargo.id}
+                        className={[
+                          'assembly-feed__item',
+                          open ? 'assembly-feed__item--open' : '',
+                          isActive ? 'fbo-express-cargo-feed__item--active' : '',
+                          cargo.weightExceeded ? 'fbo-express-cargo-feed__item--over' : '',
+                        ]
+                          .filter(Boolean)
+                          .join(' ')}
                       >
-                        Этикетка
-                      </Button>
-                    ) : null}
-                    <Button
-                      variant="secondary"
-                      size="small"
-                      onClick={(e) => handleDeleteCargo(activeCargo.id, e)}
-                    >
-                      Удалить ГМ
-                    </Button>
-                  </div>
-                  {(activeCargo.contents || []).length === 0 ? (
-                    <p className="text-muted small mb-0">Пусто — отсканируйте товары.</p>
-                  ) : (
-                    <div className="table-responsive">
-                      <table className="table table-sm fbo-cargo-items-table mb-0">
-                        <thead>
-                          <tr>
-                            <th>Товар</th>
-                            <th>Артикул</th>
-                            <th className="text-end">Кол-во</th>
-                            {isOzon ? <th>Размещение</th> : null}
-                            <th>Срок годности</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {(activeCargo.contents || []).map((line) => (
-                            <tr key={line.id}>
-                              <td>{line.productName || line.sku || '—'}</td>
-                              <td>{line.sku || '—'}</td>
-                              <td className="text-end">
-                                <strong>{line.quantity}</strong>
-                              </td>
-                              {isOzon ? (
-                                <td className="fbo-cargo-items-table__meta">
-                                  <span
-                                    className={`badge ${
-                                      placementKindLabel(line) === 'Сортируемый'
-                                        ? 'bg-info text-dark'
-                                        : placementKindLabel(line) === 'Несортируемый'
-                                          ? 'bg-secondary'
-                                          : 'bg-light text-dark border'
-                                    }`}
-                                  >
-                                    {placementKindLabel(line)}
-                                  </span>
-                                  <FboCargoContentMeta
-                                    supplyId={supplyId}
-                                    line={line}
-                                    marketplace={marketplace}
-                                    onPackingChange={handlePackingChange}
-                                    variant="inline"
-                                    showZone
-                                    showExpiry={false}
-                                  />
-                                </td>
+                        <div
+                          className="assembly-feed__summary"
+                          role="button"
+                          tabIndex={0}
+                          aria-expanded={open}
+                          title={open ? 'Свернуть грузоместо' : 'Раскрыть грузоместо'}
+                          onClick={toggleCargo}
+                          onKeyDown={(e) => {
+                            if (e.key !== 'Enter' && e.key !== ' ') return;
+                            e.preventDefault();
+                            toggleCargo();
+                          }}
+                        >
+                          <div className="assembly-feed__head">
+                            <span className="assembly-feed__line" title={cargo.barcode}>
+                              {formatCargoBarcodeLabel(cargo.barcode)}
+                            </span>
+                            <span className="text-muted">
+                              {cargo.cargoKind === 'pallet' ? 'паллета' : 'короб'}
+                            </span>
+                            {isActive ? <span className="badge bg-primary">активно</span> : null}
+                          </div>
+                          <div className="fbo-express-cargo-total">
+                            <span className="fbo-express-cargo-total__label">Итого</span>
+                            <strong className="fbo-express-cargo-total__qty">
+                              {cargo.totalQuantity ?? 0}
+                            </strong>
+                            {(cargo.totalVolumeL > 0 || cargo.totalWeightG > 0) ? (
+                              <span className="fbo-express-cargo-total__meta">
+                                {fmtVolumeL(cargo.totalVolumeL)} · {cargoWeightSummary(cargo)}
+                              </span>
+                            ) : null}
+                          </div>
+                        </div>
+                        {open ? (
+                          <div className="assembly-feed__card fbo-express-cargo-feed__card">
+                            <div className="fbo-express-cargo-meta">
+                              <FboCargoUnitKind
+                                supplyId={supplyId}
+                                cargo={cargo}
+                                onPackingChange={handlePackingChange}
+                              />
+                              <FboCargoBarcodeEdit
+                                supplyId={supplyId}
+                                cargo={cargo}
+                                onPackingChange={handlePackingChange}
+                              />
+                              {(isOzon || isWb) && cargo.barcode ? (
+                                <Button
+                                  variant="secondary"
+                                  size="small"
+                                  disabled={printingLabels}
+                                  onClick={(e) => handlePrintCargoLabels([cargo.barcode], e)}
+                                  title="Печать этикетки грузоместа"
+                                >
+                                  Этикетка
+                                </Button>
                               ) : null}
-                              <td className="fbo-cargo-items-table__meta">
-                                <FboCargoContentMeta
-                                  supplyId={supplyId}
-                                  line={line}
-                                  marketplace={marketplace}
-                                  onPackingChange={handlePackingChange}
-                                  variant="inline"
-                                  showZone={false}
-                                  showExpiry
-                                />
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                        <tfoot>
-                          <tr className="fbo-cargo-items-table__totals">
-                            <td colSpan={isOzon ? 3 : 2} className="text-end">
-                              <strong>Итого</strong>
-                            </td>
-                            <td className="text-end">
-                              <strong>{activeCargo.totalQuantity ?? 0}</strong>
-                            </td>
-                            <td colSpan={isOzon ? 2 : 1} className="text-muted">
-                              {fmtVolumeL(activeCargo.totalVolumeL)} · {cargoWeightSummary(activeCargo)}
-                            </td>
-                          </tr>
-                        </tfoot>
-                      </table>
-                    </div>
-                  )}
+                              {isActive ? (
+                                <Button
+                                  variant="secondary"
+                                  size="small"
+                                  disabled={scanLoading}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setRemoveModalOpen(true);
+                                  }}
+                                >
+                                  Убрать товар
+                                </Button>
+                              ) : null}
+                              <Button
+                                variant="secondary"
+                                size="small"
+                                onClick={(e) => handleDeleteCargo(cargo.id, e)}
+                              >
+                                Удалить ГМ
+                              </Button>
+                            </div>
+                            {lines.length === 0 ? (
+                              <p className="text-muted small mb-0">
+                                {itemSearchActive
+                                  ? 'В этом грузоместе нет такого товара.'
+                                  : 'Пусто — отсканируйте товары.'}
+                              </p>
+                            ) : (
+                              <div className="table-responsive">
+                                <table className="table table-sm fbo-cargo-items-table mb-0">
+                                  <thead>
+                                    <tr>
+                                      <th>Товар</th>
+                                      <th>Артикул</th>
+                                      <th className="text-end">Кол-во</th>
+                                      {isOzon ? <th>Размещение</th> : null}
+                                      <th>Срок годности</th>
+                                    </tr>
+                                  </thead>
+                                  <tbody>
+                                    {lines.map((line) => (
+                                      <tr key={line.id}>
+                                        <td>{line.productName || line.sku || '—'}</td>
+                                        <td>{line.sku || '—'}</td>
+                                        <td className="text-end">
+                                          <strong>{line.quantity}</strong>
+                                        </td>
+                                        {isOzon ? (
+                                          <td className="fbo-cargo-items-table__meta">
+                                            <span
+                                              className={`badge ${
+                                                placementKindLabel(line) === 'Сортируемый'
+                                                  ? 'bg-info text-dark'
+                                                  : placementKindLabel(line) === 'Несортируемый'
+                                                    ? 'bg-secondary'
+                                                    : 'bg-light text-dark border'
+                                              }`}
+                                            >
+                                              {placementKindLabel(line)}
+                                            </span>
+                                            <FboCargoContentMeta
+                                              supplyId={supplyId}
+                                              line={line}
+                                              marketplace={marketplace}
+                                              onPackingChange={handlePackingChange}
+                                              variant="inline"
+                                              showZone
+                                              showExpiry={false}
+                                            />
+                                          </td>
+                                        ) : null}
+                                        <td className="fbo-cargo-items-table__meta">
+                                          <FboCargoContentMeta
+                                            supplyId={supplyId}
+                                            line={line}
+                                            marketplace={marketplace}
+                                            onPackingChange={handlePackingChange}
+                                            variant="inline"
+                                            showZone={false}
+                                            showExpiry
+                                          />
+                                        </td>
+                                      </tr>
+                                    ))}
+                                  </tbody>
+                                </table>
+                              </div>
+                            )}
+                          </div>
+                        ) : null}
+                      </article>
+                    );
+                  })}
                 </div>
-              )}
-            </section>
+              </div>
+            )}
+            </div>
           </div>
 
           {isOzon ? (
@@ -1332,7 +1615,11 @@ export function FboSupplyPacking({
           ) : null}
         </>
       ) : (
-        <>
+        <div className="fbo-packing-work">
+        <div className="fbo-packing-work__cargo">
+          <h4 className="fbo-packing-section-title">
+            Грузоместа ({cargoUnits.length})
+          </h4>
           <p className="fbo-packing-hint" style={{ marginTop: 4 }}>
             {marketplace === 'wb'
               ? 'Формат WB: баркод, кол-во, ШК короба (номер), ШК для печати (QR $Ts), срок годности.'
@@ -1344,16 +1631,18 @@ export function FboSupplyPacking({
                 ? 'Пока нет грузомест — нажмите «Новое грузоместо» и отсканируйте коробку.'
                 : 'Пока нет грузомест — отсканируйте штрихкод коробки или нажмите «Новое грузоместо».'}
             </p>
+          ) : visibleCargoUnits.length === 0 ? (
+            <p className="text-muted">Нет грузомест с этим товаром.</p>
           ) : (
             <div className="fbo-cargo-list">
-              {sortedCargoUnits.map((cargo) => {
+              {visibleCargoUnits.map((cargo) => {
                 const isActive = String(cargo.id) === String(activeCargoUnitId);
                 return (
                   <div
                     key={cargo.id}
                     className={[
                       'fbo-cargo-card',
-                      isActive ? 'fbo-cargo-card--active' : 'fbo-cargo-card--collapsed',
+                      isActive ? 'fbo-cargo-card--active' : '',
                       cargo.weightExceeded ? 'fbo-cargo-card--overweight' : '',
                     ]
                       .filter(Boolean)
@@ -1414,7 +1703,6 @@ export function FboSupplyPacking({
                         Удалить
                       </Button>
                     </div>
-                    {isActive ? (
                       <div className="fbo-cargo-card__body">
                         <FboCargoUnitKind
                           supplyId={supplyId}
@@ -1428,11 +1716,6 @@ export function FboSupplyPacking({
                           onPackingChange={handlePackingChange}
                           onClick={(e) => e.stopPropagation()}
                         />
-                        {cargo.weightExceeded ? (
-                          <div className="alert alert-warning py-2 px-3 small mb-2">
-                            {cargoWeightExceededMessage(cargo)}
-                          </div>
-                        ) : null}
                         {(cargo.contents || []).length === 0 ? (
                           <p className="text-muted small mb-0">Пусто — отсканируйте товары.</p>
                         ) : (
@@ -1522,7 +1805,6 @@ export function FboSupplyPacking({
                           </div>
                         )}
                       </div>
-                    ) : null}
                   </div>
                 );
               })}
@@ -1538,12 +1820,11 @@ export function FboSupplyPacking({
               disabled={scanLoading || creatingOnOzon || syncingFromOzon || printingLabels}
             />
           ) : null}
+        </div>
 
-          <h4 className="fbo-packing-section-title" style={{ marginTop: 20 }}>
-            Товары поставки
-            <span className="text-muted fw-normal" style={{ fontSize: 13, marginLeft: 8 }}>
-              не собранные сверху
-            </span>
+        <div className="fbo-packing-work__items">
+          <h4 className="fbo-packing-section-title">
+            Товары
             {itemSearchActive ? (
               <span className="text-muted fw-normal" style={{ fontSize: 13, marginLeft: 8 }}>
                 · найдено {filteredSupplyItems.length} из {sortedSupplyItems.length}
@@ -1619,7 +1900,8 @@ export function FboSupplyPacking({
               </tbody>
             </table>
           </div>
-        </>
+        </div>
+        </div>
       )}
 
       <FboSupplyPackingRemoveModal

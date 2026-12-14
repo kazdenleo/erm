@@ -86,12 +86,28 @@ function parseMainWarehouseIdsPayload(data) {
   return [...new Set(list.map((v) => String(v).trim()).filter((v) => v !== ''))];
 }
 
+function parseShiftHm(value) {
+  if (value == null || String(value).trim() === '') return null;
+  const m = /^(\d{1,2}):(\d{2})/.exec(String(value).trim());
+  if (!m) return null;
+  const h = Number(m[1]);
+  const min = Number(m[2]);
+  if (h > 23 || min > 59) return null;
+  return `${String(h).padStart(2, '0')}:${String(min).padStart(2, '0')}`;
+}
+
+function readShiftPayload(data, camel, snake) {
+  if (!data?.hasOwnProperty(camel) && !data?.hasOwnProperty(snake)) return undefined;
+  return parseShiftHm(data[camel] ?? data[snake]);
+}
+
 function parseWeekendDaysPayload(data, existing = null) {
   if (data?.hasOwnProperty('weekendDays') || data?.hasOwnProperty('weekend_days')) {
     const raw = data.weekendDays ?? data.weekend_days;
-    if (raw == null || (Array.isArray(raw) && raw.length === 0)) return null;
+    if (raw == null) return null;
+    if (Array.isArray(raw) && raw.length === 0) return [];
     const normalized = normalizeWeekendDays(raw);
-    return normalized.length ? normalized : null;
+    return normalized.length ? normalized : [];
   }
   if (existing?.weekend_days != null) return existing.weekend_days;
   if (existing?.weekendDays != null) return normalizeWeekendDays(existing.weekendDays);
@@ -201,6 +217,10 @@ class WarehousesService {
       payload.is_fbo_stock = isFbo;
       if (type === 'warehouse') {
         payload.weekend_days = parseWeekendDaysPayload(data);
+        const shiftStart = readShiftPayload(data, 'shiftStart', 'shift_start');
+        const shiftEnd = readShiftPayload(data, 'shiftEnd', 'shift_end');
+        if (shiftStart !== undefined) payload.shift_start = shiftStart;
+        if (shiftEnd !== undefined) payload.shift_end = shiftEnd;
         Object.assign(payload, parseStockSyncPayload(data));
       }
     }
@@ -398,6 +418,14 @@ class WarehousesService {
       } else {
         payload.weekend_days = parseWeekendDaysPayload({}, existing);
       }
+      const shiftStart = readShiftPayload(data, 'shiftStart', 'shift_start');
+      const shiftEnd = readShiftPayload(data, 'shiftEnd', 'shift_end');
+      payload.shift_start = shiftStart !== undefined
+        ? shiftStart
+        : (existing.shift_start ?? existing.shiftStart ?? null);
+      payload.shift_end = shiftEnd !== undefined
+        ? shiftEnd
+        : (existing.shift_end ?? existing.shiftEnd ?? null);
       const beforeFlags = parseStockSyncPayload({}, existing);
       const afterFlags = parseStockSyncPayload(data, existing);
       Object.assign(payload, afterFlags);

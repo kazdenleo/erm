@@ -12,12 +12,25 @@ function dateText(v) {
   return String(v).slice(0, 10);
 }
 
+const ABSENCE_SELECT =
+  'id, profile_id, user_id, absence_date::text AS absence_date, hours_missed, note, created_by_user_id, created_at';
+
+function mapAbsence(row) {
+  if (!row) return null;
+  const hours = row.hours_missed == null || row.hours_missed === '' ? null : Number(row.hours_missed);
+  return {
+    ...row,
+    absence_date: dateText(row.absence_date),
+    hours_missed: Number.isFinite(hours) ? hours : null,
+  };
+}
+
 class EmployeeAbsencesRepositoryPG {
   async listForUserMonth(userId, yearMonth) {
     const ym = String(yearMonth || '').trim();
     if (!/^\d{4}-\d{2}$/.test(ym)) return [];
     const result = await query(
-      `SELECT id, profile_id, user_id, absence_date::text AS absence_date, note, created_by_user_id, created_at
+      `SELECT ${ABSENCE_SELECT}
        FROM employee_absence_days
        WHERE user_id = $1
          AND absence_date >= ($2 || '-01')::date
@@ -25,17 +38,14 @@ class EmployeeAbsencesRepositoryPG {
        ORDER BY absence_date ASC`,
       [userId, ym]
     );
-    return (result.rows || []).map((row) => ({
-      ...row,
-      absence_date: dateText(row.absence_date),
-    }));
+    return (result.rows || []).map(mapAbsence);
   }
 
   async listForProfileMonth(profileId, yearMonth) {
     const ym = String(yearMonth || '').trim();
     if (!/^\d{4}-\d{2}$/.test(ym)) return [];
     const result = await query(
-      `SELECT id, profile_id, user_id, absence_date::text AS absence_date, note, created_by_user_id, created_at
+      `SELECT ${ABSENCE_SELECT}
        FROM employee_absence_days
        WHERE profile_id = $1
          AND absence_date >= ($2 || '-01')::date
@@ -43,10 +53,7 @@ class EmployeeAbsencesRepositoryPG {
        ORDER BY user_id ASC, absence_date ASC`,
       [profileId, ym]
     );
-    return (result.rows || []).map((row) => ({
-      ...row,
-      absence_date: dateText(row.absence_date),
-    }));
+    return (result.rows || []).map(mapAbsence);
   }
 
   async listForUserRange(userId, dateFrom, dateTo) {
@@ -54,7 +61,7 @@ class EmployeeAbsencesRepositoryPG {
     const to = String(dateTo || '').slice(0, 10);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) return [];
     const result = await query(
-      `SELECT id, profile_id, user_id, absence_date::text AS absence_date, note, created_by_user_id, created_at
+      `SELECT ${ABSENCE_SELECT}
        FROM employee_absence_days
        WHERE user_id = $1
          AND absence_date >= $2::date
@@ -62,10 +69,7 @@ class EmployeeAbsencesRepositoryPG {
        ORDER BY absence_date ASC`,
       [userId, from, to]
     );
-    return (result.rows || []).map((row) => ({
-      ...row,
-      absence_date: dateText(row.absence_date),
-    }));
+    return (result.rows || []).map(mapAbsence);
   }
 
   async listForProfileRange(profileId, dateFrom, dateTo) {
@@ -73,7 +77,7 @@ class EmployeeAbsencesRepositoryPG {
     const to = String(dateTo || '').slice(0, 10);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) return [];
     const result = await query(
-      `SELECT id, profile_id, user_id, absence_date::text AS absence_date, note, created_by_user_id, created_at
+      `SELECT ${ABSENCE_SELECT}
        FROM employee_absence_days
        WHERE profile_id = $1
          AND absence_date >= $2::date
@@ -81,24 +85,21 @@ class EmployeeAbsencesRepositoryPG {
        ORDER BY user_id ASC, absence_date ASC`,
       [profileId, from, to]
     );
-    return (result.rows || []).map((row) => ({
-      ...row,
-      absence_date: dateText(row.absence_date),
-    }));
+    return (result.rows || []).map(mapAbsence);
   }
 
-  async addDay({ profileId, userId, absenceDate, note = null, createdByUserId = null }) {
+  async addDay({ profileId, userId, absenceDate, note = null, createdByUserId = null, hoursMissed = null }) {
+    const hours = hoursMissed == null || hoursMissed === '' ? null : Number(hoursMissed);
     const result = await query(
-      `INSERT INTO employee_absence_days (profile_id, user_id, absence_date, note, created_by_user_id)
-       VALUES ($1, $2, $3::date, $4, $5)
+      `INSERT INTO employee_absence_days (profile_id, user_id, absence_date, hours_missed, note, created_by_user_id)
+       VALUES ($1, $2, $3::date, $4, $5, $6)
        ON CONFLICT (user_id, absence_date) DO UPDATE
-         SET note = COALESCE(EXCLUDED.note, employee_absence_days.note)
-       RETURNING id, profile_id, user_id, absence_date::text AS absence_date, note, created_by_user_id, created_at`,
-      [profileId, userId, absenceDate, note, createdByUserId]
+         SET hours_missed = EXCLUDED.hours_missed,
+             note = COALESCE(EXCLUDED.note, employee_absence_days.note)
+       RETURNING ${ABSENCE_SELECT}`,
+      [profileId, userId, absenceDate, Number.isFinite(hours) ? hours : null, note, createdByUserId]
     );
-    const row = result.rows[0];
-    if (!row) return null;
-    return { ...row, absence_date: dateText(row.absence_date) };
+    return mapAbsence(result.rows[0]);
   }
 
   async removeDay(userId, absenceDate) {

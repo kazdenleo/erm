@@ -4,6 +4,7 @@
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Modal } from '../../components/common/Modal/Modal';
+import { ToastOnly } from '../../context/UiFeedbackContext.jsx';
 import { Button } from '../../components/common/Button/Button';
 import {
   copyTextToClipboard,
@@ -105,7 +106,7 @@ export function FboPurchaseCreateModal({
         строки с количеством больше нуля.
       </p>
 
-      {error ? <div className="alert alert-danger py-2">{error}</div> : null}
+      <ToastOnly message={error} />
 
       <div className="fbo-pc-preview-toolbar">
         <input

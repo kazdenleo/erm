@@ -630,10 +630,11 @@ export const fboSuppliesApi = {
     return response.data?.data ?? response.data;
   },
 
-  assignReturnLabel: async (id, { fromBarcode, toBarcode } = {}) => {
+  assignReturnLabel: async (id, { fromBarcode, toBarcode, cargoUnitId } = {}) => {
     const response = await api.post(`/fbo-supplies/${id}/return/assign-label`, {
       fromBarcode,
       toBarcode,
+      ...(cargoUnitId != null ? { cargoUnitId } : {}),
     });
     return response.data?.data ?? response.data;
   },

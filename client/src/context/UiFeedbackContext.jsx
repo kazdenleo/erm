@@ -238,6 +238,28 @@ export function UiFeedbackProvider({ children }) {
   );
 }
 
+/** Показывает текст один раз при смене сообщения. Пустая строка сбрасывает повтор. */
+export function useToastMessage(message, variant = 'error') {
+  const prev = useRef('');
+  useEffect(() => {
+    const text = message == null ? '' : String(message).trim();
+    if (!text) {
+      prev.current = '';
+      return;
+    }
+    if (text === prev.current) return;
+    prev.current = text;
+    const durationMs = variant === 'success' || variant === 'info' ? 2800 : 5600;
+    toastFn(text, { variant, durationMs });
+  }, [message, variant]);
+}
+
+/** Вместо блока на странице: сообщение уходит в подсказку справа сверху. */
+export function ToastOnly({ message, variant = 'error' }) {
+  useToastMessage(message, variant);
+  return null;
+}
+
 export function useUiFeedback() {
   const ctx = useContext(UiFeedbackContext);
   if (!ctx) {

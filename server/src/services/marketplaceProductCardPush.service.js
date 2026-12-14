@@ -1068,16 +1068,28 @@ async function pushYmPricesFromErp(offerId, erp, ctx) {
   const apiKey = integrationsService._normalizeYandexApiKey(cfg?.api_key ?? cfg?.apiKey);
   const campaignId = String(cfg?.campaign_id ?? cfg?.campaignId ?? '').trim();
   const businessIdRaw = cfg?.business_id ?? cfg?.businessId;
-  const businessId =
+  let businessId =
     businessIdRaw != null && String(businessIdRaw).trim() !== '' ? String(businessIdRaw).trim() : '';
   if (!apiKey || (!campaignId && !businessId)) return { skipped: true, reason: 'no_credentials' };
-  const useBusiness = Boolean(businessId);
-  const updatesPath = useBusiness
-    ? `/v2/businesses/${encodeURIComponent(businessId)}/offer-prices/updates`
-    : `/v2/campaigns/${encodeURIComponent(campaignId)}/offer-prices/updates`;
+  const configuredBusinessId = businessId;
+  if (!businessId && campaignId) {
+    try {
+      const meta = await integrationsService._fetchYandexCampaignSnapshot(campaignId, apiKey);
+      const resolved = meta?.businessId != null ? String(meta.businessId).trim() : '';
+      if (resolved) businessId = resolved;
+    } catch (e) {
+      logger.warn('[CardPush] YM businessId resolve failed', { message: e?.message || String(e) });
+    }
+  }
+  if (!businessId) return { skipped: true, reason: 'no_business_id' };
+  const updatesPath = `/v3/businesses/${encodeURIComponent(businessId)}/offer-prices/update`;
   const price = ymPriceObject(erp);
   if (!price) return { skipped: true, reason: 'no_attr_price' };
-  const offerPayload = useBusiness ? { offerId, price } : { id: offerId, price };
+  const offerPayload = { offerId, price };
+  if (!configuredBusinessId && campaignId) {
+    const cid = Number(campaignId);
+    if (Number.isFinite(cid) && cid > 0) offerPayload.campaignId = cid;
+  }
   const fetch = (await import('node-fetch')).default;
   const agent = getYandexHttpsAgent();
   const response = await fetch(`https://api.partner.market.yandex.ru${updatesPath}`, {
@@ -1091,8 +1103,24 @@ async function pushYmPricesFromErp(offerId, erp, ctx) {
     ...(agent ? { agent } : {}),
   });
   const text = await response.text().catch(() => '');
-  if (!response.ok) {
-    return { ok: false, error: `YM цены ${response.status}: ${String(text).substring(0, 180)}` };
+  let rejected = '';
+  try {
+    const data = JSON.parse(text || '{}');
+    const list = data?.result?.rejectedOffers || data?.rejectedOffers || [];
+    if (Array.isArray(list) && list.length) {
+      const first = list[0] || {};
+      rejected = String(
+        first.reason || first.comment || first.errors?.[0]?.message || JSON.stringify(first)
+      ).slice(0, 180);
+    }
+  } catch {
+    rejected = '';
+  }
+  if (!response.ok || rejected) {
+    return {
+      ok: false,
+      error: `YM цены ${response.status}${rejected ? `: ${rejected}` : `: ${String(text).substring(0, 180)}`}`,
+    };
   }
   return { ok: true, selling: after, before: erp.before };
 }

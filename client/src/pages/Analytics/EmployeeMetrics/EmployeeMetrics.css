@@ -144,6 +144,41 @@
   border-color: rgba(220, 38, 38, 0.45);
   color: #b91c1c;
 }
+.employee-payroll__cal-day.is-partial {
+  background: rgba(217, 119, 6, 0.16);
+  border-color: rgba(180, 83, 9, 0.5);
+  color: #9a3412;
+}
+.employee-payroll__cal-day.is-picked {
+  outline: 2px solid #2563eb;
+}
+.employee-payroll__cal-day {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  line-height: 1.1;
+}
+.employee-payroll__cal-hours {
+  font-size: 0.65rem;
+  font-weight: 600;
+}
+.employee-payroll__hours {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: flex-end;
+  margin: 0 0 12px;
+}
+.employee-payroll__hours label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.85rem;
+}
+.employee-payroll__hours input {
+  width: 120px;
+}
 .employee-payroll__cal-day.is-working:not(:disabled):hover {
   border-color: #3b82f6;
 }

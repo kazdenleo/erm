@@ -40,6 +40,7 @@ function mapCargoUnit(row) {
     barcodeLabel: formatCargoBarcodeLabel(barcode),
     cargoKind: String(row.cargo_kind || 'box').toLowerCase() === 'pallet' ? 'pallet' : 'box',
     returnedAt: row.returned_at ?? null,
+    labelAssignedAt: row.label_assigned_at ?? null,
     createdAt: row.created_at ?? null,
     contents: [],
   };
@@ -219,14 +220,23 @@ class FboSuppliesReturnService {
     let cargoR;
     try {
       cargoR = await query(
-        `SELECT id, fbo_supply_id, barcode, cargo_kind, returned_at, created_at
+        `SELECT id, fbo_supply_id, barcode, cargo_kind, returned_at, label_assigned_at, created_at
          FROM fbo_supply_cargo_units
          WHERE fbo_supply_id = $1
          ORDER BY id ASC`,
         [supplyId]
       );
     } catch (err) {
-      if (/returned_at/i.test(String(err?.message || ''))) {
+      if (/label_assigned_at/i.test(String(err?.message || ''))) {
+        cargoR = await query(
+          `SELECT id, fbo_supply_id, barcode, cargo_kind, returned_at,
+                  NULL::timestamptz AS label_assigned_at, created_at
+           FROM fbo_supply_cargo_units
+           WHERE fbo_supply_id = $1
+           ORDER BY id ASC`,
+          [supplyId]
+        );
+      } else if (/returned_at/i.test(String(err?.message || ''))) {
         cargoR = await query(
           `SELECT id, fbo_supply_id, barcode, cargo_kind, NULL::timestamptz AS returned_at, created_at
            FROM fbo_supply_cargo_units
@@ -434,7 +444,7 @@ class FboSuppliesReturnService {
     };
   }
 
-  async assignCargoLabel(supplyId, { fromBarcode, toBarcode } = {}, { profileId } = {}) {
+  async assignCargoLabel(supplyId, { fromBarcode, toBarcode, cargoUnitId } = {}, { profileId } = {}) {
     const supply = await assertSupplyAccess(supplyId, profileId);
     if (!LABEL_ASSIGN_STATUSES.has(supply.status)) {
       const err = new Error(
@@ -457,9 +467,23 @@ class FboSuppliesReturnService {
       throw err;
     }
 
-    const row = await findCargoUnitByBarcode(supplyId, from);
+    let row = null;
+    const unitId = Number(cargoUnitId);
+    if (Number.isFinite(unitId) && unitId > 0) {
+      const byId = await query(
+        `SELECT id, fbo_supply_id, barcode, cargo_kind, returned_at, created_at
+         FROM fbo_supply_cargo_units
+         WHERE fbo_supply_id = $1 AND id = $2
+         LIMIT 1`,
+        [supplyId, unitId]
+      );
+      row = byId.rows?.[0] || null;
+    }
+    if (!row) row = await findCargoUnitByBarcode(supplyId, from);
     if (!row) {
-      const err = new Error('Грузоместо с таким штрихкодом не найдено');
+      const err = new Error(
+        'Сначала отсканируйте коробку из этой поставки. Новая этикетка среди грузомест не ищется — её только приклеивают на уже выбранную коробку.'
+      );
       err.statusCode = 404;
       throw err;
     }
@@ -470,6 +494,16 @@ class FboSuppliesReturnService {
       { barcode: to },
       { profileId }
     );
+    try {
+      await query(
+        `UPDATE fbo_supply_cargo_units
+         SET label_assigned_at = CURRENT_TIMESTAMP
+         WHERE id = $1 AND fbo_supply_id = $2`,
+        [row.id, supplyId]
+      );
+    } catch (err) {
+      if (!/label_assigned_at/i.test(String(err?.message || ''))) throw err;
+    }
 
     return {
       action: 'label_assigned',

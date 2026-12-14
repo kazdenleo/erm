@@ -112,7 +112,8 @@ export function orderLineMatchesCatalogProductIdSql() {
 
 /** LATERAL-подзапрос: matched_product_* для списка/карточки заказа. */
 export const ORDER_PRODUCT_LATERAL_SUBQUERY_SQL = `
-  SELECT p2.name AS matched_product_name, p2.sku AS matched_product_sku, p2.id AS matched_product_id
+  SELECT p2.name AS matched_product_name, p2.sku AS matched_product_sku, p2.id AS matched_product_id,
+         p2.user_category_id AS matched_category_id
   FROM products p2
   LEFT JOIN product_skus ps ON ps.product_id = p2.id AND ps.marketplace = o.marketplace
   WHERE (ps.id IS NOT NULL AND (${orderLineProductSkusMatchSql('ps', 'o')}))

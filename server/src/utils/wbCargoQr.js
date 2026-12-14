@@ -58,19 +58,46 @@ export function decodeWbCargoTechCode(raw) {
   return tech && !/^\$?Ts$/i.test(tech) ? tech : null;
 }
 
+const WB_BOX_NO_MIN = 1_000_000;
+const WB_BOX_NO_MAX = 99_999_999;
+
+/**
+ * Номер короба из техкода.
+ * Старые этикетки: u24 BE с начала (7uPlJPl → 15655909).
+ * Новые (6 байт, версия 0x04/0x05): 25 бит номера с бита 5.
+ * Сверено с ЛК: BJmpU3Rp → 19294804, BZn1UrmF → 23493972, BZn/68H1 → 23494650.
+ */
+function readBitsBe(bytes, bitOffset, bitLen) {
+  let n = 0;
+  for (let i = 0; i < bitLen; i++) {
+    const bitPos = bitOffset + i;
+    const byte = bytes[bitPos >> 3];
+    const bit = (byte >> (7 - (bitPos & 7))) & 1;
+    n = (n * 2 + bit) >>> 0;
+  }
+  return n;
+}
+
+function boxNumberFromTechCode(tech, min = WB_BOX_NO_MIN, max = WB_BOX_NO_MAX) {
+  const bytes = decodeBase64Bytes(tech);
+  if (!bytes || bytes.length < 3) return null;
+  const inRange = (n) => n != null && n >= min && n <= max;
+  const direct = u24Be(bytes, 0);
+  if (inRange(direct)) return String(direct);
+  if (bytes.length >= 6 && (bytes[0] === 0x04 || bytes[0] === 0x05)) {
+    const prefixed = readBitsBe(bytes, 5, 25);
+    if (inRange(prefixed)) return String(prefixed);
+  }
+  return null;
+}
+
 /**
  * Номер короба как в ЛК WB (цифры в списке «Упаковка и печать ШК»).
- * Берётся из техкода: base64 → u24 BE.
  */
 export function decodeWbCargoBoxNumber(raw) {
   const tech = decodeWbCargoTechCode(raw);
   if (!tech) return null;
-  const bytes = decodeBase64Bytes(tech);
-  // Актуальные этикетки WB: номер в первых 3 байтах (7uPlJPl → 15655909).
-  // Старый/чужой формат BJm* начинается с 0x04 — номер портала из него не извлечь.
-  const n = u24Be(bytes, 0);
-  if (n == null || n < 1_000_000 || n > 99_999_999) return null;
-  return String(n);
+  return boxNumberFromTechCode(tech);
 }
 
 /** Похоже на товарный EAN/штрихкод, а не на QR короба WB. */
@@ -89,10 +116,15 @@ export function formatCargoBarcodeLabel(raw) {
   if (!s) return '—';
   const boxNo = decodeWbCargoBoxNumber(s);
   if (boxNo) return boxNo;
-  if (!isWbCargoQrPayload(s)) return s;
-  const tech = decodeWbCargoTechCode(s);
-  // Не показываем «QR WB · …» — это выглядит как мусор; техкод оставляем как есть.
-  return tech || 'QR WB';
+  if (!isWbCargoQrPayload(s)) {
+    // Голый техкод с этикетки (BZn/68H1), не складской код вроде WB_48506.
+    if (/^[A-Za-z0-9+/]{6,12}$/.test(s)) {
+      const bare = boxNumberFromTechCode(s, 10_000_000, 33_554_431);
+      if (bare) return bare;
+    }
+    return s;
+  }
+  return 'QR WB';
 }
 
 /** Для Excel: номер короба + полный payload для печати QR. */
@@ -102,6 +134,6 @@ export function splitWbCargoBarcodeForExport(raw) {
   if (!isWbCargoQrPayload(full)) {
     return { boxId: full, printPayload: full };
   }
-  const boxId = decodeWbCargoBoxNumber(full) || decodeWbCargoTechCode(full) || full;
+  const boxId = decodeWbCargoBoxNumber(full) || full;
   return { boxId, printPayload: full };
 }

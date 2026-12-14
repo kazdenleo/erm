@@ -1427,17 +1427,24 @@ class ProductsRepositoryPG {
         NET_RESERVED_SUM_EXPR_SQL,
         mergeJournalAndOrderAttributedReserved,
       } = await import('../services/sellableQuantity.service.js');
+      const { FBO_RESERVE_BUCKET_KEY_SQL, NET_RESERVED_MOVEMENT_ROW_CASE_SQL } = await import(
+        '../constants/netReservedStockSql.js'
+      );
       const { batchOrderAttributedReservedMap } = await import(
         '../services/orderAttributedReserve.service.js'
       );
       if (warehouseScoped) {
         const strictAgg = await query(
-          `SELECT product_id,
-            ${NET_RESERVED_SUM_EXPR_SQL}::int AS rv
-           FROM stock_movements
-           WHERE product_id = ANY($1::bigint[])
-             AND type IN ('reserve', 'unreserve')
-             AND warehouse_id = $2
+          `SELECT product_id, COALESCE(SUM(bucket_rv), 0)::int AS rv
+           FROM (
+             SELECT product_id,
+               GREATEST(0, COALESCE(SUM(${NET_RESERVED_MOVEMENT_ROW_CASE_SQL}), 0))::int AS bucket_rv
+             FROM stock_movements
+             WHERE product_id = ANY($1::bigint[])
+               AND type IN ('reserve', 'unreserve')
+               AND warehouse_id = $2
+             GROUP BY product_id, ${FBO_RESERVE_BUCKET_KEY_SQL}
+           ) buckets
            GROUP BY product_id`,
           [numericIds, whId]
         );

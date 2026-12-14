@@ -619,9 +619,155 @@
   flex-wrap: wrap;
 }
 
-.fbo-packing-scan-row .form-control {
-  flex: 1;
+.fbo-packing-scan-row.warehouse-ops-scan-form {
+  align-items: flex-end;
+}
+
+.fbo-packing-scan-row > .form-control {
+  flex: 1 1 360px;
+  width: 100%;
   min-width: 200px;
+  max-width: 420px;
+  height: auto;
+}
+
+.fbo-packing-scan-row .fbo-express-filters__pair .form-control,
+.fbo-packing-scan-row .fbo-express-filters__pair .form-select {
+  flex: 0 0 auto;
+  width: 100%;
+  height: 31px;
+  min-height: 31px;
+  max-height: 31px;
+  max-width: none;
+}
+
+.fbo-express-focus {
+  width: 100%;
+  min-width: 0;
+  margin-top: 4px;
+}
+
+.fbo-express-focus .assembly-hint-card--readable {
+  width: 100%;
+  max-width: 100%;
+}
+
+.fbo-express-focus__scan {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  flex: 0 0 auto;
+}
+
+.fbo-express-focus__scan .barcode-scan-field,
+.fbo-express-focus__scan .fbo-express-focus__scan-form,
+.fbo-express-focus__scan .warehouse-ops-scan-form {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  margin: 0;
+}
+
+.fbo-express-focus__scan .assembly-scan-input {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  height: 40px;
+  min-height: 40px;
+  flex: none;
+}
+
+.fbo-packing-scan-actions {
+  flex: 1 0 100%;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.fbo-cargo-menu {
+  position: relative;
+  flex: 0 0 auto;
+}
+
+.fbo-cargo-menu__toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.fbo-cargo-menu__caret {
+  width: 0;
+  height: 0;
+  border-left: 4px solid transparent;
+  border-right: 4px solid transparent;
+  border-top: 5px solid currentColor;
+  opacity: 0.8;
+}
+
+.fbo-cargo-menu__panel {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 40;
+  min-width: 260px;
+  padding: 6px;
+  background: #fff;
+  border: 1px solid #d7e3dc;
+  border-radius: 10px;
+  box-shadow: 0 8px 24px rgba(12, 18, 16, 0.12);
+}
+
+.fbo-cargo-menu__item {
+  display: block;
+  width: 100%;
+  margin: 0;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #0c1210;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.3;
+  text-align: left;
+  cursor: pointer;
+}
+
+.fbo-cargo-menu__item:hover:not(:disabled) {
+  background: #f3f7f5;
+}
+
+.fbo-cargo-menu__item:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.fbo-cargo-menu__sep {
+  height: 1px;
+  margin: 4px 6px;
+  background: #e2e8f0;
+}
+
+.fbo-cargo-menu__opts {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 6px 10px 8px;
+  color: #5a6f64;
+  font-size: 13px;
+}
+
+.fbo-cargo-menu__opts label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-weight: 500;
 }
 
 .fbo-ozon-create-opts {
@@ -745,6 +891,44 @@
   justify-content: flex-start;
   gap: 10px 16px;
   margin-bottom: 10px;
+}
+
+.fbo-collect-supply-stats {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px 18px;
+  margin: 0 0 0 auto;
+}
+
+.fbo-collect-supply-stats div {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.fbo-collect-toolbar .muted-hint,
+.fbo-collect-supply-stats dt {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+  line-height: 1.2;
+  color: var(--muted, #5a6f64);
+}
+
+.fbo-collect-supply-stats dd {
+  margin: 0;
+  min-height: 31px;
+  display: flex;
+  align-items: center;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.25;
+  color: var(--text, #0c1210);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .fbo-collect-filters {
@@ -1051,7 +1235,7 @@
 }
 
 .fbo-collect-table-wrap {
-  margin-top: 12px;
+  margin-top: 0;
 }
 
 .fbo-collect-row--next > td {
@@ -1124,6 +1308,17 @@
   margin: 1px 0;
 }
 
+.fbo-collect-sticker {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.fbo-collect-sticker__code {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 .fbo-collect-print-btn {
   padding: 2px 6px;
   line-height: 1.2;
@@ -1133,6 +1328,25 @@
 
 .fbo-collect-print-btn:disabled {
   opacity: 0.45;
+}
+
+.fbo-collect-panel .assembly-work__queue .fbo-collect-toolbar {
+  margin-bottom: 12px;
+}
+
+.fbo-collect-panel .fbo-collect-flash {
+  width: 0;
+  min-width: 100%;
+  box-sizing: border-box;
+  margin: 0;
+}
+
+.fbo-collect-panel .fbo-collect-feed .assembly-feed__item {
+  grid-template-columns: 8.75rem minmax(0, 1fr);
+}
+
+.fbo-collect-panel .assembly-work__queue .assembly-feed {
+  max-height: 240px;
 }
 
 .fbo-collect-recent {
@@ -1147,6 +1361,25 @@
 
 .fbo-item-row--partial td {
   background: #fffbeb;
+}
+
+.fbo-packing-work {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(280px, 0.85fr);
+  gap: 16px 20px;
+  align-items: start;
+  margin-top: 4px;
+}
+
+.fbo-packing-work__cargo,
+.fbo-packing-work__items {
+  min-width: 0;
+}
+
+@media (max-width: 1100px) {
+  .fbo-packing-work {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .fbo-cargo-list {
@@ -1893,7 +2126,75 @@
   align-items: flex-end;
   gap: 12px;
   margin: 0 0 12px;
-  max-width: 420px;
+}
+
+.fbo-express-filters__pair {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+  flex: 0 0 auto;
+  width: 100%;
+  min-width: 0;
+  margin-bottom: 10px;
+}
+
+.fbo-express-col--pending .fbo-collect-search-filter {
+  max-width: none;
+}
+
+.fbo-express-filters__pair--toolbar {
+  flex: 1 1 440px;
+  width: auto;
+  max-width: 560px;
+  margin-bottom: 0;
+}
+
+.fbo-express-cargo-match {
+  padding: 8px 0 12px;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.fbo-express-cargo-match:last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+
+.fbo-express-cargo-match--active .fbo-express-cargo-match__head strong {
+  color: var(--brand, #1faa6e);
+}
+
+.fbo-express-cargo-match__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.fbo-express-cargo-match__lines {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.fbo-express-cargo-match__lines li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: baseline;
+  font-size: 13px;
 }
 
 .fbo-express-columns {
@@ -1902,6 +2203,156 @@
   gap: 16px;
   align-items: stretch;
   margin-top: 4px;
+}
+
+.fbo-express-side {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  min-height: 0;
+}
+
+.fbo-express-columns > .fbo-express-side:first-child {
+  order: 1;
+}
+
+.fbo-express-columns > .fbo-express-side:last-child {
+  order: 2;
+}
+
+.fbo-express-cargo-scan {
+  width: 100%;
+  min-width: 0;
+}
+
+.fbo-express-cargo-scan .form-label {
+  margin-bottom: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--brand, #1faa6e);
+}
+
+.fbo-express-cargo-scan .barcode-scan-field,
+.fbo-express-cargo-scan .fbo-express-cargo-scan__form,
+.fbo-express-cargo-scan .warehouse-ops-scan-form {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  margin: 0;
+}
+
+.fbo-express-cargo-scan .assembly-scan-input {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
+  height: 40px;
+  min-height: 40px;
+  flex: none;
+}
+
+.fbo-express-cargo-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.fbo-express-cargo-feed .assembly-feed {
+  max-height: min(70vh, 720px);
+}
+
+.assembly-collected.fbo-express-cargo-feed .assembly-feed__summary {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+}
+
+.fbo-express-cargo-feed .assembly-feed__head {
+  min-width: 0;
+}
+
+.fbo-express-cargo-total {
+  display: flex;
+  align-items: baseline;
+  justify-self: end;
+  gap: 12px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.fbo-express-cargo-total__label {
+  font-weight: 700;
+  color: var(--text, #0f172a);
+}
+
+.fbo-express-cargo-total__qty {
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.fbo-express-cargo-total__meta {
+  color: var(--muted, #64748b);
+  font-weight: 400;
+  white-space: nowrap;
+}
+
+.fbo-express-cargo-feed .assembly-feed__line {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fbo-express-cargo-feed .fbo-express-cargo-feed__item--active {
+  border-color: var(--brand, #1faa6e);
+}
+
+.fbo-express-cargo-feed .fbo-express-cargo-feed__item--over {
+  border-color: #d97706;
+}
+
+.fbo-express-cargo-feed__card {
+  padding: 0 4px 4px;
+}
+
+.fbo-express-side .fbo-express-col--cargo {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.fbo-express-col--cargo,
+.fbo-express-col--pending {
+  order: 0;
+}
+
+.fbo-express-pending-table {
+  width: 100%;
+  table-layout: auto;
+}
+
+.fbo-express-pending-table th:nth-child(2),
+.fbo-express-pending-table td:nth-child(2),
+.fbo-express-pending-table th:nth-child(3),
+.fbo-express-pending-table td:nth-child(3),
+.fbo-express-pending-table th:nth-child(4),
+.fbo-express-pending-table td:nth-child(4) {
+  width: 1%;
+  white-space: nowrap;
+}
+
+.fbo-express-pending-name {
+  width: 99%;
+  max-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.app-main__inner .fbo-express-col--pending .fbo-express-col__scroll {
+  overflow-x: hidden;
 }
 
 .fbo-express-col {
@@ -1946,12 +2397,6 @@
   align-items: center;
   gap: 8px;
   margin-bottom: 10px;
-}
-
-.fbo-express-left-qty {
-  display: inline-block;
-  margin-left: 8px;
-  font-size: 12px;
 }
 
 @media (max-width: 1100px) {

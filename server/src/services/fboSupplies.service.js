@@ -244,6 +244,10 @@ function mapItemRow(row) {
       row.product_category_name != null && String(row.product_category_name).trim() !== ''
         ? String(row.product_category_name).trim()
         : null,
+    supplierId:
+      row.product_supplier_id != null && row.product_supplier_id !== ''
+        ? Number(row.product_supplier_id)
+        : null,
     productWeight: row.product_weight != null ? Number(row.product_weight) : null,
     productVolume: row.product_volume != null ? Number(row.product_volume) : null,
     productLength: row.product_length != null ? Number(row.product_length) : null,
@@ -619,6 +623,7 @@ class FboSuppliesService {
     }
     const itemsR = await query(
       `SELECT i.*, p.name AS product_name, p.user_category_id AS product_category_id,
+              p.supplier_id AS product_supplier_id,
               p.weight AS product_weight, p.volume AS product_volume,
               p.length AS product_length, p.width AS product_width, p.height AS product_height,
               (SELECT uc.name FROM user_categories uc WHERE uc.id = p.user_category_id) AS product_category_name,

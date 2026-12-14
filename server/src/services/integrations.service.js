@@ -3900,20 +3900,25 @@ class IntegrationsService {
       __ozonRaw = false,
       priority = 'normal',
       maxAttempts = 4,
+      timeoutMs: requestTimeoutMs = null,
     } = opts || {};
     // Прямые вызовы (reviews/questions/FBO import) тоже через очередь — иначе съедают лимит FBS.
-    // priority:'high' — ответы пользователю (не ждут окна синка заказов / хвоста normal-очереди).
+    // priority:'interactive' — ответ на вопрос/отзыв (впереди FBS и остатков).
+    // priority:'high' — заказы FBS, не ждут хвоста normal-очереди.
     if (!__ozonRaw) {
       const { ozonApiPostWithRetry } = await import('../utils/ozonSellerApi.js');
       return ozonApiPostWithRetry(path, body, { profileId, organizationId, ozonOverride }, {
         maxAttempts,
         priority,
+        ...(requestTimeoutMs != null && Number(requestTimeoutMs) > 0
+          ? { timeoutMs: Number(requestTimeoutMs) }
+          : {}),
       });
     }
     const { client_id, api_key } = await this._resolveOzonCredentials({ profileId, organizationId, ozonOverride });
     const fetch = (await import('node-fetch')).default;
     const url = this._ozonSellerUrl(path);
-    const timeoutMs = Math.max(5000, Number(opts?.timeoutMs) || 30000);
+    const timeoutMs = Math.max(5000, Number(requestTimeoutMs) || 30000);
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     let response;
@@ -5407,95 +5412,68 @@ class IntegrationsService {
   }
 
   /**
-   * Ozon: «конец периода» из отчёта движения средств (ближе всего к балансу в ЛК; не кошелёк рекламы).
+   * Баланс на конец периода из POST /v1/finance/balance (total.closing_balance.value).
    * @private
    */
-  _ozonExtractEndBalanceFromCashFlowPayload(data) {
-    const result = data?.result ?? data;
-    if (!result || typeof result !== 'object') return { value: null, periodEndMs: 0 };
-
-    const candidates = [];
-    const pushDetail = (det) => {
-      if (!det || typeof det !== 'object') return;
-      const end = Number(det.end_balance_amount);
-      if (!Number.isFinite(end)) return;
-      const pend = det.period?.end ?? det.period_end;
-      const ts = pend ? new Date(pend).getTime() : 0;
-      candidates.push({ end, ts: Number.isFinite(ts) ? ts : 0 });
-    };
-
-    const rootDetails = result.details;
-    if (Array.isArray(rootDetails)) rootDetails.forEach(pushDetail);
-    else pushDetail(rootDetails);
-
-    const flows = result.cash_flows;
-    if (Array.isArray(flows)) {
-      for (const row of flows) {
-        if (row?.details) {
-          if (Array.isArray(row.details)) row.details.forEach(pushDetail);
-          else pushDetail(row.details);
-        }
-      }
-    }
-
-    if (candidates.length === 0) return { value: null, periodEndMs: 0 };
-    candidates.sort((a, b) => a.ts - b.ts);
-    const best = candidates[candidates.length - 1];
-    return { value: best.end, periodEndMs: best.ts };
+  _ozonClosingBalanceRub(data) {
+    const root =
+      data?.result && typeof data.result === 'object' && (data.result.total || data.result.closing_balance)
+        ? data.result
+        : data;
+    const raw =
+      root?.total?.closing_balance?.value ??
+      root?.total?.closingBalance?.value ??
+      root?.closing_balance?.value ??
+      null;
+    const n = Number(raw);
+    return Number.isFinite(n) ? n : null;
   }
 
   /**
-   * Ozon: баланс по отчёту cash-flow-statement за текущий календарный месяц (агрегат по страницам).
+   * Ozon: баланс продавца, POST /v1/finance/balance.
+   * Окно не длиннее 30 дней; closing_balance на date_to — текущий баланс в ЛК.
    * @param {number|string|null} profileId
    * @param {object|null} [ozonOverride] — явный конфиг (например из marketplace_cabinets)
    * @param {string} [cacheContextId='profile'] — суффикс кэша (разные кабинеты / профиль)
    */
-  async _fetchOzonCashFlowEndBalance(profileId, ozonOverride = null, cacheContextId = 'profile') {
-    const now = new Date();
-    const from = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1, 0, 0, 0, 0));
-    const to = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), 23, 59, 59, 999));
-    const monthKey = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, '0')}`;
+  async _fetchOzonFinanceBalance(profileId, ozonOverride = null, cacheContextId = 'profile') {
+    const dateTo = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Europe/Moscow',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit'
+    }).format(new Date());
+    const fromDate = new Date(`${dateTo}T12:00:00+03:00`);
+    fromDate.setUTCDate(fromDate.getUTCDate() - 29);
+    const dateFrom = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Europe/Moscow',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit'
+    }).format(fromDate);
     const ctx = String(cacheContextId || 'profile').replace(/[^\w:.-]/g, '_').slice(0, 80);
-    const cacheKey = `ozon_cash_flow_end:${profileId ?? 'default'}:${monthKey}:${ctx}`;
+    const cacheKey = `ozon_finance_balance:${profileId ?? 'default'}:${dateTo}:${ctx}`;
     const cached = await this._cacheGet({ cache_type: 'marketplace_balance', cache_key: cacheKey });
     if (cached && typeof cached === 'object' && Number.isFinite(Number(cached.amountRub))) {
       return Number(cached.amountRub);
     }
 
-    let bestEnd = null;
-    let bestTs = 0;
-    const pageCountMax = 25;
-    for (let page = 1; page <= pageCountMax; page++) {
-      const data = await this._ozonApiPost(
-        '/v1/finance/cash-flow-statement/list',
-        {
-          date: { from: from.toISOString(), to: to.toISOString() },
-          with_details: true,
-          page,
-          page_size: 50
-        },
-        ozonOverride && typeof ozonOverride === 'object'
-          ? { profileId, ozonOverride }
-          : { profileId }
-      );
-      const { value, periodEndMs } = this._ozonExtractEndBalanceFromCashFlowPayload(data);
-      if (value != null && periodEndMs >= bestTs) {
-        bestTs = periodEndMs;
-        bestEnd = value;
-      }
-      const result = data?.result ?? data;
-      const pc = Number(result?.page_count);
-      if (Number.isFinite(pc) && pc > 0 && page >= pc) break;
-    }
-
-    if (bestEnd == null || !Number.isFinite(bestEnd)) return null;
+    const data = await this._ozonApiPost(
+      '/v1/finance/balance',
+      { date_from: dateFrom, date_to: dateTo },
+      ozonOverride && typeof ozonOverride === 'object'
+        ? { profileId, ozonOverride }
+        : { profileId }
+    );
+    const amountRub = this._ozonClosingBalanceRub(data);
+    if (amountRub == null) return null;
     await this._cacheSet({
       cache_type: 'marketplace_balance',
       cache_key: cacheKey,
-      cache_value: { amountRub: bestEnd, at: new Date().toISOString() },
+      cache_value: { amountRub, at: new Date().toISOString() },
       ttl_ms: 5 * 60 * 1000
     });
-    return bestEnd;
+    return amountRub;
   }
 
   /**
@@ -5579,7 +5557,7 @@ class IntegrationsService {
   }
 
   /**
-   * Балансы по маркетплейсам для дашборда (Ozon — отчёт о движении средств; WB — Finance API; Я.Маркет — нет аналога в Partner API).
+   * Балансы по маркетплейсам для дашборда (Ozon — /v1/finance/balance; WB — Finance API; Я.Маркет — нет аналога в Partner API).
    * @param {{ profileId?: number|string|null }} opts
    */
   async getMarketplaceAccountBalances(opts = {}) {
@@ -5621,7 +5599,7 @@ class IntegrationsService {
       configured: ozonConfigured,
       amountRub: null,
       error: null,
-      source: 'ozon_finance_cash_flow',
+      source: 'ozon_finance_balance',
       keysSource: ozonKeysSource,
       ...ozonCtx
     };
@@ -5654,7 +5632,7 @@ class IntegrationsService {
           try {
             const override =
               ozonKeysSource === 'marketplace_cabinet' && ozonCfg && typeof ozonCfg === 'object' ? ozonCfg : null;
-            ozon.amountRub = await this._fetchOzonCashFlowEndBalance(profileId, override, ozonCacheId);
+            ozon.amountRub = await this._fetchOzonFinanceBalance(profileId, override, ozonCacheId);
           } catch (e) {
             ozon.error = e?.message || String(e);
           }

@@ -49,6 +49,7 @@ import { fmtVolumeL, fmtWeightG } from './fboPackingFormat.js';
 import './FboSupplies.css';
 
 import { appConfirm } from '../../utils/uiFeedback.js';
+import { useToastMessage } from '../../context/UiFeedbackContext.jsx';
 
 function fmtDate(v) {
   if (!v) return '';
@@ -942,6 +943,18 @@ export function FboSupplyDetail() {
     }
   };
 
+  const detailOzonMeta = packing?.ozonMeta;
+  useToastMessage(err, 'error');
+  useToastMessage(labelPrintError && !labelPrintItem ? labelPrintError : '', 'error');
+  useToastMessage(
+    supply?.statusRevertedByPacking
+      ? 'Статус сброшен в «Новая»: сборка не совпадает с планом поставки.'
+      : '',
+    'warning'
+  );
+  useToastMessage(detailOzonMeta?.cargoCountWarning, 'warning');
+  useToastMessage(detailOzonMeta?.filledCargoWarning, 'warning');
+
   if (loading) return <div className="fbo-supplies-page">Загрузка…</div>;
   if (!supply) {
     return (
@@ -999,6 +1012,7 @@ export function FboSupplyDetail() {
             title="Нажмите, чтобы сменить статус"
           />
         </h2>
+        {activeTab === 'info' ? (
         <Button
           variant="secondary"
           size="small"
@@ -1008,7 +1022,8 @@ export function FboSupplyDetail() {
         >
           {packingExporting ? 'Excel…' : 'Excel грузоместа'}
         </Button>
-        {isFboMarketplaceSupply ? (
+        ) : null}
+        {activeTab === 'info' && isFboMarketplaceSupply ? (
           <Button
             variant="secondary"
             size="small"
@@ -1022,7 +1037,7 @@ export function FboSupplyDetail() {
             {pullingMpContent ? 'Обновление…' : 'Обновить'}
           </Button>
         ) : null}
-        {supply.pendingMpContentUpdate && isFboMarketplaceSupply ? (
+        {activeTab === 'info' && supply.pendingMpContentUpdate && isFboMarketplaceSupply ? (
           <Button
             variant="warning"
             size="small"
@@ -1036,7 +1051,7 @@ export function FboSupplyDetail() {
             {syncingMpContent ? 'Обновление…' : 'Обновить на маркетплейсе'}
           </Button>
         ) : null}
-        {isFboMarketplaceSupply ? (
+        {activeTab === 'info' && isFboMarketplaceSupply ? (
           <Button
             variant="primary"
             size="small"
@@ -1065,7 +1080,7 @@ export function FboSupplyDetail() {
             {submittingPacking ? 'Отправка…' : 'Отправить состав на маркетплейс'}
           </Button>
         ) : null}
-        {canSyncMarketplaceStatus ? (
+        {activeTab === 'info' && canSyncMarketplaceStatus ? (
           <Button
             variant="secondary"
             size="small"
@@ -1076,6 +1091,7 @@ export function FboSupplyDetail() {
             {statusSyncing ? 'Статус…' : 'Статус с МП'}
           </Button>
         ) : null}
+        {activeTab === 'info' ? (
         <Button
           type="button"
           variant="secondary"
@@ -1085,30 +1101,9 @@ export function FboSupplyDetail() {
         >
           {deleting ? 'Удаление…' : 'Удалить поставку'}
         </Button>
+        ) : null}
       </div>
 
-      {supply?.statusRevertedByPacking ? (
-        <div className="alert alert-warning">
-          Статус сброшен в «Новая»: сборка не совпадает с планом поставки.
-        </div>
-      ) : null}
-      {ozonMeta?.cargoCountWarning ? (
-        <div className="alert alert-warning">{ozonMeta.cargoCountWarning}</div>
-      ) : null}
-      {ozonMeta?.filledCargoWarning && activeTab !== 'packing' && activeTab !== 'express' ? (
-        <div className="alert alert-warning">
-          {ozonMeta.filledCargoWarning}{' '}
-          <button
-            type="button"
-            className="btn btn-link btn-sm p-0 align-baseline"
-            disabled={packingExporting || !(packing?.cargoUnits?.length > 0)}
-            onClick={handleExportPackingExcel}
-          >
-            Выгрузить Excel
-          </button>
-        </div>
-      ) : null}
-      {err && <div className="alert alert-danger">{err}</div>}
       {placementZonesMsg ? (
         <div className="alert alert-success">{placementZonesMsg}</div>
       ) : null}
@@ -1127,9 +1122,6 @@ export function FboSupplyDetail() {
         </div>
       )}
       {printMsg && <div className="alert alert-info">{printMsg}</div>}
-      {labelPrintError && !labelPrintItem && (
-        <div className="alert alert-danger">{labelPrintError}</div>
-      )}
       {supply.status === 'shipped' && supply.deductStock && (
         <p className="muted" style={{ fontSize: 13, marginTop: -8 }}>
           {supply.stockDeductedAt
@@ -1190,7 +1182,7 @@ export function FboSupplyDetail() {
         ) : null}
       </div>
 
-      {activeTab !== 'collect' && activeTab !== 'return' ? (
+      {activeTab !== 'collect' && activeTab !== 'return' && activeTab !== 'express' ? (
         <div className="fbo-supply-item-search">
           <input
             type="search"
@@ -1254,6 +1246,7 @@ export function FboSupplyDetail() {
           onBreakdownClick={setBreakdownItem}
           onItemQuantitySaved={handleItemQuantitySaved}
           itemSearchQuery={itemSearchQuery}
+          onItemSearchQueryChange={setItemSearchQuery}
           printHelperUrl={printHelperUrl}
           deductionWarehouseId={supply?.deductionWarehouseId}
           deductStock={supply?.deductStock !== false}

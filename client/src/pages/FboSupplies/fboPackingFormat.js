@@ -73,13 +73,42 @@ export function decodeWbCargoTechCode(raw) {
   return tech && !/^\$?Ts$/i.test(tech) ? tech : null;
 }
 
+const WB_BOX_NO_MIN = 1_000_000;
+const WB_BOX_NO_MAX = 99_999_999;
+
+/**
+ * Старые этикетки: номер в первых 3 байтах техкода.
+ * Новые (6 байт, версия 0x04/0x05): 25 бит номера с бита 5 (BZn/68H1 → 23494650).
+ */
+function readBitsBe(bytes, bitOffset, bitLen) {
+  let n = 0;
+  for (let i = 0; i < bitLen; i++) {
+    const bitPos = bitOffset + i;
+    const byte = bytes[bitPos >> 3];
+    const bit = (byte >> (7 - (bitPos & 7))) & 1;
+    n = (n * 2 + bit) >>> 0;
+  }
+  return n;
+}
+
+function boxNumberFromTechCode(tech, min = WB_BOX_NO_MIN, max = WB_BOX_NO_MAX) {
+  const bytes = decodeBase64Bytes(tech);
+  if (!bytes || bytes.length < 3) return null;
+  const inRange = (n) => n != null && n >= min && n <= max;
+  const direct = u24Be(bytes, 0);
+  if (inRange(direct)) return String(direct);
+  if (bytes.length >= 6 && (bytes[0] === 0x04 || bytes[0] === 0x05)) {
+    const prefixed = readBitsBe(bytes, 5, 25);
+    if (inRange(prefixed)) return String(prefixed);
+  }
+  return null;
+}
+
 /** Номер короба как в ЛК WB (список коробов). */
 export function decodeWbCargoBoxNumber(raw) {
   const tech = decodeWbCargoTechCode(raw);
   if (!tech) return null;
-  const n = u24Be(decodeBase64Bytes(tech), 0);
-  if (n == null || n < 1_000_000 || n > 99_999_999) return null;
-  return String(n);
+  return boxNumberFromTechCode(tech);
 }
 
 /**
@@ -91,9 +120,14 @@ export function formatCargoBarcodeLabel(raw) {
   if (!s) return '—';
   const boxNo = decodeWbCargoBoxNumber(s);
   if (boxNo) return boxNo;
-  if (!isWbCargoQrPayload(s)) return s;
-  const tech = decodeWbCargoTechCode(s);
-  return tech || 'QR WB';
+  if (!isWbCargoQrPayload(s)) {
+    if (/^[A-Za-z0-9+/]{6,12}$/.test(s)) {
+      const bare = boxNumberFromTechCode(s, 10_000_000, 33_554_431);
+      if (bare) return bare;
+    }
+    return s;
+  }
+  return 'QR WB';
 }
 
 /** В системных сообщениях подменяет payload на короткую подпись. */

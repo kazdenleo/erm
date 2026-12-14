@@ -1,15 +1,14 @@
 .ui-feedback-toasts {
   position: fixed;
   z-index: 12000;
-  left: 50%;
-  bottom: 88px;
-  transform: translateX(-50%);
+  top: 16px;
+  right: 16px;
   display: flex;
   flex-direction: column;
-  align-items: center;
+  align-items: flex-end;
   gap: 8px;
   pointer-events: none;
-  max-width: min(520px, calc(100vw - 24px));
+  max-width: min(420px, calc(100vw - 24px));
 }
 
 .ui-feedback-toast {
@@ -19,8 +18,10 @@
   font-size: 15px;
   font-weight: 600;
   box-shadow: 0 8px 24px rgba(15, 23, 42, 0.22);
-  text-align: center;
+  text-align: left;
   white-space: pre-wrap;
+  pointer-events: auto;
+  max-width: 100%;
 }
 
 .ui-feedback-toast--success {
@@ -29,6 +30,10 @@
 
 .ui-feedback-toast--error {
   background: #dc2626;
+}
+
+.ui-feedback-toast--warning {
+  background: #b45309;
 }
 
 .ui-feedback-toast--info {

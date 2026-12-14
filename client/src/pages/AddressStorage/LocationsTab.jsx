@@ -4,6 +4,7 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import { Button } from '../../components/common/Button/Button';
+import { ToastOnly } from '../../context/UiFeedbackContext.jsx';
 import { Modal } from '../../components/common/Modal/Modal';
 import api from '../../services/api';
 import { addressStorageApi, addressStorageError } from '../../services/addressStorage.api';
@@ -128,7 +129,7 @@ function GenerateModal({ isOpen, onClose, warehouseId, settings, onDone }) {
           />
         </label>
       </div>
-      {error ? <div className="alert alert-danger py-2">{error}</div> : null}
+      <ToastOnly message={error} />
       {preview ? (
         <div className="address-generate__preview">
           Будет создано до <strong>{preview.total}</strong> ячеек:{' '}
@@ -272,7 +273,7 @@ function EditModal({ location, isNew, warehouseId, settings, onClose, onSaved })
           <input type="checkbox" checked={form.isActive} onChange={(e) => set({ isActive: e.target.checked })} />
         </label>
       </div>
-      {error ? <div className="alert alert-danger py-2">{error}</div> : null}
+      <ToastOnly message={error} />
       <div className="address-modal__actions">
         <Button variant="secondary" onClick={onClose}>
           Отмена
@@ -325,7 +326,7 @@ function ImportModal({ isOpen, onClose, warehouseId, onDone }) {
         placeholder={'TG-5127;A-01-3-2\nTG-5404;A-01-3-3'}
         onChange={(e) => setText(e.target.value)}
       />
-      {error ? <div className="alert alert-danger py-2 mt-2">{error}</div> : null}
+      <ToastOnly message={error} />
       {result ? (
         <div className="mt-2">
           <div className="text-success">Закреплено товаров: {result.assigned}</div>

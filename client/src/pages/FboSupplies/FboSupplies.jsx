@@ -5,6 +5,8 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { fboSuppliesApi } from '../../services/fboSupplies.api';
+import { ToastOnly } from '../../context/UiFeedbackContext.jsx';
+
 import { useWarehouses } from '../../hooks/useWarehouses';
 import { filterDeductionWarehouses } from '../../utils/deductionWarehouses';
 import { warehouseDisplayLabel } from '../../utils/stockDestinationDefaults';
@@ -285,7 +287,7 @@ export function FboSupplies() {
         })}
       </div>
 
-      {err && <div className="alert alert-danger">{err}</div>}
+      <ToastOnly message={err} />
 
       {loading ? (
         <p>Загрузка…</p>

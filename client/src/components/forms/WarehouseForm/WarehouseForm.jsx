@@ -29,8 +29,12 @@ import {
   normalizeWeekendDays,
 } from '../../../utils/warehouseWeekendDays.js';
 import { warehouseDisplayLabel } from '../../../utils/stockDestinationDefaults';
-
 import { appConfirm, appNotify } from '../../../utils/uiFeedback.js';
+
+function hmOr(value, fallback) {
+  const m = /(\d{2}):(\d{2})/.exec(String(value || ''));
+  return m ? `${m[1]}:${m[2]}` : fallback;
+}
 
 const MP_STOCK_CHANNELS = [
   { key: 'pushStockOzon', marketplace: 'ozon', label: 'OZ', badgeClass: 'ozon', title: 'Ozon' },
@@ -87,6 +91,8 @@ const EMPTY_WAREHOUSE_FORM = {
   pushStockWb: true,
   pushStockYm: true,
   workDays: [...ALL_WEEKDAYS],
+  shiftStart: '09:00',
+  shiftEnd: '18:00',
 };
 
 export function WarehouseForm({
@@ -354,6 +360,8 @@ export function WarehouseForm({
         isFboStock: warehouse.isFboStock === true || warehouse.is_fbo_stock === true,
         ...stockFlags,
         workDays: weekendDaysToWorkDays(warehouse.weekendDays ?? warehouse.weekend_days),
+        shiftStart: hmOr(warehouse.shiftStart ?? warehouse.shift_start, '09:00'),
+        shiftEnd: hmOr(warehouse.shiftEnd ?? warehouse.shift_end, '18:00'),
       });
       setExclusionCount(Number(warehouse.stockSyncExclusionCount) || 0);
       setMappingEditor(null);
@@ -657,6 +665,8 @@ export function WarehouseForm({
         formData.type === 'warehouse'
           ? workDaysToWeekendDays(formData.workDays)
           : [],
+      shiftStart: formData.type === 'warehouse' ? (formData.shiftStart || null) : null,
+      shiftEnd: formData.type === 'warehouse' ? (formData.shiftEnd || null) : null,
     };
 
     setMappingBusy(true);
@@ -798,6 +808,30 @@ export function WarehouseForm({
                         <span className="form-check-label">{opt.label}</span>
                       </label>
                     ))}
+                  </div>
+                </div>
+
+                <div className="col-12 mt-2">
+                  <label className="form-label d-block">Смена</label>
+                  <div className="text-muted small mb-2">
+                    Эти часы идут в расчёт зарплаты сотрудников, привязанных к складу.
+                  </div>
+                  <div className="d-flex flex-wrap align-items-center gap-2">
+                    <input
+                      type="time"
+                      className="form-control form-control-sm"
+                      style={{ width: 130 }}
+                      value={formData.shiftStart || '09:00'}
+                      onChange={(e) => handleChange('shiftStart', e.target.value)}
+                    />
+                    <span>—</span>
+                    <input
+                      type="time"
+                      className="form-control form-control-sm"
+                      style={{ width: 130 }}
+                      value={formData.shiftEnd || '18:00'}
+                      onChange={(e) => handleChange('shiftEnd', e.target.value)}
+                    />
                   </div>
                 </div>
 
@@ -1057,6 +1091,30 @@ export function WarehouseForm({
                           <span className="form-check-label">{opt.label}</span>
                         </label>
                       ))}
+                    </div>
+                  </div>
+
+                  <div className="col-12 mt-2">
+                    <label className="form-label d-block">Смена</label>
+                    <div className="text-muted small mb-2">
+                      Эти часы идут в расчёт зарплаты сотрудников, привязанных к складу.
+                    </div>
+                    <div className="d-flex flex-wrap align-items-center gap-2">
+                      <input
+                        type="time"
+                        className="form-control form-control-sm"
+                        style={{ width: 130 }}
+                        value={formData.shiftStart || '09:00'}
+                        onChange={(e) => handleChange('shiftStart', e.target.value)}
+                      />
+                      <span>—</span>
+                      <input
+                        type="time"
+                        className="form-control form-control-sm"
+                        style={{ width: 130 }}
+                        value={formData.shiftEnd || '18:00'}
+                        onChange={(e) => handleChange('shiftEnd', e.target.value)}
+                      />
                     </div>
                   </div>
 

@@ -28,8 +28,10 @@ async function getQuestionsMarketplaceConfig(type, profileId, organizationId = n
   });
 }
 
-/** Интерактив: ответ / открытие ветки — high, чтобы не ждать sync FBS и хвост stock-очереди. */
-const OZON_QUESTIONS_INTERACTIVE = { priority: 'high', maxAttempts: 2 };
+/** Ответ на вопрос: отдельная очередь, впереди синка заказов и остатков. */
+const OZON_QUESTIONS_ANSWER = { priority: 'interactive', maxAttempts: 3, timeoutMs: 12000 };
+/** Список/карточка вопроса в фоне — не занимают очередь ответа. */
+const OZON_QUESTIONS_BACKGROUND = { priority: 'normal', maxAttempts: 2 };
 
 /** Лимит страниц ответов Яндекса на один вопрос (открытие ветки). Sync ответы не тянет. */
 const YANDEX_ANSWERS_MAX_PAGES = 3;
@@ -765,7 +767,7 @@ async function syncOzon(profileId, _organizationId = null) {
           data = await integrationsService._ozonApiPost(
             '/v1/question/list',
             { filter: { status }, limit, offset },
-            { profileId, ozonOverride, ...OZON_QUESTIONS_INTERACTIVE }
+            { profileId, ozonOverride, ...OZON_QUESTIONS_BACKGROUND }
           );
           listFetched = true;
         } catch (e) {
@@ -1104,7 +1106,7 @@ async function refreshOzonQuestionRowFromInfo(profileId, row, ozonOverride) {
     const info = await integrationsService._ozonApiPost(
       '/v1/question/info',
       { question_id: questionId },
-      { profileId, ozonOverride, ...OZON_QUESTIONS_INTERACTIVE }
+      { profileId, ozonOverride, ...OZON_QUESTIONS_BACKGROUND }
     );
     if (!info || typeof info !== 'object') return null;
     let merged = {
@@ -1122,7 +1124,7 @@ async function refreshOzonQuestionRowFromInfo(profileId, row, ozonOverride) {
           const ans = await integrationsService._ozonApiPost(
             '/v1/question/answer/list',
             { question_id: questionId, sku },
-            { profileId, ozonOverride, ...OZON_QUESTIONS_INTERACTIVE }
+            { profileId, ozonOverride, ...OZON_QUESTIONS_BACKGROUND }
           );
           const list = ans?.answers ?? ans?.result?.answers ?? [];
           if (Array.isArray(list) && list.length > 0) {
@@ -1327,7 +1329,7 @@ async function refreshQuestionRowFromMarketplace(profileId, row, organizationId 
         const data = await integrationsService._ozonApiPost(
           '/v1/question/list',
           { filter: { question_id: qid }, limit: 1, offset: 0 },
-          { profileId, ozonOverride, ...OZON_QUESTIONS_INTERACTIVE }
+          { profileId, ozonOverride, ...OZON_QUESTIONS_BACKGROUND }
         );
         const items = extractOzonQuestions(data);
         const item = items[0];
@@ -1460,7 +1462,7 @@ async function resolveOzonQuestionSku(profileId, row, ozonOverride) {
     const info = await integrationsService._ozonApiPost(
       '/v1/question/info',
       { question_id: questionId },
-      { profileId, ozonOverride, ...OZON_QUESTIONS_INTERACTIVE }
+      { profileId, ozonOverride, ...OZON_QUESTIONS_ANSWER }
     );
     const n = Number(info?.sku);
     return Number.isFinite(n) && n > 0 ? n : null;
@@ -1550,7 +1552,7 @@ async function submitAnswerOzon(profileId, row, text, organizationId = null) {
       await integrationsService._ozonApiPost(
         '/v1/question/answer/update',
         { question_id: questionId, answer_id: existingAnswerId, sku, text },
-        { profileId, ozonOverride, ...OZON_QUESTIONS_INTERACTIVE }
+        { profileId, ozonOverride, ...OZON_QUESTIONS_ANSWER }
       );
       return;
     } catch (e) {
@@ -1568,7 +1570,7 @@ async function submitAnswerOzon(profileId, row, text, organizationId = null) {
     await integrationsService._ozonApiPost(
       '/v1/question/answer/create',
       { question_id: questionId, sku, text },
-      { profileId, ozonOverride, ...OZON_QUESTIONS_INTERACTIVE }
+      { profileId, ozonOverride, ...OZON_QUESTIONS_ANSWER }
     );
   } catch (e) {
     if (isOzonPremiumPlusQuestionsError(e)) {
