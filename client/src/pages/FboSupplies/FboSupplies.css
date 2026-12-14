@@ -1341,8 +1341,15 @@
   margin: 0;
 }
 
-.fbo-collect-panel .fbo-collect-feed .assembly-feed__item {
-  grid-template-columns: 8.75rem minmax(0, 1fr);
+.fbo-collect-panel .assembly-collected .assembly-feed__summary {
+  grid-template-columns: 8.75rem minmax(0, 1fr) 4.25rem minmax(6rem, 1fr) 28px;
+}
+
+.fbo-collect-panel .assembly-collected .assembly-feed__qty {
+  justify-self: end;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .fbo-collect-panel .assembly-work__queue .assembly-feed {

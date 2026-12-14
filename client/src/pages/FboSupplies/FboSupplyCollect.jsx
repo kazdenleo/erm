@@ -26,15 +26,6 @@ import '../Assembly/Assembly.css';
 const POLL_MS = 3000;
 const NO_CATEGORY_VALUE = '__none__';
 
-function fmtTime(iso) {
-  if (!iso) return '—';
-  return new Date(iso).toLocaleTimeString('ru-RU', {
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-  });
-}
-
 function cellGroups(address) {
   if (address == null) return [];
   const raw = String(address).trim();
@@ -434,16 +425,6 @@ export function FboSupplyCollect({
     if (!el || el.scrollTop >= 48) return;
     el.scrollTop = 0;
   }, [collectedItems]);
-  const recentFeed = useMemo(
-    () => [...(state?.recentScans || [])].slice(0, 12).reverse(),
-    [state?.recentScans]
-  );
-  const recentFeedRef = useRef(null);
-  useLayoutEffect(() => {
-    const el = recentFeedRef.current;
-    if (!el) return;
-    el.scrollTop = el.scrollHeight;
-  }, [recentFeed]);
 
   const sendToPrinter = useCallback(
     async (printInfo, printSlot = null) => {
@@ -735,6 +716,7 @@ export function FboSupplyCollect({
                     <div className="assembly-feed__head">
                       <span className="assembly-feed__line">{it.sku || it.productName || '—'}</span>
                     </div>
+                    <span className="assembly-feed__qty">{Number(it.collected) || 0} шт.</span>
                     <span className="assembly-feed__sticker">{it.barcode || '—'}</span>
                     {it.productId ? (
                       <button
@@ -943,27 +925,6 @@ export function FboSupplyCollect({
         </table>
       </div>
 
-      {recentFeed.length > 0 ? (
-        <>
-          <h2 className="assembly-section-title">Последние сканы ({recentFeed.length})</h2>
-          <p className="assembly-section-hint">Свежие внизу.</p>
-          <div className="assembly-feed fbo-collect-feed" ref={recentFeedRef} aria-label="Последние сканы">
-            {recentFeed.map((s) => (
-              <article key={s.id} className="assembly-feed__item">
-                <time className="assembly-feed__time" dateTime={s.createdAt || undefined}>
-                  {fmtTime(s.createdAt)}
-                </time>
-                <div className="assembly-feed__body">
-                  <div className="assembly-feed__head">
-                    <span className="assembly-feed__who">{personShortName(s.userName || 'Сотрудник')}</span>
-                    <span className="assembly-feed__line">{s.itemSku || s.barcode || '—'}</span>
-                  </div>
-                </div>
-              </article>
-            ))}
-          </div>
-        </>
-      ) : null}
       </div>
       </div>
 

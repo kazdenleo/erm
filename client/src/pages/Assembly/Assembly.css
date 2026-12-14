@@ -754,6 +754,7 @@
 
   .assembly-work__current {
     position: static;
+    min-width: 0;
   }
 }
 
@@ -1077,11 +1078,18 @@
   top: 12px;
   width: max-content;
   max-width: 100%;
-  min-width: 0;
+  /* Та же ширина, что у карточки товара: артикул, ячейка, «в ячейке» и отступы. Без скана колонка не сжимается. */
+  min-width: calc(16rem + 12.75rem + 7.5rem + 18px + 18px + 32px + 28px);
 }
 
 .assembly-work__current .assembly-next {
   margin-bottom: 0;
+}
+
+.assembly-next--empty,
+.assembly-next--empty .assembly-hint-card--readable {
+  width: 100%;
+  box-sizing: border-box;
 }
 
 .assembly-collected {
