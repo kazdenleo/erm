@@ -898,18 +898,29 @@
   max-width: 100%;
 }
 
-/* Ширина левой колонки постоянная: без скана карточка короткая, и список
-   «Собранные» под ней сжимался до нечитаемого. */
+/* Та же ширина, что у карточки после скана. Пустая карточка её не сжимает,
+   и список «Собранные» под ней не становится уже. */
 .fbo-collect-work.assembly-work {
-  grid-template-columns: 440px minmax(0, 1fr);
+  --fbo-collect-side: calc(16rem + 12.75rem + 7.5rem + 18px + 18px + 32px + 28px);
+  grid-template-columns: var(--fbo-collect-side) minmax(0, 1fr);
   max-width: 100%;
   min-width: 0;
 }
 
 .fbo-collect-work .assembly-work__current {
-  width: 440px;
-  min-width: 440px;
-  max-width: 440px;
+  width: var(--fbo-collect-side);
+  min-width: var(--fbo-collect-side);
+  max-width: var(--fbo-collect-side);
+}
+
+.fbo-collect-work .assembly-next,
+.fbo-collect-work .assembly-next--empty,
+.fbo-collect-work .assembly-hint-card--readable,
+.fbo-collect-work .assembly-collected {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
 }
 
 .fbo-collect-work .assembly-work__queue {
@@ -922,10 +933,15 @@
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .fbo-collect-work .assembly-work__current {
+  .fbo-collect-work .assembly-work__current,
+  .fbo-collect-work .assembly-next,
+  .fbo-collect-work .assembly-collected {
     width: 100%;
     min-width: 0;
     max-width: 100%;
+  }
+
+  .fbo-collect-work .assembly-work__current {
     position: static;
   }
 }
