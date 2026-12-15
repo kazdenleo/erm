@@ -1074,83 +1074,6 @@ export function FboSupplyPacking({
           </label>
         </div>
       ) : null}
-      {isExpress ? null : (
-      <div className="fbo-packing-scan">
-        <BarcodeScanField
-          id="fbo-packing-barcode"
-          label="Штрихкод"
-          className="form-control"
-          formClassName="fbo-packing-scan-row warehouse-ops-scan-form warehouse-ops-scan-form--no-btn"
-          placeholder={
-            newCargoMode
-              ? 'Штрихкод грузоместа (коробки / паллеты), не товара'
-              : !activeCargoUnitId
-                ? 'Сначала штрихкод грузоместа, затем товар внутрь'
-                : 'Товар в активное грузоместо'
-          }
-          loading={scanLoading || labelPrinting}
-          disabled={scanLoading || labelPrinting}
-          enableGlobalCapture
-          debounceMs={80}
-          onScan={handleScan}
-          hint={
-            isOzon ? null : (
-              <>
-                Сначала отсканируйте штрихкод <strong>коробки или паллеты</strong> — откроется грузоместо.
-                Затем сканируйте <strong>товары из этой поставки</strong>
-                {chestnyZnakEnabled ? (
-                  <>
-                    {' '}
-                    или <strong>код маркировки</strong>
-                  </>
-                ) : null}{' '}
-                (+1 шт. за скан).
-                Для следующей коробки нажмите <strong>«Новое грузоместо»</strong> и отсканируйте её штрихкод.
-                {isYm ? (
-                  <>
-                    {' '}
-                    Ярлыки грузомест Маркет создаёт только в кабинете: страница поставки →{' '}
-                    <strong>«Ярлыки для грузомест»</strong> → «Создать» (не позже чем за 3 ч до поставки). Затем
-                    нажмите <strong>«Ярлыки Маркета»</strong>, чтобы распечатать их отсюда.
-                  </>
-                ) : null}
-              </>
-            )
-          }
-        >
-          <CargoActionsMenu
-            isOzon={isOzon}
-            isWb={isWb}
-            isYm={isYm}
-            scanLoading={scanLoading}
-            creatingOnOzon={creatingOnOzon}
-            syncingFromOzon={syncingFromOzon}
-            printingLabels={printingLabels}
-            hasCargo={cargoUnits.length > 0}
-            ozonCreateCount={ozonCreateCount}
-            onOzonCreateCountChange={setOzonCreateCount}
-            ozonCreatePrint={ozonCreatePrint}
-            onOzonCreatePrintChange={setOzonCreatePrint}
-            onCreateOnOzon={handleCreateOnOzon}
-            onSyncFromOzon={handleSyncFromOzon}
-            onPrintLabels={handlePrintAllCargoLabels}
-            onPrintYmLabels={handlePrintYmLabels}
-          />
-          <div className="fbo-packing-scan-actions">
-            <Button
-              type="button"
-              variant={newCargoMode ? 'primary' : 'secondary'}
-              disabled={scanLoading || creatingOnOzon}
-              onClick={handleNewCargoMode}
-              title="Добавить или переключить грузоместо по скану коробки"
-            >
-              {newCargoMode ? 'Отмена' : 'Новое грузоместо'}
-            </Button>
-          </div>
-        </BarcodeScanField>
-      </div>
-      )}
-
       {isExpress ? (
         <div className="fbo-express-toolbar fbo-packing-scan-row">
           <CargoActionsMenu
@@ -1596,6 +1519,80 @@ export function FboSupplyPacking({
           <h4 className="fbo-packing-section-title">
             Грузоместа ({cargoUnits.length})
           </h4>
+          <div className="fbo-packing-scan">
+            <BarcodeScanField
+              id="fbo-packing-barcode"
+              label="Штрихкод"
+              className="form-control"
+              formClassName="fbo-packing-scan-row warehouse-ops-scan-form warehouse-ops-scan-form--no-btn"
+              placeholder={
+                newCargoMode
+                  ? 'Штрихкод грузоместа (коробки / паллеты), не товара'
+                  : !activeCargoUnitId
+                    ? 'Сначала штрихкод грузоместа, затем товар внутрь'
+                    : 'Товар в активное грузоместо'
+              }
+              loading={scanLoading || labelPrinting}
+              disabled={scanLoading || labelPrinting}
+              enableGlobalCapture
+              debounceMs={80}
+              onScan={handleScan}
+              hint={
+                isOzon ? null : (
+                  <>
+                    Сначала отсканируйте штрихкод <strong>коробки или паллеты</strong> — откроется грузоместо.
+                    Затем сканируйте <strong>товары из этой поставки</strong>
+                    {chestnyZnakEnabled ? (
+                      <>
+                        {' '}
+                        или <strong>код маркировки</strong>
+                      </>
+                    ) : null}{' '}
+                    (+1 шт. за скан).
+                    Для следующей коробки нажмите <strong>«Новое грузоместо»</strong> и отсканируйте её штрихкод.
+                    {isYm ? (
+                      <>
+                        {' '}
+                        Ярлыки грузомест Маркет создаёт только в кабинете: страница поставки →{' '}
+                        <strong>«Ярлыки для грузомест»</strong> → «Создать» (не позже чем за 3 ч до поставки). Затем
+                        нажмите <strong>«Ярлыки Маркета»</strong>, чтобы распечатать их отсюда.
+                      </>
+                    ) : null}
+                  </>
+                )
+              }
+            >
+              <CargoActionsMenu
+                isOzon={isOzon}
+                isWb={isWb}
+                isYm={isYm}
+                scanLoading={scanLoading}
+                creatingOnOzon={creatingOnOzon}
+                syncingFromOzon={syncingFromOzon}
+                printingLabels={printingLabels}
+                hasCargo={cargoUnits.length > 0}
+                ozonCreateCount={ozonCreateCount}
+                onOzonCreateCountChange={setOzonCreateCount}
+                ozonCreatePrint={ozonCreatePrint}
+                onOzonCreatePrintChange={setOzonCreatePrint}
+                onCreateOnOzon={handleCreateOnOzon}
+                onSyncFromOzon={handleSyncFromOzon}
+                onPrintLabels={handlePrintAllCargoLabels}
+                onPrintYmLabels={handlePrintYmLabels}
+              />
+              <div className="fbo-packing-scan-actions">
+                <Button
+                  type="button"
+                  variant={newCargoMode ? 'primary' : 'secondary'}
+                  disabled={scanLoading || creatingOnOzon}
+                  onClick={handleNewCargoMode}
+                  title="Добавить или переключить грузоместо по скану коробки"
+                >
+                  {newCargoMode ? 'Отмена' : 'Новое грузоместо'}
+                </Button>
+              </div>
+            </BarcodeScanField>
+          </div>
           <p className="fbo-packing-hint" style={{ marginTop: 4 }}>
             {marketplace === 'wb'
               ? 'Формат WB: баркод, кол-во, ШК короба (номер), ШК для печати (QR $Ts), срок годности.'
