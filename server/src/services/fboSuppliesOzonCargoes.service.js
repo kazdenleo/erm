@@ -222,6 +222,14 @@ async function waitForNewOzonCargoIds(
 
 const OZON_TRANSPORT_CALL = { priority: 'interactive' };
 
+function transportCargoIdsFromPayload(data) {
+  const list = data?.result?.transport_cargoes || data?.transport_cargoes || [];
+  if (!Array.isArray(list)) return [];
+  return list
+    .map((t) => String(t?.id ?? t?.transport_cargo_id ?? '').trim())
+    .filter(Boolean);
+}
+
 async function pollOzonTransportStatus(
   statusPath,
   operationId,
@@ -238,6 +246,8 @@ async function pollOzonTransportStatus(
       OZON_TRANSPORT_CALL
     );
     const status = String(last?.status ?? last?.result?.status ?? '').toUpperCase();
+    const readyIds = transportCargoIdsFromPayload(last);
+    if (readyIds.length && status !== 'FAILED' && status !== 'ERROR') return last;
     if (status === 'SUCCESS' || status === 'COMPLETED') return last;
     if (status === 'FAILED' || status === 'ERROR') {
       const err = new Error(
@@ -718,8 +728,12 @@ class FboSuppliesOzonCargoesService {
   }
 
   /** Включить режим транспортных грузомест в поставке Ozon. */
-  async activateTransportCargoes(supplyId, { enabled = true, profileId } = {}) {
-    const { ozonSupplyId, ozonApiOpts } = await resolveOzonApiContext(supplyId, { profileId });
+  async activateTransportCargoes(supplyId, { enabled = true, profileId, ozonSupplyId = null, ozonApiOpts = null } = {}) {
+    if (ozonSupplyId == null || !ozonApiOpts) {
+      const ctx = await resolveOzonApiContext(supplyId, { profileId });
+      ozonSupplyId = ctx.ozonSupplyId;
+      ozonApiOpts = ctx.ozonApiOpts;
+    }
     const createRes = await ozonApiPostWithRetry(
       '/v1/cargoes/transport/activate',
       { supply_id: toOzonJsonId(ozonSupplyId), is_transport: enabled !== false },
@@ -747,11 +761,62 @@ class FboSuppliesOzonCargoesService {
   /** Создать транспортные грузоместа (паллеты-ТГМ) на Ozon и в ERM. */
   async createTransportCargoesOnOzon(supplyId, { count = 1, profileId } = {}) {
     const qty = Math.min(Math.max(Number(count) || 1, 1), 40);
-    const { ozonSupplyId, ozonApiOpts } = await resolveOzonApiContext(supplyId, { profileId });
+    const supply = await fboSuppliesService.getById(supplyId, {
+      profileId,
+      skipReserveEnrichment: true,
+      skipPackingEval: true,
+    });
+    const ozonCfg = await integrationsService.getMarketplaceConfig('ozon', {
+      profileId,
+      organizationId: supply.organizationId ?? null,
+    });
+    const clientId = ozonCfg?.client_id ?? ozonCfg?.clientId;
+    const apiKey = ozonCfg?.api_key ?? ozonCfg?.apiKey;
+    if (!clientId || !apiKey) {
+      const err = new Error(
+        'Не настроены Client ID и API Key Ozon для организации поставки. Укажите их в «Интеграции».'
+      );
+      err.statusCode = 400;
+      throw err;
+    }
+    const ozonApiOpts = {
+      profileId,
+      organizationId: supply.organizationId ?? null,
+      ozonOverride: ozonCfg,
+    };
+    // external_supply_id — это supply_id Ozon. Полный список заявок перед каждым кликом
+    // съедает лимит и кнопка гаснет, не дойдя до создания.
+    const directId = String(supply.externalSupplyId || supply.externalShipmentNumber || '').trim();
+    try {
+      return await this._createTransportOnKnownSupply(supplyId, directId, ozonApiOpts, qty, profileId);
+    } catch (err) {
+      if (!/SUPPLY_NOT_FOUND|не найдена/i.test(String(err?.message || ''))) throw err;
+      const ctx = await resolveOzonApiContext(supplyId, { profileId });
+      return this._createTransportOnKnownSupply(
+        supplyId,
+        ctx.ozonSupplyId,
+        ctx.ozonApiOpts,
+        qty,
+        profileId
+      );
+    }
+  }
+
+  async _createTransportOnKnownSupply(supplyId, ozonSupplyId, ozonApiOpts, qty, profileId) {
+    if (ozonSupplyId == null || String(ozonSupplyId).trim() === '') {
+      const err = new Error('У поставки нет ID поставки Ozon');
+      err.statusCode = 400;
+      throw err;
+    }
 
     // Без is_transport:true Ozon часто отклоняет create.
     try {
-      await this.activateTransportCargoes(supplyId, { enabled: true, profileId });
+      await this.activateTransportCargoes(supplyId, {
+        enabled: true,
+        profileId,
+        ozonSupplyId,
+        ozonApiOpts,
+      });
     } catch (err) {
       logger.warn('[FBO Ozon] transport activate before create', {
         supplyId,
@@ -799,12 +864,10 @@ class FboSuppliesOzonCargoesService {
         error: err?.message,
       });
     }
-    let newIds = (statusData?.result?.transport_cargoes || statusData?.transport_cargoes || [])
-      .map((t) => (t?.id != null ? String(t.id).trim() : ''))
-      .filter(Boolean);
+    let newIds = transportCargoIdsFromPayload(statusData);
 
     if (newIds.length < qty) {
-      for (let i = 0; i < 10 && newIds.length < qty; i++) {
+      for (let i = 0; i < 4 && newIds.length < qty; i++) {
         if (i > 0) await new Promise((r) => setTimeout(r, 2000));
         const after = await fetchOzonSupplyCargoesDetailed(ozonSupplyId, ozonApiOpts, {
           ...OZON_TRANSPORT_CALL,

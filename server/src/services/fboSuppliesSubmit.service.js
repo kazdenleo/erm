@@ -371,8 +371,7 @@ export function parseOzonSuppliesGetCargoes(data, ozonSupplyId) {
 
   const transportCargoes = [];
   for (const tc of match.transport_cargoes || []) {
-    const tid =
-      tc?.transport_cargo_id != null ? String(tc.transport_cargo_id).trim() : '';
+    const tid = String(tc?.transport_cargo_id ?? tc?.id ?? '').trim();
     if (!tid) continue;
     transportCargoes.push({
       transportCargoId: tid,
