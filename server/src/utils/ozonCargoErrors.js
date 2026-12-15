@@ -8,6 +8,22 @@ const OZON_CARGO_ERROR_REASON_RU = {
   SUPPLY_IS_NOT_EDITABLE:
     'Поставку в Ozon уже нельзя менять — грузоместа создавайте в личном кабинете.',
   CARGO_ALREADY_EXISTS: 'Такое грузоместо уже есть в Ozon.',
+  SUPPLY_NOT_FOUND: 'Поставка не найдена в Ozon.',
+  SUPPLY_DOES_NOT_BELONG_TO_THE_CONTRACTOR:
+    'Заявка на поставку не принадлежит этой организации в Ozon.',
+  SUPPLY_DOES_NOT_BELONG_TO_THE_COMPANY: 'Заявка на поставку не принадлежит этому кабинету Ozon.',
+  PALLET_SUPPLY_CONTAINS_BOXES:
+    'Это палетная поставка: Ozon не даёт добавить транспортную паллету вместе с коробками.',
+  SUPPLY_CARGOES_IS_FINALIZED: 'Состав грузомест в Ozon уже зафиксирован, транспортное грузоместо создать нельзя.',
+  SUPPLY_CARGOES_LOCKED:
+    'Ozon сейчас блокирует изменение грузомест этой поставки. Подождите минуту и повторите.',
+  OPERATION_NOT_FOUND: 'Ozon не нашёл операцию с транспортным грузоместом.',
+  ETTN_IS_UPLOADED: 'По поставке уже загружена эТТН, транспортные грузоместа менять нельзя.',
+  BOX_SUPPLY_CONTAINS_PALLETS:
+    'Эта поставка в Ozon только из коробов. Транспортную паллету к ней создать нельзя.',
+  SUPPLY_IS_FINALIZED: 'Поставку в Ozon уже нельзя менять.',
+  CAN_NOT_EDIT_TAG: 'Ozon не даёт включить транспортные грузоместа для этой поставки.',
+  UNDEFINED: 'Ozon отклонил операцию с транспортным грузоместом.',
 };
 
 /** Разобрать errors из cargoes/create/info или cargoes-label/get. */

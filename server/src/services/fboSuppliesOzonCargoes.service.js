@@ -220,11 +220,23 @@ async function waitForNewOzonCargoIds(
   };
 }
 
-async function pollOzonTransportStatus(statusPath, operationId, ozonApiOpts, { maxAttempts = 20, intervalMs = 4000 } = {}) {
+const OZON_TRANSPORT_CALL = { priority: 'interactive' };
+
+async function pollOzonTransportStatus(
+  statusPath,
+  operationId,
+  ozonApiOpts,
+  { maxAttempts = 12, intervalMs = 2000 } = {}
+) {
   let last = null;
   for (let i = 0; i < maxAttempts; i++) {
     if (i > 0) await new Promise((r) => setTimeout(r, intervalMs));
-    last = await ozonApiPostWithRetry(statusPath, { operation_id: operationId }, ozonApiOpts);
+    last = await ozonApiPostWithRetry(
+      statusPath,
+      { operation_id: operationId },
+      ozonApiOpts,
+      OZON_TRANSPORT_CALL
+    );
     const status = String(last?.status ?? last?.result?.status ?? '').toUpperCase();
     if (status === 'SUCCESS' || status === 'COMPLETED') return last;
     if (status === 'FAILED' || status === 'ERROR') {
@@ -237,7 +249,13 @@ async function pollOzonTransportStatus(statusPath, operationId, ozonApiOpts, { m
       throw err;
     }
   }
-  const err = new Error('Ozon не завершил операцию с ТГМ вовремя');
+  logger.warn('[FBO Ozon] transport status still pending', {
+    statusPath,
+    operationId,
+    status: last?.status ?? last?.result?.status ?? null,
+    errorReasons: last?.error_reasons ?? last?.result?.error_reasons ?? null,
+  });
+  const err = new Error('Ozon не завершил операцию с ТГМ вовремя. Нажмите «Подтянуть из Ozon» через минуту.');
   err.statusCode = 400;
   err.code = 'OZON_TRANSPORT_PENDING';
   err.details = last;
@@ -649,7 +667,10 @@ class FboSuppliesOzonCargoesService {
 
   async syncOzonCargoesToErm(supplyId, { profileId } = {}) {
     const { ozonSupplyId, ozonApiOpts } = await resolveOzonApiContext(supplyId, { profileId });
-    const detailed = await fetchOzonSupplyCargoesDetailed(ozonSupplyId, ozonApiOpts);
+    const detailed = await fetchOzonSupplyCargoesDetailed(ozonSupplyId, ozonApiOpts, {
+      ...OZON_TRANSPORT_CALL,
+      bypassCache: true,
+    });
     const ozonCargoes = detailed.cargoes || [];
     const ozonTransport = detailed.transportCargoes || [];
     const ozonIds = ozonCargoes.map((c) => c.cargoId).filter(Boolean);
@@ -702,7 +723,8 @@ class FboSuppliesOzonCargoesService {
     const createRes = await ozonApiPostWithRetry(
       '/v1/cargoes/transport/activate',
       { supply_id: toOzonJsonId(ozonSupplyId), is_transport: enabled !== false },
-      ozonApiOpts
+      ozonApiOpts,
+      OZON_TRANSPORT_CALL
     );
     const operationId = createRes?.operation_id ?? createRes?.result?.operation_id;
     if (!operationId) {
@@ -737,7 +759,7 @@ class FboSuppliesOzonCargoesService {
       });
     }
 
-    const before = await fetchOzonSupplyCargoesDetailed(ozonSupplyId, ozonApiOpts);
+    const before = await fetchOzonSupplyCargoesDetailed(ozonSupplyId, ozonApiOpts, OZON_TRANSPORT_CALL);
     const beforeIds = new Set((before.transportCargoes || []).map((t) => t.transportCargoId));
 
     const createRes = await ozonApiPostWithRetry(
@@ -746,7 +768,8 @@ class FboSuppliesOzonCargoesService {
         supply_id: toOzonJsonId(ozonSupplyId),
         transport_cargoes: [{ count: qty, type: 'PALLET' }],
       },
-      ozonApiOpts
+      ozonApiOpts,
+      OZON_TRANSPORT_CALL
     );
     const errorReasons = createRes?.error_reasons ?? createRes?.result?.error_reasons;
     if (Array.isArray(errorReasons) && errorReasons.length) {
@@ -761,11 +784,21 @@ class FboSuppliesOzonCargoesService {
       throw err;
     }
 
-    const statusData = await pollOzonTransportStatus(
-      '/v1/cargoes/transport/create/status',
-      operationId,
-      ozonApiOpts
-    );
+    let statusData = null;
+    try {
+      statusData = await pollOzonTransportStatus(
+        '/v1/cargoes/transport/create/status',
+        operationId,
+        ozonApiOpts
+      );
+    } catch (err) {
+      if (err?.code !== 'OZON_TRANSPORT_PENDING') throw err;
+      logger.warn('[FBO Ozon] transport create status pending, checking list', {
+        supplyId,
+        operationId,
+        error: err?.message,
+      });
+    }
     let newIds = (statusData?.result?.transport_cargoes || statusData?.transport_cargoes || [])
       .map((t) => (t?.id != null ? String(t.id).trim() : ''))
       .filter(Boolean);
@@ -773,7 +806,10 @@ class FboSuppliesOzonCargoesService {
     if (newIds.length < qty) {
       for (let i = 0; i < 10 && newIds.length < qty; i++) {
         if (i > 0) await new Promise((r) => setTimeout(r, 2000));
-        const after = await fetchOzonSupplyCargoesDetailed(ozonSupplyId, ozonApiOpts);
+        const after = await fetchOzonSupplyCargoesDetailed(ozonSupplyId, ozonApiOpts, {
+          ...OZON_TRANSPORT_CALL,
+          bypassCache: true,
+        });
         newIds = (after.transportCargoes || [])
           .map((t) => t.transportCargoId)
           .filter((id) => id && !beforeIds.has(id));
@@ -849,7 +885,12 @@ class FboSuppliesOzonCargoesService {
       body.cargoes_unbind_transport_cargoes = unbindBarcodes.map((id) => toOzonJsonId(id));
     }
 
-    const createRes = await ozonApiPostWithRetry('/v1/cargoes/transport/bind', body, ozonApiOpts);
+    const createRes = await ozonApiPostWithRetry(
+      '/v1/cargoes/transport/bind',
+      body,
+      ozonApiOpts,
+      OZON_TRANSPORT_CALL
+    );
     const errorReasons = createRes?.error_reasons ?? createRes?.result?.error_reasons;
     if (Array.isArray(errorReasons) && errorReasons.length) {
       const err = new Error(
@@ -864,7 +905,10 @@ class FboSuppliesOzonCargoesService {
     }
 
     // Локально синхронизируем привязку по ответу Ozon (полный список).
-    const detailed = await fetchOzonSupplyCargoesDetailed(ozonSupplyId, ozonApiOpts);
+    const detailed = await fetchOzonSupplyCargoesDetailed(ozonSupplyId, ozonApiOpts, {
+      ...OZON_TRANSPORT_CALL,
+      bypassCache: true,
+    });
     await upsertErmTransportCargoes(supplyId, detailed.transportCargoes || []);
     await applyOzonTransportBindings(supplyId, detailed.cargoes || []);
 
@@ -899,7 +943,8 @@ class FboSuppliesOzonCargoesService {
         supply_id: toOzonJsonId(ozonSupplyId),
         transport_cargo_ids: ids.map((id) => toOzonJsonId(id)),
       },
-      ozonApiOpts
+      ozonApiOpts,
+      OZON_TRANSPORT_CALL
     );
     const operationId = extractOzonLabelOperationId(createRes);
     if (!operationId) {
@@ -924,7 +969,8 @@ class FboSuppliesOzonCargoesService {
       const st = await ozonApiPostWithRetry(
         '/v1/cargoes/label/transport/status',
         { operation_id: operationId },
-        ozonApiOpts
+        ozonApiOpts,
+        OZON_TRANSPORT_CALL
       );
       const status = String(st?.status || st?.result?.status || '').toUpperCase();
       fileUrl =

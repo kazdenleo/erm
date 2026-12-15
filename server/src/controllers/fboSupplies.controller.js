@@ -1207,8 +1207,8 @@ class FboSuppliesController {
       });
       return res.status(200).json({ ok: true, data });
     } catch (e) {
-      if (e.statusCode === 400 || e.statusCode === 404) {
-        return res.status(e.statusCode).json({
+      if (e.statusCode === 400 || e.statusCode === 404 || e.statusCode === 429) {
+        return res.status(e.statusCode === 429 ? 400 : e.statusCode).json({
           ok: false,
           message: e.message,
           code: e.code || undefined,
@@ -1233,8 +1233,8 @@ class FboSuppliesController {
       });
       return res.status(200).json({ ok: true, data });
     } catch (e) {
-      if (e.statusCode === 400 || e.statusCode === 404) {
-        return res.status(e.statusCode).json({
+      if (e.statusCode === 400 || e.statusCode === 404 || e.statusCode === 429) {
+        return res.status(e.statusCode === 429 ? 400 : e.statusCode).json({
           ok: false,
           message: e.message,
           code: e.code || undefined,
