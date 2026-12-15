@@ -1683,7 +1683,7 @@ export function FboSupplyPacking({
                             <table className="table table-sm fbo-cargo-items-table mb-0">
                               <thead>
                                 <tr>
-                                  <th>Товар</th>
+                                  <th className="fbo-cargo-items-table__name">Товар</th>
                                   <th>Артикул</th>
                                   <th className="text-end">Кол-во</th>
                                   {isOzon ? <th>Размещение</th> : null}
@@ -1697,7 +1697,12 @@ export function FboSupplyPacking({
                               <tbody>
                                 {(cargo.contents || []).map((line) => (
                                   <tr key={line.id}>
-                                    <td>{line.productName || line.sku || '—'}</td>
+                                    <td
+                                      className="fbo-cargo-items-table__name"
+                                      title={line.productName || line.sku || ''}
+                                    >
+                                      {line.productName || line.sku || '—'}
+                                    </td>
                                     <td>{line.sku || '—'}</td>
                                     <td className="text-end">
                                       <strong>{line.quantity}</strong>
