@@ -898,19 +898,23 @@
   max-width: 100%;
 }
 
-/* Та же ширина, что у карточки после скана. Пустая карточка её не сжимает,
-   и список «Собранные» под ней не становится уже. */
+/* Левая колонка шире списка товаров и не зависит от того, есть скан или нет. */
 .fbo-collect-work.assembly-work {
-  --fbo-collect-side: calc(16rem + 12.75rem + 7.5rem + 18px + 18px + 32px + 28px);
-  grid-template-columns: var(--fbo-collect-side) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1.7fr) minmax(280px, 0.75fr);
   max-width: 100%;
   min-width: 0;
 }
 
 .fbo-collect-work .assembly-work__current {
-  width: var(--fbo-collect-side);
-  min-width: var(--fbo-collect-side);
-  max-width: var(--fbo-collect-side);
+  width: 100%;
+  min-width: 0;
+  max-width: none;
+}
+
+.fbo-collect-panel .assembly-next__name {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: unset;
 }
 
 .fbo-collect-work .assembly-next,
