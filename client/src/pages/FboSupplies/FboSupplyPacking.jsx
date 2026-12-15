@@ -1698,8 +1698,10 @@ export function FboSupplyPacking({
                                   <th className="text-end">Кол-во</th>
                                   {isOzon ? <th>Размещение</th> : null}
                                   <th>Срок годности</th>
-                                  <th className="text-end">Объём</th>
-                                  <th className="text-end">Масса</th>
+                                  <th className="text-end fbo-cargo-items-table__measure">
+                                    <span>Объём</span>
+                                    <span>Масса</span>
+                                  </th>
                                 </tr>
                               </thead>
                               <tbody>
@@ -1747,11 +1749,9 @@ export function FboSupplyPacking({
                                         showExpiry
                                       />
                                     </td>
-                                    <td className="text-end text-muted">
-                                      {fmtVolumeL(line.lineVolumeL)}
-                                    </td>
-                                    <td className="text-end text-muted">
-                                      {fmtWeightG(line.lineWeightG)}
+                                    <td className="text-end text-muted fbo-cargo-items-table__measure">
+                                      <span>{fmtVolumeL(line.lineVolumeL)}</span>
+                                      <span>{fmtWeightG(line.lineWeightG)}</span>
                                     </td>
                                   </tr>
                                 ))}

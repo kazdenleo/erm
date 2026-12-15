@@ -1613,6 +1613,18 @@
   white-space: nowrap;
 }
 
+.fbo-cargo-items-table__measure {
+  width: 1%;
+  white-space: nowrap;
+  vertical-align: top;
+}
+
+.fbo-cargo-items-table__measure span {
+  display: block;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.3;
+}
+
 .fbo-cargo-items-table__meta {
   width: 1%;
   white-space: nowrap;
