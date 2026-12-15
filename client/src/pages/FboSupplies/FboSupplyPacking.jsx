@@ -1618,7 +1618,7 @@ export function FboSupplyPacking({
                     key={cargo.id}
                     className={[
                       'fbo-cargo-card',
-                      isActive ? 'fbo-cargo-card--active' : '',
+                      isActive ? 'fbo-cargo-card--active' : 'fbo-cargo-card--collapsed',
                       cargo.weightExceeded ? 'fbo-cargo-card--overweight' : '',
                     ]
                       .filter(Boolean)
@@ -1628,6 +1628,8 @@ export function FboSupplyPacking({
                       className="fbo-cargo-card__head"
                       role="button"
                       tabIndex={0}
+                      aria-expanded={isActive}
+                      title={isActive ? 'Активное грузоместо' : 'Сделать активным и раскрыть'}
                       onClick={() => handleSelectCargo(cargo.id)}
                       onKeyDown={(e) => {
                         if (e.key === 'Enter' || e.key === ' ') {
@@ -1691,6 +1693,7 @@ export function FboSupplyPacking({
                         Удалить
                       </Button>
                     </div>
+                    {isActive ? (
                       <div className="fbo-cargo-card__body">
                         <FboCargoUnitKind
                           supplyId={supplyId}
@@ -1793,6 +1796,7 @@ export function FboSupplyPacking({
                           </div>
                         )}
                       </div>
+                    ) : null}
                   </div>
                 );
               })}
