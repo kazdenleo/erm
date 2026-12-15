@@ -78,7 +78,7 @@ export function buildOzonCargoLabelsCreateBody(ozonSupplyId, cargoEntries) {
   };
 }
 
-/** Этикетке нужен только supply_id из карточки, без обхода списка заявок за 90 дней. */
+/** supply_id уже лежит в карточке: этикетки и создание коробок не обходят список заявок за 90 дней. */
 async function resolveOzonLabelContext(supplyId, { profileId } = {}) {
   const supply = await fboSuppliesService.getById(supplyId, {
     profileId,
@@ -417,6 +417,15 @@ async function runOzonEmptyCargoCreate(ozonSupplyId, slots, ozonApiOpts, { prior
       return result;
     } catch (err) {
       lastErr = err;
+      const msg = String(err?.message || '');
+      // Второй вариант тела не поможет, если Ozon не нашёл поставку или уже режет лимит.
+      if (
+        err?.statusCode === 429 ||
+        err?.code === 'OZON_RATE_LIMIT' ||
+        /ограничил частоту|SUPPLY_NOT_FOUND|Поставка не найдена/i.test(msg)
+      ) {
+        throw err;
+      }
       logger.warn('[FBO Ozon] create empty cargoes variant failed', {
         ozonSupplyId,
         includeEmptyItems: Boolean(body.cargoes?.[0]?.value?.items),
@@ -594,8 +603,30 @@ class FboSuppliesOzonCargoesService {
   async createEmptyCargoesOnOzon(supplyId, { count = 1, cargoKind = 'box', profileId } = {}) {
     const qty = Math.min(Math.max(Number(count) || 1, 1), 30);
     const kind = cargoKind === 'pallet' ? 'pallet' : 'box';
-    const { ozonSupplyId, ozonApiOpts } = await resolveOzonApiContext(supplyId, { profileId });
+    const direct = await resolveOzonLabelContext(supplyId, { profileId });
+    try {
+      return await this._createEmptyOnKnownSupply(supplyId, direct, qty, kind, profileId);
+    } catch (err) {
+      const msg = String(err?.message || '');
+      if (!/SUPPLY_NOT_FOUND|Поставка не найдена/i.test(msg)) throw err;
+      const ctx = await resolveOzonApiContext(supplyId, { profileId });
+      if (String(ctx.ozonSupplyId) === String(direct.ozonSupplyId)) throw err;
+      logger.warn('[FBO Ozon] create empty cargoes: stored supply id rejected, resolving via list', {
+        supplyId,
+        stored: direct.ozonSupplyId,
+        resolved: ctx.ozonSupplyId,
+      });
+      return this._createEmptyOnKnownSupply(
+        supplyId,
+        { ozonSupplyId: ctx.ozonSupplyId, ozonApiOpts: ctx.ozonApiOpts },
+        qty,
+        kind,
+        profileId
+      );
+    }
+  }
 
+  async _createEmptyOnKnownSupply(supplyId, { ozonSupplyId, ozonApiOpts }, qty, kind, profileId) {
     const ozonRead = { priority: 'interactive' };
     const ozonBefore = await fetchOzonSupplyCargoes(ozonSupplyId, ozonApiOpts, ozonRead);
     const beforeIds = new Set(ozonBefore.map((c) => c.cargoId));
@@ -617,18 +648,25 @@ class FboSuppliesOzonCargoesService {
         ozonRead
       ));
     } catch (err) {
+      const failMsg = String(err?.message || '');
+      const stopNow =
+        err?.statusCode === 429 ||
+        err?.code === 'OZON_RATE_LIMIT' ||
+        /ограничил частоту|SUPPLY_NOT_FOUND|Поставка не найдена/i.test(failMsg);
       let waited = { newIds: [], countGrew: false };
-      try {
-        waited = await waitForNewOzonCargoIds(ozonSupplyId, beforeIds, ozonApiOpts, {
-          maxAttempts: 3,
-          intervalMs: 2000,
-          priority: 'interactive',
-        });
-      } catch (waitErr) {
-        logger.warn('[FBO Ozon] create empty cargoes follow-up failed', {
-          supplyId,
-          error: waitErr?.message,
-        });
+      if (!stopNow) {
+        try {
+          waited = await waitForNewOzonCargoIds(ozonSupplyId, beforeIds, ozonApiOpts, {
+            maxAttempts: 3,
+            intervalMs: 2000,
+            priority: 'interactive',
+          });
+        } catch (waitErr) {
+          logger.warn('[FBO Ozon] create empty cargoes follow-up failed', {
+            supplyId,
+            error: waitErr?.message,
+          });
+        }
       }
       if (waited.newIds.length || waited.countGrew) {
         pollResult = { status: 'SUCCESS', ok: true };
@@ -647,19 +685,28 @@ class FboSuppliesOzonCargoesService {
       .filter(Boolean)
       .map(String);
 
-    if (newCargoIds.length) {
-      this.prefetchCargoLabels(supplyId, newCargoIds, { profileId, cargoKind: kind });
-    }
-
-    invalidateOzonSuppliesGetCache(ozonSupplyId, ozonApiOpts);
-    let ozonAfter = await fetchOzonSupplyCargoes(ozonSupplyId, ozonApiOpts, {
-      bypassCache: true,
-      priority: 'interactive',
-    });
+    let ozonAfter = ozonBefore;
     if (newCargoIds.length < qty) {
+      invalidateOzonSuppliesGetCache(ozonSupplyId, ozonApiOpts);
+      ozonAfter = await fetchOzonSupplyCargoes(ozonSupplyId, ozonApiOpts, {
+        bypassCache: true,
+        priority: 'interactive',
+      });
       newCargoIds = ozonAfter
         .map((c) => c.cargoId)
         .filter((id) => id && !beforeIds.has(id));
+    } else {
+      const known = new Set(ozonBefore.map((c) => c.cargoId));
+      ozonAfter = [
+        ...ozonBefore,
+        ...newCargoIds
+          .filter((id) => !known.has(id))
+          .map((id) => ({
+            cargoId: id,
+            type: kind === 'pallet' ? 'PALLET' : 'BOX',
+            contentType: null,
+          })),
+      ];
     }
 
     if (!newCargoIds.length) {
@@ -670,9 +717,6 @@ class FboSuppliesOzonCargoesService {
       });
       newCargoIds = waited.newIds;
       ozonAfter = waited.ozonAfter;
-      if (newCargoIds.length) {
-        this.prefetchCargoLabels(supplyId, newCargoIds, { profileId, cargoKind: kind });
-      }
     }
 
     if (!newCargoIds.length) {
