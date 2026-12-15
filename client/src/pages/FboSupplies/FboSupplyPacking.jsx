@@ -19,6 +19,7 @@ import {
   cargoWeightExceededMessage,
   cargoWeightSummary,
   formatCargoBarcodeLabel,
+  isWbCargoQrPayload,
   fmtVolumeL,
   fmtWeightG,
   humanizeWbCargoQrInText,
@@ -1363,9 +1364,12 @@ export function FboSupplyPacking({
                             <span className="assembly-feed__line" title={cargo.barcode}>
                               {formatCargoBarcodeLabel(cargo.barcode)}
                             </span>
-                            <span className="text-muted">
-                              {cargo.cargoKind === 'pallet' ? 'паллета' : 'короб'}
-                            </span>
+                            <FboCargoUnitKind
+                              supplyId={supplyId}
+                              cargo={cargo}
+                              onPackingChange={handlePackingChange}
+                              onClick={(e) => e.stopPropagation()}
+                            />
                             {isActive ? <span className="badge bg-primary">активно</span> : null}
                           </div>
                           <div className="fbo-express-cargo-total">
@@ -1383,16 +1387,13 @@ export function FboSupplyPacking({
                         {open ? (
                           <div className="assembly-feed__card fbo-express-cargo-feed__card">
                             <div className="fbo-express-cargo-meta">
-                              <FboCargoUnitKind
-                                supplyId={supplyId}
-                                cargo={cargo}
-                                onPackingChange={handlePackingChange}
-                              />
-                              <FboCargoBarcodeEdit
-                                supplyId={supplyId}
-                                cargo={cargo}
-                                onPackingChange={handlePackingChange}
-                              />
+                              {isWb && isWbCargoQrPayload(cargo.barcode) ? (
+                                <FboCargoBarcodeEdit
+                                  supplyId={supplyId}
+                                  cargo={cargo}
+                                  onPackingChange={handlePackingChange}
+                                />
+                              ) : null}
                               {(isOzon || isWb) && cargo.barcode ? (
                                 <Button
                                   variant="secondary"
@@ -1643,10 +1644,14 @@ export function FboSupplyPacking({
                             ТГМ {cargo.transportCargoBarcode}
                           </span>
                         ) : null}
+                        <FboCargoUnitKind
+                          supplyId={supplyId}
+                          cargo={cargo}
+                          onPackingChange={handlePackingChange}
+                          onClick={(e) => e.stopPropagation()}
+                        />
                       </div>
                       <span className="fbo-cargo-card__summary text-muted small">
-                        {cargo.cargoKind === 'pallet' ? 'паллета' : 'короб'}
-                        {' · '}
                         {cargo.totalQuantity ?? 0} шт.
                         {(cargo.totalVolumeL > 0 || cargo.totalWeightG > 0) && (
                           <>
@@ -1692,18 +1697,14 @@ export function FboSupplyPacking({
                     </div>
                     {isActive ? (
                       <div className="fbo-cargo-card__body">
-                        <FboCargoUnitKind
-                          supplyId={supplyId}
-                          cargo={cargo}
-                          onPackingChange={handlePackingChange}
-                          onClick={(e) => e.stopPropagation()}
-                        />
-                        <FboCargoBarcodeEdit
-                          supplyId={supplyId}
-                          cargo={cargo}
-                          onPackingChange={handlePackingChange}
-                          onClick={(e) => e.stopPropagation()}
-                        />
+                        {isWb && isWbCargoQrPayload(cargo.barcode) ? (
+                          <FboCargoBarcodeEdit
+                            supplyId={supplyId}
+                            cargo={cargo}
+                            onPackingChange={handlePackingChange}
+                            onClick={(e) => e.stopPropagation()}
+                          />
+                        ) : null}
                         {(cargo.contents || []).length === 0 ? (
                           <p className="text-muted small mb-0">Пусто — отсканируйте товары.</p>
                         ) : (

@@ -1551,6 +1551,10 @@
 }
 
 .fbo-cargo-card__title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
   flex: 1;
   min-width: 120px;
 }
@@ -2194,6 +2198,12 @@
   gap: 8px;
   margin-bottom: 10px;
   flex-wrap: wrap;
+}
+
+.fbo-cargo-card__head .fbo-cargo-kind,
+.fbo-express-cargo-feed .fbo-cargo-kind {
+  margin-bottom: 0;
+  flex: 0 0 auto;
 }
 
 .fbo-cargo-kind__label {
