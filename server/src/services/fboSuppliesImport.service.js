@@ -751,8 +751,12 @@ async function fetchOzonBundleItems(
   bundleId,
   ozonApiOpts,
   profileId,
-  { withTags = false, summaryOnly = false } = {}
+  { withTags = false, summaryOnly = false, priority = 'normal' } = {}
 ) {
+  const bundleRetry = {
+    priority: priority === 'interactive' || priority === 'high' ? priority : 'normal',
+    maxAttempts: 4,
+  };
   const clusterQty = new Map();
   const addClusterQty = (localClusterQty) => {
     for (const [name, qty] of localClusterQty.entries()) {
@@ -773,7 +777,8 @@ async function fetchOzonBundleItems(
         const bundleData = await ozonApiPostWithRetry(
           '/v1/supply-order/bundle',
           body,
-          ozonApiOpts
+          ozonApiOpts,
+          bundleRetry
         );
         const parsed = parseOzonBundleResponse(bundleData);
         if (parsed.totalCount > reportedLineCount) reportedLineCount = parsed.totalCount;
@@ -812,7 +817,12 @@ async function fetchOzonBundleItems(
     for (let page = 0; page < 40; page++) {
       const body = { bundle_ids: [String(bundleId)], limit: 100 };
       if (lastId) body.last_id = lastId;
-      const bundleData = await ozonApiPostWithRetry('/v1/supply-order/bundle', body, ozonApiOpts);
+      const bundleData = await ozonApiPostWithRetry(
+        '/v1/supply-order/bundle',
+        body,
+        ozonApiOpts,
+        bundleRetry
+      );
       const parsed = parseOzonBundleResponse(bundleData);
       if (parsed.totalCount > reportedLineCount) reportedLineCount = parsed.totalCount;
       for (const row of parsed.rows) {
@@ -3061,14 +3071,13 @@ class FboSuppliesImportService {
       throw err;
     }
 
-    // Состав (строки) — при confirm. В превью НЕ ходим в /bundle:
-    // пагинация по всем страницам × gap 1.5s + stock push → 429 и 1–2 мин на список.
-    // Qty берём из meta /v3/supply-order/get; точные штуки подтянутся при подтверждении.
+    // Состав строк — при confirm. В списке только сумма штук из /bundle:
+    // в /v3/supply-order/get на «Заполнение данных» количества нет.
     const importable = flattenOzonSupplyOrders(ozonOrders).filter(({ order, supply }) =>
       isOzonSupplyImportable(order, supply)
     );
 
-    const built = importable.map(({ order, supply }) => {
+    const built = await Promise.all(importable.map(async ({ order, supply }) => {
       const supplyOrderId = ozonSupplyOrderId(order);
 
       const supplyId = supply?.supply_id ?? supply?.id;
@@ -3113,13 +3122,25 @@ class FboSuppliesImportService {
         wh.macrocluster_name ||
         null;
 
-      const itemCount = resolveOzonPreviewItemCount({
+      let itemCount = resolveOzonPreviewItemCount({
         items: [],
         totalCount: 0,
         order,
         supply,
         orderDetails: null,
       });
+      const bundleId = resolveOzonBundleId(order, supply);
+      if (bundleId) {
+        try {
+          const fetched = await fetchOzonBundleItems(bundleId, ozonApiOpts, profileId, {
+            summaryOnly: true,
+            priority: 'interactive',
+          });
+          if ((fetched.totalCount || 0) > itemCount) itemCount = fetched.totalCount;
+        } catch {
+          /* строка останется без количества */
+        }
+      }
 
       return {
         importKey: `ozon:${externalNumber}`,
@@ -3156,7 +3177,7 @@ class FboSuppliesImportService {
         itemCount,
         alreadyImported: false,
       };
-    });
+    }));
 
     return built.filter(Boolean);
   }
