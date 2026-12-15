@@ -843,100 +843,12 @@ async function loadFboPurchaseLocksByItems(itemIds) {
   return result;
 }
 
-/** Незакреплённый резерв FBO этого товара на активных поставках — доноры для закупки расчёта. */
-async function listUnlockedFboReserveDonors(productId, warehouseIds, profileId = null) {
-  const pid = Number(productId);
-  const whs = normalizeWarehouseIdList(warehouseIds);
-  if (!Number.isFinite(pid) || pid < 1 || !whs.length) return [];
-  const params = [pid, whs, FBO_RESERVE_ACTIVE_STATUSES];
-  let profileSql = '';
-  const prof = Number(profileId);
-  if (Number.isFinite(prof) && prof > 0) {
-    params.push(prof);
-    profileSql = ` AND s.profile_id = $${params.length}`;
-  }
-  const r = await query(
-    `SELECT item_id, supply_id, warehouse_id,
-            GREATEST(0, net - locked)::int AS unlocked
-     FROM (
-       SELECT sm.meta->>'fbo_supply_item_id' AS item_id,
-              s.id::text AS supply_id,
-              sm.warehouse_id,
-              COALESCE(SUM(${NET_RESERVED_MOVEMENT_ROW_CASE_SQL}), 0)::int AS net,
-              COALESCE(SUM(
-                CASE
-                  WHEN COALESCE(sm.meta->>'fbo_purchase_lock', '') IN ('true', '1')
-                    THEN (${NET_RESERVED_MOVEMENT_ROW_CASE_SQL})
-                  ELSE 0
-                END
-              ), 0)::int AS locked
-       FROM stock_movements sm
-       INNER JOIN fbo_supply_items si
-         ON si.id = (sm.meta->>'fbo_supply_item_id')::bigint
-       INNER JOIN fbo_supplies s ON s.id = si.fbo_supply_id
-       WHERE sm.product_id = $1
-         AND sm.type IN ('reserve', 'unreserve')
-         AND sm.warehouse_id = ANY($2::bigint[])
-         AND sm.meta->>'fbo_supply_item_id' ~ '^[0-9]+$'
-         AND COALESCE(s.deduct_stock, false) = true
-         AND s.status = ANY($3::text[])${profileSql}
-       GROUP BY sm.meta->>'fbo_supply_item_id', s.id, sm.warehouse_id
-     ) nets
-     WHERE net > locked`,
-    params
-  );
-  return (r.rows || []).map((row) => ({
-    itemId: String(row.item_id),
-    supplyId: row.supply_id,
-    warehouseId: normalizeWarehouseId(row.warehouse_id),
-    unlocked: Number(row.unlocked) || 0,
-  }));
-}
-
-/** Снять незакреплённый резерв с чужих поставок и поставить его на строку закупки. */
-async function reclaimFboReserveForPurchase({
-  productId,
-  quantity,
-  warehouses,
-  protectItemIds,
-  supplyId,
-  supplyItemId,
-  unreserveReason,
-  reserveReason,
-  extraMeta,
-  profileId = null,
-}) {
-  const qty = Math.max(0, Math.floor(Number(quantity) || 0));
-  if (qty < 1) return 0;
-  const donors = await listUnlockedFboReserveDonors(productId, warehouses, profileId);
-  const picks = pickFboReserveDonors(donors, { protectItemIds, limit: qty });
-  let freed = 0;
-  for (const pick of picks) {
-    try {
-      await applyFboReserveDelta({
-        productId,
-        warehouseId: pick.warehouseId,
-        supplyId: pick.supplyId,
-        supplyItemId: pick.itemId,
-        delta: -pick.take,
-        reason: unreserveReason,
-        extraMeta: { fbo_purchase_reclaim: true },
-      });
-      freed += pick.take;
-    } catch (err) {
-      logFboReserveFailure(`reclaim product ${productId} item ${pick.itemId}`, err);
-    }
-  }
-  if (freed < 1) return 0;
-  return applySplitReserveAcrossWarehouses({
-    productId,
-    need: freed,
-    warehouses,
-    supplyId,
-    supplyItemId,
-    reason: reserveReason,
-    extraMeta,
-  });
+/**
+ * Резерв другой поставки не снимаем ради этой закупки.
+ * Свободный остаток строка берёт сама; чужое уже зарезервированное остаётся на месте.
+ */
+async function reclaimFboReserveForPurchase() {
+  return 0;
 }
 
 /**

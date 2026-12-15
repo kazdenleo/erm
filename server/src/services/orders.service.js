@@ -491,15 +491,20 @@ export function onHandHeadroomBeforeReserve({ onHand = 0, reservedRaw = 0, reser
 
 /**
  * Бюджет on_hand для перевода meta «в пути» → «со склада».
- * Учитываем только активные резервы с meta «со склада» — не фантомный meta
- * у delivered/cancelled (резерв снят, meta в журнале осталась).
- * Свободный available=0 при полном резерве «с пути» не блокирует: эти единицы
- * уже лежат в on_hand и как раз покрывают этот резерв.
+ * Занято чужим резервом с полки (поставка FBO и прочие не-заказы) тоже вычитается:
+ * иначе заказ садится на штуку, которую уже держит поставка.
+ * Свой резерв «с пути» полку не занимает, поэтому при свободном наличии перевод остаётся.
  */
-export function computePromoteOnHandBudget({ onHand = 0, claimedActiveOnHand = 0 } = {}) {
+export function computePromoteOnHandBudget({
+  onHand = 0,
+  claimedActiveOnHand = 0,
+  claimedOtherOnHand = 0,
+} = {}) {
   const H = Math.max(0, Math.floor(Number(onHand) || 0));
-  const claimed = Math.max(0, Math.floor(Number(claimedActiveOnHand) || 0));
-  return Math.max(0, H - Math.min(claimed, H));
+  const claimedOrders = Math.max(0, Math.floor(Number(claimedActiveOnHand) || 0));
+  const claimedOther = Math.max(0, Math.floor(Number(claimedOtherOnHand) || 0));
+  const claimed = Math.min(H, claimedOrders + claimedOther);
+  return Math.max(0, H - claimed);
 }
 
 /**
@@ -8002,6 +8007,31 @@ class OrdersService {
       );
       return Math.max(0, Math.floor(Number(claimedR.rows?.[0]?.meta_on_hand) || 0));
     };
+    const loadOtherOnHandReserved = async (productId, warehouseId = null) => {
+      const params = [productId];
+      let whSql = '';
+      if (warehouseId != null) {
+        params.push(warehouseId);
+        whSql = ` AND warehouse_id = $2`;
+      }
+      const otherR = await query(
+        `SELECT GREATEST(0, COALESCE(SUM(
+            CASE
+              WHEN type = 'reserve' THEN COALESCE(NULLIF(TRIM(meta->>'reserve_from_on_hand'), '')::int, 0)
+              WHEN type = 'unreserve' THEN -COALESCE(NULLIF(TRIM(meta->>'reserve_from_on_hand'), '')::int, 0)
+              ELSE 0
+            END
+          ), 0))::int AS oh
+         FROM stock_movements
+         WHERE product_id = $1
+           AND type IN ('reserve', 'unreserve')
+           AND COALESCE(meta->>'order_id', '') = ''
+           AND COALESCE(meta->>'orderId', '') = ''
+           ${whSql}`,
+        params
+      );
+      return Math.max(0, Math.floor(Number(otherR.rows?.[0]?.oh) || 0));
+    };
     const ensureBudget = async (productId, warehouseId) => {
       const wh = parseStockMovementWarehouseId(warehouseId);
       const key = wh != null ? `${productId}:${wh}` : String(productId);
@@ -8014,7 +8044,15 @@ class OrdersService {
       );
       const onHand = Math.max(0, Math.floor(Number(snap?.onHand) || 0));
       const claimed = await loadActiveOnHandClaimed(productId, wh);
-      onHandBudget.set(key, computePromoteOnHandBudget({ onHand, claimedActiveOnHand: claimed }));
+      const claimedOther = await loadOtherOnHandReserved(productId, wh);
+      onHandBudget.set(
+        key,
+        computePromoteOnHandBudget({
+          onHand,
+          claimedActiveOnHand: claimed,
+          claimedOtherOnHand: claimedOther,
+        })
+      );
       return key;
     };
 

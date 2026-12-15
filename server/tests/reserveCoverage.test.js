@@ -76,6 +76,15 @@ describe('computePromoteOnHandBudget', () => {
   test('без on_hand — 0', () => {
     expect(computePromoteOnHandBudget({ onHand: 0, claimedActiveOnHand: 0 })).toBe(0);
   });
+
+  test('полка, занятая поставкой FBO, заказу не отдаётся', () => {
+    expect(
+      computePromoteOnHandBudget({ onHand: 4, claimedActiveOnHand: 0, claimedOtherOnHand: 4 })
+    ).toBe(0);
+    expect(
+      computePromoteOnHandBudget({ onHand: 4, claimedActiveOnHand: 1, claimedOtherOnHand: 2 })
+    ).toBe(1);
+  });
 });
 
 describe('computePromoteIncomingToOnHandQty', () => {
