@@ -323,6 +323,26 @@ function formatAssemblyCompositionLine(item) {
   return `${nameWithAttr} - ${q}шт`;
 }
 
+/** Атрибут «как упаковывать» у строки заказа FBS. */
+function assemblyLinePacking(order) {
+  const own = String(
+    order?.packingDisplayValue ??
+      order?.packing_display_value ??
+      order?.displayAttributeValue ??
+      order?.display_attribute_value ??
+      ''
+  ).trim();
+  if (own) return own;
+  const lines = order?.assemblyCompositionLines ?? order?.assembly_composition_lines;
+  if (!Array.isArray(lines)) return '';
+  const values = [];
+  for (const line of lines) {
+    const value = String(line?.displayAttributeValue ?? line?.display_attribute_value ?? '').trim();
+    if (value && !values.includes(value)) values.push(value);
+  }
+  return values.join(', ');
+}
+
 function assemblyLineProductId(item) {
   const raw = item?.productId ?? item?.product_id;
   const n = raw != null && raw !== '' ? Number(raw) : NaN;
@@ -1655,9 +1675,10 @@ export function Assembly() {
     return assemblyOrders;
   }, [assemblyOrders]);
 
-  /** Недавно собранные (ещё можно повторно напечатать стикер) — сверху свежие по времени сборки */
+  /** Недавно собранные (ещё можно повторно напечатать стикер) — сверху свежие по времени сборки.
+   * Заказы из уже закрытой отгрузки здесь не показываем. */
   const collectedOrdersSorted = useMemo(() => {
-    const list = collectedOrders;
+    const list = collectedOrders.filter((o) => o.localShipmentClosed !== true);
     const byAssembledThenName = (a, b) => {
       const ta = a.assembledAt ? new Date(a.assembledAt).getTime() : 0;
       const tb = b.assembledAt ? new Date(b.assembledAt).getTime() : 0;
@@ -2301,6 +2322,7 @@ export function Assembly() {
                         {rows.map((o, i) => {
                           const erpPid = assemblyLineProductId(o);
                           const name = o.productName || o.product_name || '—';
+                          const packing = assemblyLinePacking(o);
                           return (
                             <div key={`${String(o.orderId)}-${i}`} className="assembly-table-line">
                               {erpPid ? (
@@ -2314,6 +2336,11 @@ export function Assembly() {
                               ) : (
                                 name
                               )}
+                              {packing ? (
+                                <span className="assembly-line-packing" title="Упаковка">
+                                  {packing}
+                                </span>
+                              ) : null}
                             </div>
                           );
                         })}

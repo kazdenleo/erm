@@ -199,6 +199,14 @@
   white-space: nowrap;
 }
 
+.assembly-line-packing {
+  margin-left: 8px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #3730a3;
+  white-space: nowrap;
+}
+
 .assembly-hint-line--kit:not(:first-child) {
   margin-top: 6px;
   border-top: 1px solid var(--border, #e2e8f0);
