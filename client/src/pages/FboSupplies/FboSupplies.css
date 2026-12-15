@@ -644,7 +644,48 @@
 .fbo-express-focus {
   width: 100%;
   min-width: 0;
-  margin-top: 4px;
+  flex: 0 0 auto;
+  margin: 4px 0 0;
+  padding: 8px 10px;
+}
+
+.fbo-express-focus .assembly-hint-card--readable {
+  gap: 6px;
+}
+
+.fbo-express-focus .assembly-hint-card--readable .assembly-next__name {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+}
+
+.fbo-express-focus .assembly-hint-card--readable .assembly-hint-lines {
+  width: 100%;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  column-gap: 12px;
+}
+
+.fbo-express-focus .assembly-hint-card--readable .assembly-next__sku,
+.fbo-express-focus .assembly-hint-card--readable .assembly-next__qty {
+  font-size: 16px;
+  white-space: nowrap;
+}
+
+.fbo-express-focus .assembly-cell-read__n,
+.fbo-express-focus .assembly-shelf-read__n {
+  min-width: 0;
+  font-size: 16px;
+}
+
+.fbo-express-focus .assembly-hint-card--readable .assembly-hint-cols__order {
+  padding: 6px 8px;
+  gap: 2px 14px;
+}
+
+.fbo-express-focus .assembly-hint-card--readable .assembly-hint-meta dd {
+  font-size: 13px;
 }
 
 .fbo-express-focus .assembly-hint-card--readable {
@@ -2418,6 +2459,13 @@
 
 .fbo-express-columns > .fbo-express-side:first-child {
   order: 1;
+  min-height: calc(100dvh - 280px);
+}
+
+.fbo-express-columns > .fbo-express-side:first-child .fbo-express-col--pending {
+  flex: 1 1 auto;
+  max-height: none;
+  min-height: 0;
 }
 
 .fbo-express-columns > .fbo-express-side:last-child {
@@ -2607,8 +2655,16 @@
     grid-template-columns: 1fr;
   }
 
+  .fbo-express-columns > .fbo-express-side:first-child {
+    min-height: 0;
+  }
+
   .fbo-express-col {
     max-height: 50vh;
+  }
+
+  .fbo-express-columns > .fbo-express-side:first-child .fbo-express-col--pending {
+    max-height: 60vh;
   }
 }
 
