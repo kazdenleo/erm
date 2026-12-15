@@ -2206,6 +2206,15 @@
   flex: 0 0 auto;
 }
 
+.fbo-cargo-label-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 31px;
+  height: 31px;
+  padding: 0;
+}
+
 .fbo-cargo-kind__label {
   font-size: 13px;
   color: #64748b;

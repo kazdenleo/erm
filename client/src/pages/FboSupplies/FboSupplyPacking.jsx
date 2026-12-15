@@ -6,6 +6,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { fboSuppliesApi } from '../../services/fboSupplies.api';
 import { purchasesApi } from '../../services/purchases.api';
 import { Button } from '../../components/common/Button/Button';
+import { OrderLabelIcon } from '../../components/common/OrderLabelIcon/OrderLabelIcon';
 import { Modal } from '../../components/common/Modal/Modal';
 import { BarcodeScanField } from '../../components/common/BarcodeScanField/BarcodeScanField';
 import { playEventSound, SOUND_EVENTS } from '../../utils/soundSettings';
@@ -1403,11 +1404,13 @@ export function FboSupplyPacking({
                                 <Button
                                   variant="secondary"
                                   size="small"
+                                  className="fbo-cargo-label-btn"
                                   disabled={printingLabels}
                                   onClick={(e) => handlePrintCargoLabels([cargo.barcode], e)}
                                   title="Печать этикетки грузоместа"
+                                  aria-label="Печать этикетки грузоместа"
                                 >
-                                  Этикетка
+                                  <OrderLabelIcon size={16} title="Этикетка грузоместа" />
                                 </Button>
                               ) : null}
                               {isActive ? (
@@ -1673,11 +1676,13 @@ export function FboSupplyPacking({
                         <Button
                           variant="secondary"
                           size="small"
+                          className="fbo-cargo-label-btn"
                           disabled={printingLabels}
                           onClick={(e) => handlePrintCargoLabels([cargo.barcode], e)}
                           title="Печать этикетки грузоместа"
+                          aria-label="Печать этикетки грузоместа"
                         >
-                          Этикетка
+                          <OrderLabelIcon size={16} title="Этикетка грузоместа" />
                         </Button>
                       ) : null}
                       <Button
