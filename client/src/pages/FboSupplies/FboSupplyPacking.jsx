@@ -915,8 +915,8 @@ export function FboSupplyPacking({
     setScanError(null);
     const waitingMsg =
       marketplace === 'wb'
-        ? `Формируем QR-этикетки WB (${ids.length})…`
-        : `Получаем этикетки у Ozon (${ids.length})…`;
+        ? `Печатаем QR-этикетки (${ids.length})…`
+        : `Печатаем этикетки (${ids.length})…`;
     setScanMsg(waitingMsg);
     try {
       const boxes = [];

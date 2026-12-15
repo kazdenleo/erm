@@ -1288,7 +1288,9 @@ class FboSuppliesController {
       const supply = await fboSuppliesService.getById(id, { profileId: tid });
       const mp = String(supply?.marketplace || '').toLowerCase();
       const isWb = mp === 'wb' || mp === 'wildberries';
-      const { buffer } = isWb
+      delete req.headers['if-none-match'];
+      delete req.headers['if-modified-since'];
+      const fetched = isWb
         ? await fboWbCargoLabelsService.buildCargoLabelsPdf(id, cargoIds, { profileId: tid })
         : await fboSuppliesOzonCargoesService.fetchCargoLabelsPdf(id, cargoIds, {
             profileId: tid,
@@ -1296,9 +1298,11 @@ class FboSuppliesController {
           });
       logPackingAction(req, id, 'labels_print');
       const filename = isWb ? `wb_cargo_labels_${id}.pdf` : `ozon_cargo_labels_${id}.pdf`;
+      res.setHeader('Cache-Control', 'no-store');
+      res.setHeader('X-Label-Source', fetched.cached ? 'cache' : isWb ? 'local' : 'ozon');
       res.setHeader('Content-Type', 'application/pdf');
       res.setHeader('Content-Disposition', `inline; filename="${filename}"`);
-      return res.send(buffer);
+      return res.send(fetched.buffer);
     } catch (e) {
       if (e.statusCode === 400 || e.statusCode === 404) {
         return res.status(e.statusCode).json({ ok: false, message: e.message, code: e.code });

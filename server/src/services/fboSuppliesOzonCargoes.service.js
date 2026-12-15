@@ -1167,35 +1167,6 @@ class FboSuppliesOzonCargoesService {
       return { buffer: fs.readFileSync(cachePath), cached: true, cargoIds: ids };
     }
 
-    if (useCache && cargoEntries.length > 1) {
-      const perCargo = [];
-      let allCached = true;
-      for (const entry of cargoEntries) {
-        const p = singleCargoLabelCachePath(supplyId, entry.cargoId, entry.type);
-        if (!fs.existsSync(p)) {
-          allCached = false;
-          break;
-        }
-        perCargo.push(fs.readFileSync(p));
-      }
-      if (allCached && perCargo.length === cargoEntries.length) {
-        const buffer = await mergePdfBuffers(perCargo);
-        try {
-          fs.writeFileSync(cachePath, buffer);
-        } catch (_) {
-          /* ignore */
-        }
-        return { buffer, cached: true, cargoIds: ids, mergedFromSingles: true };
-      }
-    }
-
-    if (useCache && cargoEntries.length === 1) {
-      const p = singleCargoLabelCachePath(supplyId, cargoEntries[0].cargoId, cargoEntries[0].type);
-      if (fs.existsSync(p)) {
-        return { buffer: fs.readFileSync(p), cached: true, cargoIds: ids };
-      }
-    }
-
     const { ozonSupplyId, ozonApiOpts } = await resolveOzonApiContext(supplyId, {
       profileId,
     });
@@ -1236,7 +1207,6 @@ class FboSuppliesOzonCargoesService {
     } catch (_) {
       /* ignore */
     }
-    await cacheSplitCargoPdfPages(supplyId, cargoEntries, buffer);
     return { buffer, cached: false, cargoIds: ids, fileUrl };
   }
 
