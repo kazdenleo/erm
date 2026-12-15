@@ -290,15 +290,6 @@ function placementKindLabel(lineOrItem) {
   return raw;
 }
 
-function cargoPlacementSummary(contents) {
-  const labels = new Set();
-  for (const line of contents || []) {
-    const label = placementKindLabel(line);
-    if (label && label !== '—') labels.add(label);
-  }
-  return labels.size ? [...labels].join(', ') : null;
-}
-
 function resolveCargoPrintKind(cargoUnits, cargoIds, marketplace = 'ozon') {
   const idSet = new Set((cargoIds || []).map(String));
   const matched = (cargoUnits || []).filter(
@@ -1037,8 +1028,6 @@ export function FboSupplyPacking({
   useToastMessage(ozonMeta?.filledCargoWarning, 'warning');
   useToastMessage(ozonMeta?.error ? `Ozon: ${ozonMeta.error}` : '', 'warning');
   useToastMessage(scanMsg && !scanError ? humanizeWbCargoQrInText(scanMsg) : '', 'success');
-  const activePlacementSummary =
-    isOzon && activeCargo ? cargoPlacementSummary(activeCargo.contents) : null;
 
   const handlePackingChange = (nextPacking, meta) => {
     onPackingChange?.(nextPacking, meta);
@@ -1132,36 +1121,6 @@ export function FboSupplyPacking({
               />
             </label>
           </div>
-        </div>
-      ) : null}
-
-      {activeCargo && !isExpress ? (
-        <div
-          className={`fbo-packing-active alert ${
-            activeCargo.weightExceeded ? 'alert-warning' : 'alert-info'
-          }`}
-        >
-          Активное грузоместо:{' '}
-          <strong title={activeCargo.barcode}>{formatCargoBarcodeLabel(activeCargo.barcode)}</strong>
-          {' '}
-          <span className="text-muted">
-            ({activeCargo.cargoKind === 'pallet' ? 'паллета' : 'короб'}
-            {' · '}
-            {activeCargo.totalQuantity ?? 0} шт.
-            {(activeCargo.totalVolumeL > 0 || activeCargo.totalWeightG > 0) && (
-              <>
-                {' '}
-                · {fmtVolumeL(activeCargo.totalVolumeL)} · {cargoWeightSummary(activeCargo)}
-              </>
-            )}
-            {activeCargo.weightLimitKg ? (
-              <> · лимит {activeCargo.weightLimitKg} кг</>
-            ) : null}
-            {activePlacementSummary ? (
-              <> · <strong>{activePlacementSummary}</strong></>
-            ) : null}
-            )
-          </span>
         </div>
       ) : null}
 
