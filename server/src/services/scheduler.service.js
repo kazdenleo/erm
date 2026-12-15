@@ -2058,118 +2058,10 @@ class SchedulerService {
       }
       if (fboOrdersSyncJob) {
         fboOrdersSyncJob.start();
-        setTimeout(runFboOrdersSync, 180 * 1000);
       }
       stockDailySnapshotJob.start();
-      setTimeout(() => {
-        (async () => {
-          try {
-            const { default: lostRevenueAnalyticsService } = await import('./lostRevenueAnalytics.service.js');
-            if (!(await lostRevenueAnalyticsService.hasStockSnapshotForToday())) await runStockDailySnapshot();
-          } catch (error) {
-            logger.warn('[Scheduler] Startup stock daily snapshot check failed:', error?.message || error);
-          }
-        })();
-      }, 90 * 1000);
       profileNightlyDispatchJob.start();
       this.isRunning = true;
-
-      if (isReturnClaimsSyncEnabled()) {
-        setTimeout(() => {
-          (async () => {
-            try {
-              logger.info('[Scheduler] Deferred return claims sync (~45s after startup)...');
-              await runReturnClaimsSyncForAllProfiles();
-            } catch (e) {
-              logger.warn('[Scheduler] Deferred return claims sync:', e?.message || e);
-            }
-          })();
-        }, 45 * 1000);
-      }
-
-      if (isOrdersFbsSyncEnabled()) {
-        setTimeout(() => {
-          (async () => {
-            try {
-              logger.info('[Scheduler] Deferred FBS orders sync (~90s after startup, background)...');
-              ordersSyncService.startSyncFbsForAllProfilesInBackground({ force: true, scheduler: true });
-            } catch (e) {
-              logger.warn('[Scheduler] Deferred FBS orders sync:', e?.message || e);
-            }
-          })();
-        }, 90 * 1000);
-      }
-
-      if (isOrdersWbNewPollEnabled()) {
-        setTimeout(() => {
-          (async () => {
-            try {
-              logger.info('[Scheduler] Deferred WB new-orders poll (~25s after startup)...');
-              const out = await ordersSyncService.pollWbNewOrdersForAllProfiles({ scheduler: true });
-              logger.info('[Scheduler] Deferred WB new-orders poll done', {
-                inserted: out?.inserted || 0,
-                feedTotal: out?.feedTotal || 0,
-                skipped: out?.skipped || false,
-                reason: out?.reason || null,
-              });
-            } catch (e) {
-              logger.warn('[Scheduler] Deferred WB new-orders poll:', e?.message || e);
-            }
-          })();
-        }, 25 * 1000);
-      }
-
-      if (supplierStocksSyncJob && isSupplierStocksSyncEnabled()) {
-        setTimeout(() => {
-          (async () => {
-            try {
-              logger.info('[Scheduler] Deferred supplier stocks sync (~120s after startup)...');
-              await runSupplierStocksSync();
-            } catch (e) {
-              logger.warn('[Scheduler] Deferred supplier stocks sync:', e?.message || e);
-            }
-          })();
-        }, 120 * 1000);
-      }
-
-      if (fboSupplyStatusSyncJob && isFboSupplyStatusSyncEnabled()) {
-        setTimeout(() => {
-          (async () => {
-            try {
-              logger.info('[Scheduler] Deferred FBO supply status sync (~150s after startup)...');
-              await runFboSupplyStatusSync();
-            } catch (e) {
-              logger.warn('[Scheduler] Deferred FBO supply status sync:', e?.message || e);
-            }
-          })();
-        }, 150 * 1000);
-      }
-
-      if (questionsSyncJob && isQuestionsSyncEnabled()) {
-        setTimeout(() => {
-          (async () => {
-            try {
-              logger.info('[Scheduler] Deferred questions sync (~60s after startup)...');
-              await runQuestionsSyncForAllProfiles({ force: true });
-            } catch (e) {
-              logger.warn('[Scheduler] Deferred questions sync:', e?.message || e);
-            }
-          })();
-        }, 60 * 1000);
-      }
-
-      if (reviewsSyncJob && isReviewsSyncEnabled()) {
-        setTimeout(() => {
-          (async () => {
-            try {
-              logger.info('[Scheduler] Deferred reviews sync (~90s after startup)...');
-              await runReviewsSyncForAllProfiles({ force: true });
-            } catch (e) {
-              logger.warn('[Scheduler] Deferred reviews sync:', e?.message || e);
-            }
-          })();
-        }, 90 * 1000);
-      }
 
       logger.info('[Scheduler] Initialized successfully', {
         jobs: this.jobs.map(j => j.name)
@@ -2315,7 +2207,6 @@ class SchedulerService {
         }
       };
       setInterval(runFbs, ivMin * 60 * 1000);
-      setTimeout(runFbs, 90 * 1000);
       logger.info(`[Scheduler] FBS orders sync: каждые ${ivMin} мин (fallback, ORDERS_FBS_SYNC_INTERVAL_MINUTES)`);
     }
 
@@ -2326,7 +2217,6 @@ class SchedulerService {
         await runSupplierStocksSync();
       };
       setInterval(runSupplierStocks, ivMin * 60 * 1000);
-      setTimeout(runSupplierStocks, 120 * 1000);
       logger.info(
         `[Scheduler] Supplier stocks sync: каждые ${ivMin} мин (fallback, SUPPLIER_STOCKS_SYNC_INTERVAL_MINUTES)`
       );
@@ -2339,7 +2229,6 @@ class SchedulerService {
         await runFboSupplyStatusSync();
       };
       setInterval(runFboStatus, ivMin * 60 * 1000);
-      setTimeout(runFboStatus, 150 * 1000);
       logger.info(
         `[Scheduler] FBO supply status sync: каждые ${ivMin} мин (fallback, FBO_SUPPLY_STATUS_SYNC_INTERVAL_MINUTES)`
       );
@@ -2402,7 +2291,6 @@ class SchedulerService {
         `[Scheduler] node-cron недоступен (${e?.message}), FBS каждые ${ivMin} мин (ORDERS_FBS_SYNC_INTERVAL_MINUTES)`
       );
     }
-    setTimeout(run, 90 * 1000);
   }
 
   /**
