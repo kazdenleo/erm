@@ -898,9 +898,9 @@
   max-width: 100%;
 }
 
-/* Левая колонка шире списка товаров и не зависит от того, есть скан или нет. */
+/* Левая колонка — треть строки и не зависит от того, есть скан или нет. */
 .fbo-collect-work.assembly-work {
-  grid-template-columns: minmax(0, 1.7fr) minmax(280px, 0.75fr);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
   max-width: 100%;
   min-width: 0;
 }
@@ -925,6 +925,20 @@
   min-width: 0;
   max-width: 100%;
   box-sizing: border-box;
+}
+
+.fbo-collect-work .assembly-hint-card--readable .assembly-hint-lines {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr) max-content;
+}
+
+.fbo-collect-work .assembly-cell-read,
+.fbo-collect-work .assembly-cell-read__n,
+.fbo-collect-work .assembly-shelf-read {
+  min-width: 0;
+  white-space: normal;
 }
 
 .fbo-collect-work .assembly-work__queue {
