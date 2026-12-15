@@ -985,16 +985,21 @@ async function fetchOzonSupplyItems(
   };
 }
 
-async function fetchOzonSupplyOrderIds(daysBack, ozonApiOpts, { states, useTimeslotFilter = true } = {}) {
+async function fetchOzonSupplyOrderIds(
+  daysBack,
+  ozonApiOpts,
+  { states, useTimeslotFilter = true, priority = 'high' } = {}
+) {
   const ids = [];
   let lastId = '';
   const listStates = states?.length ? states : OZON_SUPPLY_LIST_STATES;
+  const apiPriority = priority === 'interactive' ? 'interactive' : 'high';
   for (let page = 0; page < 30; page++) {
     const listData = await ozonApiPostWithRetry(
       '/v3/supply-order/list',
       buildOzonSupplyListBody(daysBack, lastId, listStates, { useTimeslotFilter }),
       ozonApiOpts,
-      { priority: 'high', maxAttempts: 4 }
+      { priority: apiPriority, maxAttempts: apiPriority === 'interactive' ? 5 : 4 }
     );
     const batch = parseOzonListOrderIds(listData);
     ids.push(...batch);
@@ -1005,25 +1010,34 @@ async function fetchOzonSupplyOrderIds(daysBack, ozonApiOpts, { states, useTimes
   return [...new Set(ids)];
 }
 
-async function fetchOzonSupplyOrderIdsForImport(daysBack, ozonApiOpts, { states } = {}) {
-  let ids = await fetchOzonSupplyOrderIds(daysBack, ozonApiOpts, { states, useTimeslotFilter: true });
+async function fetchOzonSupplyOrderIdsForImport(daysBack, ozonApiOpts, { states, priority = 'high' } = {}) {
+  let ids = await fetchOzonSupplyOrderIds(daysBack, ozonApiOpts, {
+    states,
+    useTimeslotFilter: true,
+    priority,
+  });
   if (!ids.length) {
-    ids = await fetchOzonSupplyOrderIds(daysBack, ozonApiOpts, { states, useTimeslotFilter: false });
+    ids = await fetchOzonSupplyOrderIds(daysBack, ozonApiOpts, {
+      states,
+      useTimeslotFilter: false,
+      priority,
+    });
   }
   return ids;
 }
 
-async function fetchOzonSupplyOrdersByIds(orderIds, ozonApiOpts) {
+async function fetchOzonSupplyOrdersByIds(orderIds, ozonApiOpts, { priority = 'high' } = {}) {
   const orders = [];
   const warehousesById = new Map();
   const unique = [...new Set((orderIds || []).map((id) => String(id)).filter(Boolean))];
+  const apiPriority = priority === 'interactive' ? 'interactive' : 'high';
   for (let i = 0; i < unique.length; i += 50) {
     const chunk = unique.slice(i, i + 50);
     const data = await ozonApiPostWithRetry(
       '/v3/supply-order/get',
       { order_ids: chunk },
       ozonApiOpts,
-      { priority: 'high', maxAttempts: 4 }
+      { priority: apiPriority, maxAttempts: apiPriority === 'interactive' ? 5 : 4 }
     );
     const list = data?.result?.orders ?? data?.orders ?? [];
     if (Array.isArray(list)) orders.push(...list);
@@ -1083,7 +1097,7 @@ function resolveOzonMacrolocalClusterName(supply, order, detailsRaw, macrolocalB
 const ozonClusterMapCache = new Map();
 const OZON_CLUSTER_MAP_TTL_MS = 10 * 60 * 1000;
 
-async function fetchOzonClusterMaps(ozonApiOpts) {
+async function fetchOzonClusterMaps(ozonApiOpts, { priority = 'high' } = {}) {
   const warehouseById = new Map();
   const macrolocalById = new Map();
   const addWarehouse = (clusterName, wh) => {
@@ -1135,7 +1149,10 @@ async function fetchOzonClusterMaps(ozonApiOpts) {
   for (const cluster_type of ['CLUSTER_TYPE_OZON', 'CLUSTER_TYPE_CIS']) {
     for (const path of ['/v1/cluster/list', '/v2/cluster/list']) {
       try {
-        const data = await integrationsService._ozonApiPost(path, { cluster_type }, ozonApiOpts);
+        const data = await ozonApiPostWithRetry(path, { cluster_type }, ozonApiOpts, {
+          priority: priority === 'interactive' ? 'interactive' : 'high',
+          maxAttempts: 2,
+        });
         ingestClusters(data?.result?.clusters ?? data?.clusters ?? []);
       } catch {
         /* v2 или тип кластера может быть недоступен */
@@ -1145,7 +1162,7 @@ async function fetchOzonClusterMaps(ozonApiOpts) {
   return { warehouseById, macrolocalById };
 }
 
-async function fetchOzonClusterMapsCached(ozonApiOpts) {
+async function fetchOzonClusterMapsCached(ozonApiOpts, { priority = 'high' } = {}) {
   const key = `${ozonApiOpts?.profileId ?? ''}:${ozonApiOpts?.organizationId ?? ''}`;
   const hit = ozonClusterMapCache.get(key);
   if (
@@ -1155,7 +1172,7 @@ async function fetchOzonClusterMapsCached(ozonApiOpts) {
   ) {
     return hit.maps;
   }
-  const maps = await fetchOzonClusterMaps(ozonApiOpts);
+  const maps = await fetchOzonClusterMaps(ozonApiOpts, { priority });
   if (maps.macrolocalById.size || maps.warehouseById.size) {
     ozonClusterMapCache.set(key, { at: Date.now(), maps });
   }
@@ -3013,6 +3030,8 @@ class FboSuppliesImportService {
     try {
       orderIds = await fetchOzonSupplyOrderIdsForImport(listDaysBack, ozonApiOpts, {
         states: OZON_SUPPLY_IMPORT_STATES,
+        // Клик пользователя не должен упираться в 30-минутный blackout синка FBS.
+        priority: 'interactive',
       });
     } catch (e) {
       const err = new Error(e?.message || 'Не удалось получить список поставок Ozon');
@@ -3027,8 +3046,8 @@ class FboSuppliesImportService {
     let ozonClusterMaps = { warehouseById: new Map(), macrolocalById: new Map() };
     try {
       const [fetched, clusterMaps] = await Promise.all([
-        fetchOzonSupplyOrdersByIds(orderIds, ozonApiOpts),
-        fetchOzonClusterMapsCached(ozonApiOpts).catch(() => ({
+        fetchOzonSupplyOrdersByIds(orderIds, ozonApiOpts, { priority: 'interactive' }),
+        fetchOzonClusterMapsCached(ozonApiOpts, { priority: 'interactive' }).catch(() => ({
           warehouseById: new Map(),
           macrolocalById: new Map(),
         })),
