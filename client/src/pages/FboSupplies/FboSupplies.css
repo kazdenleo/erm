@@ -876,6 +876,16 @@
   margin: 0;
 }
 
+.fbo-packing-items-category {
+  flex: 0 1 200px;
+  min-width: 160px;
+  margin: 0;
+}
+
+.fbo-packing-items-category .form-select {
+  height: 31px;
+}
+
 .fbo-packing-items-search {
   flex: 1 1 220px;
   max-width: 320px;

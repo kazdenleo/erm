@@ -391,7 +391,6 @@ export function FboSupplyPacking({
   }, [isExpress, expressSupplierId, sortedSupplyItems]);
 
   const categoryOptions = useMemo(() => {
-    if (!isExpress) return [];
     const map = new Map();
     let hasNone = false;
     for (const it of supplierScopedItems) {
@@ -411,7 +410,7 @@ export function FboSupplyPacking({
       opts.push({ value: NO_CATEGORY_VALUE, label: 'Без категории' });
     }
     return opts;
-  }, [isExpress, supplierScopedItems]);
+  }, [supplierScopedItems]);
 
   useEffect(() => {
     if (!categoryFilter) return;
@@ -422,14 +421,14 @@ export function FboSupplyPacking({
 
   const filteredSupplyItems = useMemo(() => {
     let list = supplierScopedItems;
-    if (isExpress && categoryFilter) {
+    if (categoryFilter) {
       list = list.filter((it) => {
         if (categoryFilter === NO_CATEGORY_VALUE) return it.productCategoryId == null;
         return String(it.productCategoryId) === categoryFilter;
       });
     }
     return filterSupplyItemsByQuery(list, itemSearchQuery);
-  }, [supplierScopedItems, itemSearchQuery, isExpress, categoryFilter]);
+  }, [supplierScopedItems, itemSearchQuery, categoryFilter]);
 
   /** Экспресс: только то, что ещё нужно отсканировать (план ≠ упаковано). */
   const expressPendingItems = useMemo(
@@ -1773,12 +1772,27 @@ export function FboSupplyPacking({
           <div className="fbo-packing-items-head">
             <h4 className="fbo-packing-section-title">
               Товары
-              {itemSearchActive ? (
+              {itemSearchActive || categoryFilter ? (
                 <span className="text-muted fw-normal" style={{ fontSize: 13, marginLeft: 8 }}>
                   · найдено {filteredSupplyItems.length} из {sortedSupplyItems.length}
                 </span>
               ) : null}
             </h4>
+            <label className="fbo-packing-items-category">
+              <select
+                className="form-select form-select-sm"
+                value={categoryFilter}
+                onChange={(e) => setCategoryFilter(e.target.value)}
+                aria-label="Фильтр по категории"
+              >
+                <option value="">Все категории</option>
+                {categoryOptions.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </label>
             <input
               type="search"
               className="form-control form-control-sm fbo-packing-items-search"
@@ -1805,7 +1819,7 @@ export function FboSupplyPacking({
                 {filteredSupplyItems.length === 0 ? (
                   <tr>
                     <td colSpan={isOzon ? 5 : 4} className="text-muted text-center py-3">
-                      {itemSearchActive ? 'Ничего не найдено' : 'Нет строк'}
+                      {itemSearchActive || categoryFilter ? 'Ничего не найдено' : 'Нет строк'}
                     </td>
                   </tr>
                 ) : null}
