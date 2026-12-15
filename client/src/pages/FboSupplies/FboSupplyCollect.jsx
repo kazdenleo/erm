@@ -687,7 +687,9 @@ export function FboSupplyCollect({
                       {formatFeedTime(it.lastCollectedAt)}
                     </time>
                     <div className="assembly-feed__head">
-                      <span className="assembly-feed__line">{it.sku || it.productName || '—'}</span>
+                      <span className="assembly-feed__line" title={it.sku || it.productName || ''}>
+                        {it.sku || it.productName || '—'}
+                      </span>
                     </div>
                     <span className="assembly-feed__qty">{Number(it.collected) || 0} шт.</span>
                     <span className="assembly-feed__sticker">{it.barcode || '—'}</span>
