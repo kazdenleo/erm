@@ -1879,9 +1879,22 @@
 }
 
 .fbo-cargo-line-meta--inline input[type='date'] {
-  width: 9.25rem;
-  max-width: 9.25rem;
-  min-width: 0;
+  width: 7.35rem;
+  min-width: 7.35rem;
+  max-width: 7.35rem;
+  padding-left: 0.3rem;
+  padding-right: 0.15rem;
+}
+
+.fbo-cargo-line-meta--inline input[type='date']::-webkit-datetime-edit,
+.fbo-cargo-line-meta--inline input[type='date']::-webkit-datetime-edit-fields-wrapper {
+  padding: 0;
+  margin: 0;
+}
+
+.fbo-cargo-line-meta--inline input[type='date']::-webkit-calendar-picker-indicator {
+  margin: 0;
+  padding: 0;
 }
 
 .fbo-cargo-line-meta__field {
