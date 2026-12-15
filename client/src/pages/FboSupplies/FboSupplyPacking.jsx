@@ -1561,11 +1561,11 @@ export function FboSupplyPacking({
               </div>
             </BarcodeScanField>
           </div>
-          <p className="fbo-packing-hint" style={{ marginTop: 4 }}>
-            {marketplace === 'wb'
-              ? 'Формат WB: баркод, кол-во, ШК короба (номер), ШК для печати (QR $Ts), срок годности.'
-              : 'Формат Ozon: ШК товара, артикул, кол-во, зона, срок годности, ШК ГМ, тип ГМ.'}
-          </p>
+          {marketplace === 'wb' ? (
+            <p className="fbo-packing-hint" style={{ marginTop: 4 }}>
+              Формат WB: баркод, кол-во, ШК короба (номер), ШК для печати (QR $Ts), срок годности.
+            </p>
+          ) : null}
           {cargoUnits.length === 0 ? (
             <p className="text-muted">
               {isOzon
