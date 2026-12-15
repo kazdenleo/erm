@@ -1729,9 +1729,9 @@ export function FboSupplyDetail() {
                     <td>
                       <span
                         className={`badge ${
-                          ozonPlacementZoneLabel(it.placementZone, it.ozonTags) === 'Сортируемый'
+                          ozonPlacementZoneLabel(it.placementZone, it.ozonTags) === 'Сорт.'
                             ? 'bg-info text-dark'
-                            : ozonPlacementZoneLabel(it.placementZone, it.ozonTags) === 'Несортируемый'
+                            : ozonPlacementZoneLabel(it.placementZone, it.ozonTags) === 'Несорт'
                               ? 'bg-secondary'
                               : 'bg-light text-dark border'
                         }`}

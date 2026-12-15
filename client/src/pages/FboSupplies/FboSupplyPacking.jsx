@@ -278,10 +278,15 @@ function fmtDt(iso) {
 
 function placementKindLabel(lineOrItem) {
   if (!lineOrItem) return '—';
-  return (
+  const raw =
     lineOrItem.placementKindLabel ||
-    ozonPlacementZoneLabel(lineOrItem.placementZone ?? lineOrItem.supplyPlacementZone, lineOrItem.ozonTags ?? lineOrItem.supplyOzonTags)
-  );
+    ozonPlacementZoneLabel(
+      lineOrItem.placementZone ?? lineOrItem.supplyPlacementZone,
+      lineOrItem.ozonTags ?? lineOrItem.supplyOzonTags
+    );
+  if (raw === 'Сортируемый') return 'Сорт.';
+  if (raw === 'Несортируемый') return 'Несорт';
+  return raw;
 }
 
 function cargoPlacementSummary(contents) {
@@ -1456,9 +1461,9 @@ export function FboSupplyPacking({
                                           <td className="fbo-cargo-items-table__meta">
                                             <span
                                               className={`badge ${
-                                                placementKindLabel(line) === 'Сортируемый'
+                                                placementKindLabel(line) === 'Сорт.'
                                                   ? 'bg-info text-dark'
-                                                  : placementKindLabel(line) === 'Несортируемый'
+                                                  : placementKindLabel(line) === 'Несорт'
                                                     ? 'bg-secondary'
                                                     : 'bg-light text-dark border'
                                               }`}
@@ -1734,9 +1739,9 @@ export function FboSupplyPacking({
                                         <div className="fbo-placement-kind">
                                           <span
                                             className={`badge ${
-                                              placementKindLabel(line) === 'Сортируемый'
+                                              placementKindLabel(line) === 'Сорт.'
                                                 ? 'bg-info text-dark'
-                                                : placementKindLabel(line) === 'Несортируемый'
+                                                : placementKindLabel(line) === 'Несорт'
                                                   ? 'bg-secondary'
                                                   : 'bg-light text-dark border'
                                             }`}
@@ -1866,9 +1871,9 @@ export function FboSupplyPacking({
                         <td>
                           <span
                             className={`badge ${
-                              placementKindLabel(it) === 'Сортируемый'
+                              placementKindLabel(it) === 'Сорт.'
                                 ? 'bg-info text-dark'
-                                : placementKindLabel(it) === 'Несортируемый'
+                                : placementKindLabel(it) === 'Несорт'
                                   ? 'bg-secondary'
                                   : 'bg-light text-dark border'
                             }`}

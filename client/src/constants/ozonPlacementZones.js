@@ -9,13 +9,13 @@ const SORTABLE_TAGS = new Set(['SORTABLE', 'SORT']);
 const NON_SORTABLE_TAGS = new Set(['NON_SORTABLE', 'NON_SORT', 'NONSORT', 'UNSORTED', 'UNSORT']);
 
 const ZONE_LABELS = {
-  SORT: 'Сортируемый',
-  SORTABLE: 'Сортируемый',
-  NON_SORT: 'Несортируемый',
-  NONSORT: 'Несортируемый',
-  NON_SORTABLE: 'Несортируемый',
-  UNSORTED: 'Несортируемый',
-  UNSORT: 'Несортируемый',
+  SORT: 'Сорт.',
+  SORTABLE: 'Сорт.',
+  NON_SORT: 'Несорт',
+  NONSORT: 'Несорт',
+  NON_SORTABLE: 'Несорт',
+  UNSORTED: 'Несорт',
+  UNSORT: 'Несорт',
   FOOD: 'Продукты',
   DANGEROUS: 'Опасный груз',
   ZONE_A: 'Зона A',
@@ -35,12 +35,12 @@ export function ozonPlacementZoneLabel(placementZone, ozonTags) {
   const zone = placementZone != null ? String(placementZone).trim().toUpperCase() : '';
   const tags = normalizeTags(ozonTags);
 
-  if (zone && SORTABLE_ZONES.has(zone)) return 'Сортируемый';
-  if (zone && NON_SORTABLE_ZONES.has(zone)) return 'Несортируемый';
+  if (zone && SORTABLE_ZONES.has(zone)) return 'Сорт.';
+  if (zone && NON_SORTABLE_ZONES.has(zone)) return 'Несорт';
 
   for (const tag of tags) {
-    if (SORTABLE_TAGS.has(tag)) return 'Сортируемый';
-    if (NON_SORTABLE_TAGS.has(tag)) return 'Несортируемый';
+    if (SORTABLE_TAGS.has(tag)) return 'Сорт.';
+    if (NON_SORTABLE_TAGS.has(tag)) return 'Несорт';
   }
 
   if (!zone) return '—';
