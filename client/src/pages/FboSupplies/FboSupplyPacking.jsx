@@ -1618,17 +1618,29 @@ export function FboSupplyPacking({
                           onClick={(e) => e.stopPropagation()}
                         />
                       </div>
-                      <span className="fbo-cargo-card__summary text-muted small">
-                        {cargo.totalQuantity ?? 0} шт.
-                        {(cargo.totalVolumeL > 0 || cargo.totalWeightG > 0) && (
-                          <>
-                            {' '}
-                            · {fmtVolumeL(cargo.totalVolumeL)} · {cargoWeightSummary(cargo)}
-                          </>
-                        )}
-                        {cargo.weightExceeded ? (
-                          <span className="fbo-cargo-card__overweight"> · превышен вес</span>
-                        ) : null}
+                      <span
+                        className={`fbo-cargo-card__summary${
+                          cargo.weightExceeded ? ' fbo-cargo-card__summary--over' : ''
+                        }`}
+                      >
+                        <span className="fbo-cargo-card__stat">
+                          <strong>{cargo.totalQuantity ?? 0}</strong>
+                          <span className="fbo-cargo-card__stat-label">шт</span>
+                        </span>
+                        <span className="fbo-cargo-card__stat">
+                          <strong>{fmtVolumeL(cargo.totalVolumeL)}</strong>
+                        </span>
+                        <span
+                          className="fbo-cargo-card__stat"
+                          title={
+                            cargo.cargoKind === 'pallet' ? cargoWeightSummary(cargo) : undefined
+                          }
+                        >
+                          <strong>{fmtWeightG(cargo.totalWeightG)}</strong>
+                          {cargo.weightExceeded ? (
+                            <span className="fbo-cargo-card__overweight">лимит</span>
+                          ) : null}
+                        </span>
                       </span>
                       <span className="text-muted small">{fmtDt(cargo.createdAt)}</span>
                       {(isOzon || isWb) && cargo.barcode ? (
@@ -1744,21 +1756,6 @@ export function FboSupplyPacking({
                                   </tr>
                                 ))}
                               </tbody>
-                              {(cargo.contents || []).length > 0 ? (
-                                <tfoot>
-                                  <tr className="fbo-cargo-items-table__totals">
-                                    <td colSpan={isOzon ? 5 : 4} className="text-end">
-                                      <strong>Итого по грузоместу</strong>
-                                    </td>
-                                    <td className="text-end">
-                                      <strong>{fmtVolumeL(cargo.totalVolumeL)}</strong>
-                                    </td>
-                                    <td className="text-end">
-                                      <strong>{cargoWeightSummary(cargo)}</strong>
-                                    </td>
-                                  </tr>
-                                </tfoot>
-                              ) : null}
                             </table>
                           </div>
                         )}

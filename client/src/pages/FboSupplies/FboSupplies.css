@@ -1553,7 +1553,33 @@
 }
 
 .fbo-cargo-card__summary {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 14px;
   white-space: nowrap;
+  color: #0f172a;
+}
+
+.fbo-cargo-card__stat {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  font-variant-numeric: tabular-nums;
+}
+
+.fbo-cargo-card__stat strong {
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.fbo-cargo-card__stat-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: #64748b;
+}
+
+.fbo-cargo-card__summary--over .fbo-cargo-card__stat:last-child strong {
+  color: #b45309;
 }
 
 .fbo-cargo-card__body {
@@ -1601,12 +1627,6 @@
 .fbo-cargo-items-table__meta > .badge + .fbo-cargo-line-meta--inline,
 .fbo-placement-kind + .fbo-cargo-line-meta--inline {
   margin-top: 4px;
-}
-
-.fbo-cargo-items-table__totals td {
-  border-top: 1px solid #e2e8f0;
-  background: #f8fafc;
-  font-size: 12px;
 }
 
 .fbo-packed-cell {
