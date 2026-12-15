@@ -78,6 +78,36 @@ export function buildOzonCargoLabelsCreateBody(ozonSupplyId, cargoEntries) {
   };
 }
 
+/** Этикетке нужен только supply_id из карточки, без обхода списка заявок за 90 дней. */
+async function resolveOzonLabelContext(supplyId, { profileId } = {}) {
+  const supply = await fboSuppliesService.getById(supplyId, {
+    profileId,
+    skipReserveEnrichment: true,
+    skipPackingEval: true,
+  });
+  const ozonCfg = await integrationsService.getMarketplaceConfig('ozon', {
+    profileId,
+    organizationId: supply.organizationId ?? null,
+  });
+  const clientId = ozonCfg?.client_id ?? ozonCfg?.clientId;
+  const apiKey = ozonCfg?.api_key ?? ozonCfg?.apiKey;
+  if (!clientId || !apiKey) {
+    const err = new Error(
+      'Не настроены Client ID и API Key Ozon для организации поставки. Укажите их в «Интеграции».'
+    );
+    err.statusCode = 400;
+    throw err;
+  }
+  const ozonSupplyId = String(supply.externalSupplyId || supply.externalShipmentNumber || '').trim();
+  const ozonApiOpts = {
+    profileId,
+    organizationId: supply.organizationId ?? null,
+    ozonOverride: ozonCfg,
+  };
+  if (!ozonSupplyId) return resolveOzonApiContext(supplyId, { profileId });
+  return { ozonSupplyId, ozonApiOpts };
+}
+
 async function resolveOzonApiContext(supplyId, { profileId } = {}) {
   const supply = await fboSuppliesService.getById(supplyId, { profileId });
   const ozonCfg = await integrationsService.getMarketplaceConfig('ozon', {
@@ -1167,7 +1197,7 @@ class FboSuppliesOzonCargoesService {
       return { buffer: fs.readFileSync(cachePath), cached: true, cargoIds: ids };
     }
 
-    const { ozonSupplyId, ozonApiOpts } = await resolveOzonApiContext(supplyId, {
+    const { ozonSupplyId, ozonApiOpts } = await resolveOzonLabelContext(supplyId, {
       profileId,
     });
     const labelBody = buildOzonCargoLabelsCreateBody(ozonSupplyId, cargoEntries);
