@@ -898,18 +898,18 @@
   max-width: 100%;
 }
 
-/* Сборка FBS задаёт левой колонке min-width карточки заказа. На FBO из-за этого
-   карточка скана вылезает поверх списка и обрезает таблицу. */
+/* Ширина левой колонки постоянная: без скана карточка короткая, и список
+   «Собранные» под ней сжимался до нечитаемого. */
 .fbo-collect-work.assembly-work {
-  grid-template-columns: minmax(0, max-content) minmax(0, 1fr);
+  grid-template-columns: 440px minmax(0, 1fr);
   max-width: 100%;
   min-width: 0;
 }
 
 .fbo-collect-work .assembly-work__current {
-  width: auto;
-  min-width: 0;
-  max-width: min(440px, 100%);
+  width: 440px;
+  min-width: 440px;
+  max-width: 440px;
 }
 
 .fbo-collect-work .assembly-work__queue {
@@ -923,6 +923,8 @@
   }
 
   .fbo-collect-work .assembly-work__current {
+    width: 100%;
+    min-width: 0;
     max-width: 100%;
     position: static;
   }
