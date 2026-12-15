@@ -209,15 +209,6 @@ function CargoActionsMenu({
               >
                 Подтянуть из Ozon
               </button>
-              <button
-                type="button"
-                role="menuitem"
-                className="fbo-cargo-menu__item"
-                disabled={scanLoading || Boolean(creatingOnOzon) || printingLabels || !hasCargo}
-                onClick={() => run(onPrintLabels)}
-              >
-                Печать этикеток
-              </button>
             </>
           ) : null}
           {isWb ? (
@@ -867,7 +858,7 @@ export function FboSupplyPacking({
           setScanError(
             `Грузоместа созданы, но этикетки не получены: ${
               pe.message || 'ошибка'
-            }. Нажмите «Печать этикеток».`
+            }. Напечатайте этикетку с карточки грузоместа.`
           );
         } finally {
           setPrintingLabels(false);
