@@ -160,6 +160,7 @@ export function EmployeePayrollTab() {
   const [saving, setSaving] = useState(false);
   const [salaryEdit, setSalaryEdit] = useState(null);
   const [salaryValue, setSalaryValue] = useState('');
+  const [salaryWarehouseId, setSalaryWarehouseId] = useState('');
   const [salarySaving, setSalarySaving] = useState(false);
 
   const period = useMemo(() => ({ dateFrom, dateTo }), [dateFrom, dateTo]);
@@ -338,37 +339,27 @@ export function EmployeePayrollTab() {
     }
   };
 
-  const saveWarehouse = async (warehouseId) => {
-    if (!selected || saving) return;
-    setSaving(true);
-    try {
-      await usersApi.update(selected.userId, {
-        payrollWarehouseId: warehouseId ? Number(warehouseId) : null,
-      });
-      await loadEmployeeDetail(selected, period);
-      await load();
-    } catch (err) {
-      appNotify(err?.response?.data?.message || err?.message || 'Не удалось сохранить склад');
-    } finally {
-      setSaving(false);
-    }
-  };
-
   const openSalaryEdit = (row) => {
     setSalaryEdit(row);
     setSalaryValue(row.baseSalary != null ? String(row.baseSalary) : '');
+    setSalaryWarehouseId(row.payrollWarehouseId != null ? String(row.payrollWarehouseId) : '');
   };
 
   const saveSalary = async () => {
     if (!salaryEdit || salarySaving) return;
+    const edited = salaryEdit;
     setSalarySaving(true);
     try {
       const raw = String(salaryValue ?? '').trim();
-      await usersApi.update(salaryEdit.userId, {
+      await usersApi.update(edited.userId, {
         baseSalary: raw === '' ? null : raw,
+        payrollWarehouseId: salaryWarehouseId ? Number(salaryWarehouseId) : null,
       });
       setSalaryEdit(null);
       await load();
+      if (selected && Number(selected.userId) === Number(edited.userId)) {
+        await loadEmployeeDetail(selected, period);
+      }
     } catch (err) {
       appNotify(err?.response?.data?.message || err?.message || 'Не удалось сохранить оклад');
     } finally {
@@ -483,7 +474,7 @@ export function EmployeePayrollTab() {
                           size="small"
                           onClick={() => openSalaryEdit(row)}
                         >
-                          Оклад
+                          Настройки
                         </Button>
                       ) : null}
                       <Button
@@ -508,7 +499,7 @@ export function EmployeePayrollTab() {
         onClose={() => {
           if (!salarySaving) setSalaryEdit(null);
         }}
-        title={salaryEdit ? `Оклад — ${salaryEdit.name}` : 'Оклад'}
+        title={salaryEdit ? `Настройки — ${salaryEdit.name}` : 'Настройки'}
         size="small"
       >
         <label className="employee-payroll__salary-label">
@@ -525,6 +516,26 @@ export function EmployeePayrollTab() {
             disabled={salarySaving}
           />
         </label>
+        <label className="employee-payroll__salary-label">
+          Склад
+          <select
+            className="login-input"
+            style={{ width: '100%', marginTop: 4 }}
+            value={salaryWarehouseId}
+            onChange={(e) => setSalaryWarehouseId(e.target.value)}
+            disabled={salarySaving}
+          >
+            <option value="">Не привязан — пн–пт, 09:00–18:00</option>
+            {ownWarehouses.map((w) => (
+              <option key={w.id} value={String(w.id)}>
+                {w.name || w.address || `Склад #${w.id}`}
+              </option>
+            ))}
+          </select>
+        </label>
+        <p className="employee-payroll__hint">
+          Смена этого склада задаёт часы и выходные при вычете пропусков.
+        </p>
         <div className="employee-payroll__modal-actions">
           <Button
             type="button"
@@ -620,23 +631,6 @@ export function EmployeePayrollTab() {
                 →
               </Button>
             </div>
-            <label className="employee-payroll__salary-label">
-              Склад
-              <select
-                className="login-input"
-                style={{ width: '100%', marginTop: 4 }}
-                value={schedule?.payrollWarehouseId || ''}
-                disabled={!canEditBaseSalary || saving || detailLoading}
-                onChange={(e) => saveWarehouse(e.target.value)}
-              >
-                <option value="">Не привязан — пн–пт, 09:00–18:00</option>
-                {ownWarehouses.map((w) => (
-                  <option key={w.id} value={String(w.id)}>
-                    {w.name || w.address || `Склад #${w.id}`}
-                  </option>
-                ))}
-              </select>
-            </label>
             <p className="employee-payroll__hint">
               Смена {schedule?.shiftStart || '09:00'}–{schedule?.shiftEnd || '18:00'} ({formatDays(dayHours)} ч).
               Нажмите рабочий день и укажите часы или весь день. Дни вне периода затемнены.

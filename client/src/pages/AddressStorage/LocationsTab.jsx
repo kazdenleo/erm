@@ -2,7 +2,7 @@
  * Справочник ячеек: фильтры, генератор, редактирование, массовые действия, этикетки, импорт закрепления.
  */
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '../../components/common/Button/Button';
 import { ToastOnly } from '../../context/UiFeedbackContext.jsx';
 import { Modal } from '../../components/common/Modal/Modal';
@@ -23,11 +23,105 @@ import {
   resolvePrintHelperUrl,
 } from '../../hooks/useProductLabelPrint.js';
 import { AssignProductModal } from './AssignProductModal';
-import { LOCATION_TYPE_LABELS, downloadBlob, splitAddress, compareText } from './addressStorageUtils';
+import {
+  LOCATION_TYPE_LABELS,
+  assignedCellProducts,
+  downloadBlob,
+  splitAddress,
+  compareText,
+  compareParts,
+} from './addressStorageUtils';
 
 import { appConfirm, appPrompt } from '../../utils/uiFeedback.js';
 
 const PAGE = 300;
+
+const OCCUPANCY_OPTIONS = [
+  { value: 'empty', label: 'Пустые' },
+  { value: 'busy', label: 'Занятые' },
+  { value: 'inactive', label: 'Отключённые' },
+];
+
+function OccupancyFilter({ value, onChange }) {
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef(null);
+  const selected = Array.isArray(value) ? value : [];
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const onDoc = (e) => {
+      if (rootRef.current && !rootRef.current.contains(e.target)) setOpen(false);
+    };
+    const onKey = (e) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('mousedown', onDoc);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDoc);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [open]);
+
+  const toggle = (key) => {
+    if (!key) {
+      onChange([]);
+      return;
+    }
+    onChange(selected.includes(key) ? selected.filter((item) => item !== key) : [...selected, key]);
+  };
+
+  const label = selected.length
+    ? OCCUPANCY_OPTIONS.filter((opt) => selected.includes(opt.value))
+        .map((opt) => opt.label)
+        .join(', ')
+    : 'Все';
+
+  return (
+    <div className="address-occupancy" ref={rootRef}>
+      <button
+        type="button"
+        className={`address-occupancy__trigger${open ? ' is-open' : ''}`}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        onClick={() => setOpen((v) => !v)}
+      >
+        <span>{label}</span>
+      </button>
+      {open ? (
+        <div className="address-occupancy__menu" role="listbox" aria-multiselectable="true">
+          <label className="address-occupancy__option">
+            <input type="checkbox" checked={selected.length === 0} onChange={() => toggle('')} />
+            Все
+          </label>
+          {OCCUPANCY_OPTIONS.map((opt) => (
+            <label key={opt.value} className="address-occupancy__option">
+              <input
+                type="checkbox"
+                checked={selected.includes(opt.value)}
+                onChange={() => toggle(opt.value)}
+              />
+              {opt.label}
+            </label>
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function locationSkuKey(loc) {
+  const withSku = assignedCellProducts(loc).filter((p) => String(p?.sku || '').trim());
+  return String(withSku[0]?.sku || '').trim();
+}
+
+function compareLocationsBySku(a, b) {
+  const as = locationSkuKey(a);
+  const bs = locationSkuKey(b);
+  if (!as && bs) return 1;
+  if (as && !bs) return -1;
+  return compareText(as, bs) || compareParts(a.parts, b.parts);
+}
 const LEVEL_HINTS = ['A-C', '01-10', '1-5', '1-4', '1-3', '1-2'];
 const CELL_LABELS_PAGE_MODE_LS = 'erm_cell_labels_page_mode';
 
@@ -358,7 +452,9 @@ export function LocationsTab({ warehouseId, settings, locations, locationsLoadin
   const [q, setQ] = useState('');
   const [typeFilter, setTypeFilter] = useState('');
   const [rackFilter, setRackFilter] = useState('');
-  const [occupancy, setOccupancy] = useState('');
+  const [shelfFilter, setShelfFilter] = useState('');
+  const [sortBy, setSortBy] = useState('address');
+  const [occupancy, setOccupancy] = useState([]);
   const [limit, setLimit] = useState(PAGE);
   const [selected, setSelected] = useState(() => new Set());
   const [genOpen, setGenOpen] = useState(false);
@@ -408,26 +504,50 @@ export function LocationsTab({ warehouseId, settings, locations, locationsLoadin
     return [...set].sort(compareText);
   }, [locations, sep]);
 
+  const shelfKeys = useMemo(() => {
+    const set = new Set();
+    for (const loc of locations) {
+      const addr = splitAddress(loc.parts, sep);
+      if (rackFilter && addr.rackKey !== rackFilter) continue;
+      if (addr.shelf) set.add(addr.shelf);
+    }
+    return [...set].sort(compareText);
+  }, [locations, sep, rackFilter]);
+
+  useEffect(() => {
+    if (shelfFilter && !shelfKeys.includes(shelfFilter)) setShelfFilter('');
+  }, [shelfKeys, shelfFilter]);
+
   const filtered = useMemo(() => {
     const term = normalizeProductSearchQuery(q).toLowerCase();
-    return locations.filter((l) => {
+    const rows = locations.filter((l) => {
+      const addr = splitAddress(l.parts, sep);
       if (typeFilter && l.type !== typeFilter) return false;
-      if (rackFilter && splitAddress(l.parts, sep).rackKey !== rackFilter) return false;
-      const occupied = l.products.length > 0;
-      if (occupancy === 'empty' && occupied) return false;
-      if (occupancy === 'busy' && !occupied) return false;
-      if (occupancy === 'inactive' && l.isActive) return false;
+      if (rackFilter && addr.rackKey !== rackFilter) return false;
+      if (shelfFilter && addr.shelf !== shelfFilter) return false;
+      const occupied = assignedCellProducts(l).length > 0;
+      if (occupancy.length) {
+        const activeEmpty = l.isActive && !occupied;
+        const activeBusy = l.isActive && occupied;
+        const match =
+          (occupancy.includes('empty') && activeEmpty) ||
+          (occupancy.includes('busy') && activeBusy) ||
+          (occupancy.includes('inactive') && !l.isActive);
+        if (!match) return false;
+      }
       if (!term) return true;
       if (l.code.toLowerCase().includes(term)) return true;
       if (String(l.barcode || '').toLowerCase().includes(term)) return true;
       if (String(l.effectiveBarcode || '').toLowerCase().includes(term)) return true;
-      return (l.products || []).some((p) => locationProductMatchesSearch(p, term));
+      return assignedCellProducts(l).some((p) => locationProductMatchesSearch(p, term));
     });
-  }, [locations, q, typeFilter, rackFilter, occupancy, sep]);
+    if (sortBy === 'sku') rows.sort(compareLocationsBySku);
+    return rows;
+  }, [locations, q, typeFilter, rackFilter, shelfFilter, occupancy, sep, sortBy]);
 
   useEffect(() => {
     setLimit(PAGE);
-  }, [q, typeFilter, rackFilter, occupancy]);
+  }, [q, typeFilter, rackFilter, shelfFilter, occupancy, sortBy]);
 
   useEffect(() => {
     setSelected(new Set());
@@ -491,21 +611,21 @@ export function LocationsTab({ warehouseId, settings, locations, locationsLoadin
   };
 
   const printableLocations = useMemo(() => {
-    const pool = selectedIds.length
-      ? locations.filter((l) => selected.has(l.id))
-      : filtered;
-    return pool.filter((l) => l.isActive !== false);
-  }, [selectedIds.length, selected, locations, filtered]);
+    const chosen = locations.filter((l) => selected.has(l.id));
+    if (sortBy === 'sku') chosen.sort(compareLocationsBySku);
+    else {
+      const index = new Map(filtered.map((l, i) => [l.id, i]));
+      chosen.sort(
+        (a, b) => (index.get(a.id) ?? Number.MAX_SAFE_INTEGER) - (index.get(b.id) ?? Number.MAX_SAFE_INTEGER)
+      );
+    }
+    return chosen;
+  }, [selected, locations, filtered, sortBy]);
 
   const printLabels = async () => {
     const ids = printableLocations.map((l) => l.id);
     if (!ids.length) {
-      setNotice({
-        ok: false,
-        text: selectedIds.length
-          ? 'Среди выбранных нет активных ячеек для печати'
-          : 'Нет активных ячеек для печати',
-      });
+      setNotice({ ok: false, text: 'Отметьте ячейки, которые нужно напечатать' });
       return;
     }
     setBusy(true);
@@ -634,6 +754,18 @@ export function LocationsTab({ warehouseId, settings, locations, locationsLoadin
             </option>
           ))}
         </select>
+        <select className="form-select form-select-sm" value={shelfFilter} onChange={(e) => setShelfFilter(e.target.value)}>
+          <option value="">Все полки</option>
+          {shelfKeys.map((k) => (
+            <option key={k} value={k}>
+              {k}
+            </option>
+          ))}
+        </select>
+        <select className="form-select form-select-sm" value={sortBy} onChange={(e) => setSortBy(e.target.value)}>
+          <option value="address">По адресу</option>
+          <option value="sku">По артикулу</option>
+        </select>
         <select className="form-select form-select-sm" value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)}>
           <option value="">Все типы</option>
           {Object.entries(LOCATION_TYPE_LABELS).map(([k, v]) => (
@@ -642,12 +774,7 @@ export function LocationsTab({ warehouseId, settings, locations, locationsLoadin
             </option>
           ))}
         </select>
-        <select className="form-select form-select-sm" value={occupancy} onChange={(e) => setOccupancy(e.target.value)}>
-          <option value="">Все</option>
-          <option value="empty">Пустые</option>
-          <option value="busy">Занятые</option>
-          <option value="inactive">Отключённые</option>
-        </select>
+        <OccupancyFilter value={occupancy} onChange={setOccupancy} />
         <div className="address-toolbar__spacer" />
         <Button size="small" onClick={() => setGenOpen(true)}>
           + Сгенерировать
@@ -681,7 +808,7 @@ export function LocationsTab({ warehouseId, settings, locations, locationsLoadin
           variant="secondary"
           onClick={printLabels}
           disabled={busy || !printableLocations.length}
-          title="Неактивные ячейки не печатаются"
+          title="Печатаются отмеченные ячейки, в том числе отключённые"
         >
           🖨 Печать ({printableLocations.length})
         </Button>
@@ -797,14 +924,16 @@ export function LocationsTab({ warehouseId, settings, locations, locationsLoadin
                   <td className="text-end">{l.capacity ?? '—'}</td>
                   <td>
                     <div className="address-products">
-                      {l.products.slice(0, 4).map((p) => (
-                        <span key={p.productId} className="address-chip" title={p.name}>
-                          {p.assigned ? '📌 ' : ''}
-                          {p.sku || `#${p.productId}`}
-                          {settings.trackQuantities && p.quantity ? ` · ${p.quantity}` : ''}
-                        </span>
-                      ))}
-                      {l.products.length > 4 ? <span className="muted-hint">+{l.products.length - 4}</span> : null}
+                      {assignedCellProducts(l)
+                        .slice(0, 4)
+                        .map((p) => (
+                          <span key={p.productId} className="address-chip" title={p.name}>
+                            📌 {p.sku || `#${p.productId}`}
+                          </span>
+                        ))}
+                      {assignedCellProducts(l).length > 4 ? (
+                        <span className="muted-hint">+{assignedCellProducts(l).length - 4}</span>
+                      ) : null}
                     </div>
                   </td>
                   {settings.trackQuantities ? (
@@ -858,6 +987,7 @@ export function LocationsTab({ warehouseId, settings, locations, locationsLoadin
               setQ(saved.code);
               setOccupancy('');
               setRackFilter('');
+              setShelfFilter('');
               setTypeFilter('');
               setLimit(PAGE);
               setNotice({

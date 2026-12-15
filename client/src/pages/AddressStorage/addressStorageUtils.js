@@ -171,6 +171,10 @@ export function heatMaxima(cells = []) {
   );
 }
 
+export function assignedCellProducts(loc) {
+  return (loc?.products || []).filter((p) => p?.assigned);
+}
+
 export function locationTooltip(loc, stat) {
   const lines = [loc.code, LOCATION_TYPE_LABELS[loc.type] || loc.type];
   if (loc.capacity != null) lines.push(`Вместимость: ${loc.capacity}`);
@@ -179,8 +183,8 @@ export function locationTooltip(loc, stat) {
     if (stat.shipped) lines.push(`Отгружено: ${stat.shipped} шт`);
     if (stat.idleDays != null) lines.push(`Без движения: ${stat.idleDays} дн.`);
   }
-  for (const p of loc.products || []) {
-    lines.push(`${p.assigned ? '📌 ' : ''}${p.sku || ''} ${p.name || ''}${p.quantity ? ` — ${p.quantity} шт` : ''}`.trim());
+  for (const p of assignedCellProducts(loc)) {
+    lines.push(`📌 ${p.sku || ''} ${p.name || ''}`.trim());
   }
   if (!loc.isActive) lines.push('Отключена');
   return lines.join('\n');

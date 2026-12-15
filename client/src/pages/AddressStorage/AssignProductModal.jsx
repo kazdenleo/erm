@@ -56,7 +56,6 @@ export function AssignProductModal({ warehouseId, location, onClose, onChanged }
         {assigned.map((p) => (
           <li key={p.productId}>
             📌 <code>{p.sku}</code> {p.name}
-            {p.quantity ? <span className="muted-hint"> — {p.quantity} шт</span> : null}
             <button
               type="button"
               className="btn btn-link btn-sm text-danger"

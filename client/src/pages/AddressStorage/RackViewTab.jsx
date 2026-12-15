@@ -22,6 +22,7 @@ import {
 } from '../../hooks/useProductLabelPrint.js';
 import {
   LOCATION_TYPE_LABELS,
+  assignedCellProducts,
   downloadBlob,
   groupRacks,
   heatColor,
@@ -179,7 +180,8 @@ export function RackViewTab({ warehouseId, settings, locations, reloadLocations,
                         const hit = hitIds.has(loc.id);
                         const refProps = hit && !firstHitAssigned ? { ref: firstHitRef } : {};
                         if (hit) firstHitAssigned = true;
-                        const main = loc.products[0];
+                        const assigned = assignedCellProducts(loc);
+                        const main = assigned[0];
                         return (
                           <button
                             key={loc.id}
@@ -197,9 +199,8 @@ export function RackViewTab({ warehouseId, settings, locations, reloadLocations,
                             </span>
                             {main ? (
                               <span className="address-cell__sku">
-                                {main.assigned ? '📌' : ''}
-                                {main.sku}
-                                {loc.products.length > 1 ? ` +${loc.products.length - 1}` : ''}
+                                📌 {main.sku}
+                                {assigned.length > 1 ? ` +${assigned.length - 1}` : ''}
                               </span>
                             ) : null}
                             {settings.trackQuantities && stat?.quantity ? (
@@ -241,16 +242,15 @@ export function RackViewTab({ warehouseId, settings, locations, reloadLocations,
               <dd>{selectedStat?.idleDays != null ? `${selectedStat.idleDays} дн.` : '—'}</dd>
             </dl>
             <h5 className="address-modal__subtitle">Товары</h5>
-            {selected.products.length === 0 ? <p className="muted-hint">Пусто</p> : null}
+            {assignedCellProducts(selected).length === 0 ? <p className="muted-hint">Нет закреплённых товаров</p> : null}
             <ul className="address-modal__list">
-              {selected.products.map((p) => (
+              {assignedCellProducts(selected).map((p) => (
                 <li key={p.productId}>
-                  {p.assigned ? '📌 ' : ''}
+                  📌{' '}
                   <Link to={`/products/${p.productId}`}>
                     <code>{p.sku}</code>
                   </Link>{' '}
                   {p.name}
-                  {p.quantity ? <span className="muted-hint"> — {p.quantity} шт</span> : null}
                 </li>
               ))}
             </ul>

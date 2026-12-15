@@ -265,10 +265,10 @@ function formatListReceivedCell(p) {
         {postedSafe}
         <span
           className="muted"
-          title="Отсканировано в черновике приёмки — ещё не оформлено в «принято» по закупке"
+          title="Отсканировано в приёмке — ещё не оформлено в «принято» по закупке"
           style={{ marginLeft: 4, fontSize: 12, whiteSpace: 'nowrap' }}
         >
-          (+{draftSafe} черн.)
+          (+{draftSafe})
         </span>
       </>
     );
@@ -501,11 +501,9 @@ export function Purchases() {
   /** null | 'asc' | 'desc' — сортировка строк приёмки по отсканированному количеству */
   const [receiptScannedQtySort, setReceiptScannedQtySort] = useState(null);
   const [receiptDraftChoice, setReceiptDraftChoice] = useState(null);
-  const [receiptCloseConfirm, setReceiptCloseConfirm] = useState(false);
   const [manualQtyBusy, setManualQtyBusy] = useState(null);
   const [excelPreviewInfo, setExcelPreviewInfo] = useState(null);
   const [receiptCompleteInfo, setReceiptCompleteInfo] = useState(null);
-  const [deleteReceiptDraftBusy, setDeleteReceiptDraftBusy] = useState(false);
   const [receiptLoading, setReceiptLoading] = useState(false);
   /** Вкладки тела приёмки: товары / состав грузомест */
   const [receiptBodyTab, setReceiptBodyTab] = useState('items');
@@ -925,12 +923,6 @@ export function Purchases() {
   );
 
   const requestCloseReceipt = useCallback(() => {
-    // Сканы уже на сервере — «сохранить черновик» = уйти, статус scanning остаётся.
-    // Подтверждение при scanning — чтобы случайно не закрыть; данные не теряются.
-    if (String(receipt?.receipt?.status) === 'scanning') {
-      setReceiptCloseConfirm(true);
-      return;
-    }
     const pid =
       receipt?.receipt?.purchase_id != null
         ? Number(receipt.receipt.purchase_id)
@@ -939,13 +931,7 @@ export function Purchases() {
     void reload();
     if (Number.isFinite(pid) && pid > 0) navigate(purchaseDetailPath(pid));
     else navigate(purchasesListPath());
-  }, [
-    receipt?.receipt?.status,
-    receipt?.receipt?.purchase_id,
-    routePurchaseId,
-    navigate,
-    reload,
-  ]);
+  }, [receipt?.receipt?.purchase_id, routePurchaseId, navigate, reload]);
 
   const createSupplierPrefixes = useMemo(() => {
     if (!createSupplierId) return [];
@@ -1473,7 +1459,7 @@ export function Purchases() {
       const completed = String(receiptRow.status) === 'completed';
       const msg = completed
         ? `Отменить приёмку №${rid}? Остатки и «в пути» будут откачены; приёмка останется в списке со статусом «отменена».`
-        : `Удалить приёмку №${rid} (сканирование)? Черновик и строки складской приёмки будут сняты.`;
+        : `Удалить приёмку №${rid}? Отсканированные строки будут сняты, на склад ничего не проведётся.`;
       if (!await appConfirm(msg)) return;
       const pid =
         detail?.purchase?.id ??
@@ -1487,7 +1473,6 @@ export function Purchases() {
         if (closeModal || Number(receipt?.receipt?.id) === Number(rid)) {
           setReceipt(null);
           setScanMsg(null);
-          setReceiptCloseConfirm(false);
           if (Number.isFinite(Number(pid)) && Number(pid) > 0) {
             navigate(purchaseDetailPath(pid));
           } else {
@@ -1541,7 +1526,6 @@ export function Purchases() {
       if (!isReceiptView) {
         setReceipt(null);
         setScanMsg(null);
-        setReceiptCloseConfirm(false);
         setReceiptBodyTab('items');
       }
       return undefined;
@@ -2021,8 +2005,8 @@ export function Purchases() {
                       <span
                         title={
                           p.scanning_scanned_total != null || p.scanningScannedTotal != null
-                            ? `Черновик приёмки №${draftRid}, отсканировано ${p.scanning_scanned_total ?? p.scanningScannedTotal ?? 0} шт (ещё не в «принято»)`
-                            : `Черновик приёмки №${draftRid}`
+                            ? `Приёмка №${draftRid}, отсканировано ${p.scanning_scanned_total ?? p.scanningScannedTotal ?? 0} шт (ещё не в «принято»)`
+                            : `Приёмка №${draftRid}`
                         }
                         style={{
                           display: 'inline-block',
@@ -2034,7 +2018,7 @@ export function Purchases() {
                           color: 'var(--warning-fg, #856404)',
                         }}
                       >
-                        Черновик
+                        Приёмка
                       </span>
                     ) : isArchived ? (
                       <span className="muted" style={{ fontSize: 12 }}>
@@ -2309,15 +2293,16 @@ export function Purchases() {
                     ? 'Создаю приёмку…'
                     : String(detail?.purchase?.status || '') === 'archived'
                       ? 'Допринять сверх плана'
-                      : 'Создать приёмку (сканирование)'}
+                      : 'Создать приёмку'}
                 </Button>
                 <Button
                   variant="secondary"
                   onClick={() => setExpectedDraftOpen(true)}
                   disabled={!isDetailEditable}
                 >
-                  {findExpectedReceipt(detail?.receipts) ? 'Черновик «Ожидается»' : 'Создать «Ожидается»'}
+                  Ожидание
                 </Button>
+                {purchaseDraftDirty || editSaveBusy ? (
                 <Button
                   className="purchase-detail-modal-title__save"
                   disabled={!isDetailEditable || !purchaseDraftDirty || editSaveBusy}
@@ -2325,13 +2310,12 @@ export function Purchases() {
                   title={
                     !isDetailEditable
                       ? 'Архивная закупка — редактирование недоступно'
-                      : purchaseDraftDirty
-                        ? 'Сохранить изменения позиций и шапки'
-                        : 'Нет несохранённых изменений'
+                      : 'Сохранить изменения позиций и шапки'
                   }
                 >
                   {editSaveBusy ? 'Сохраняю…' : 'Сохранить изменения'}
                 </Button>
+                ) : null}
               </div>
             </div>
           ) : (
@@ -2862,7 +2846,6 @@ export function Purchases() {
                             }
                             setReceipt(null);
                             setScanMsg(null);
-                            setReceiptCloseConfirm(false);
                             await reload();
                             if (completedPurchaseId) openDetail(completedPurchaseId);
                             else navigate(purchasesListPath());
@@ -2885,12 +2868,7 @@ export function Purchases() {
                             }
                           }}
                         >
-                          Завершить приёмку
-                        </Button>
-                      ) : null}
-                      {isReceiptScanning ? (
-                        <Button variant="secondary" onClick={requestCloseReceipt}>
-                          Сохранить черновик
+                          Завершить
                         </Button>
                       ) : null}
                       {!isReceiptGuest ? (
@@ -2901,7 +2879,7 @@ export function Purchases() {
                             handleDeletePurchaseReceipt(receipt.receipt, { closeModal: true })
                           }
                         >
-                          {deleteReceiptBusy === receipt.receipt.id ? 'Удаляю…' : 'Удалить приёмку'}
+                          {deleteReceiptBusy === receipt.receipt.id ? 'Удаляю…' : 'Удалить'}
                         </Button>
                       ) : null}
                     </div>
@@ -2933,7 +2911,7 @@ export function Purchases() {
               {receipt.hasExpectedDraft ? (
                 <>
                   {' '}
-                  · сравнение с черновиком <strong>«Ожидается»</strong>
+                  · сравнение с <strong>«Ожидается»</strong>
                 </>
               ) : null}
             </p>
@@ -3191,28 +3169,8 @@ export function Purchases() {
             {Array.isArray(receipt.items) && receipt.items.length > 0 ? (
               (() => {
                 const extraOpts = { scanning: isReceiptScanning, status: String(receipt?.receipt?.status || '') };
-                const extraItems = sortedReceiptItems.filter((it) => receiptItemIsExtra(it, extraOpts));
-                const extraPieceTotal = extraItems.reduce(
-                  (sum, it) => sum + receiptItemSurplusQty(it, extraOpts),
-                  0
-                );
-                const unplannedCount = extraItems.filter((it) =>
-                  receiptItemIsUnplanned(it, extraOpts)
-                ).length;
                 return (
               <div className="warehouse-ops-receipt-list-wrap">
-                {extraPieceTotal > 0 ? (
-                  <p
-                    className="warehouse-ops-hint"
-                    style={{ marginBottom: 8, color: '#b00020', fontWeight: 600 }}
-                    role="status"
-                  >
-                    Лишняя приёмка: {extraPieceTotal} шт.
-                    {unplannedCount > 0
-                      ? ` · не было в закупке: ${unplannedCount} поз.`
-                      : ' сверх плана закупки'}
-                  </p>
-                ) : null}
                 <table className="warehouse-ops-receipt-list-table warehouse-ops-receipt-list-table--purchase-scan table">
                   <thead>
                     <tr>
@@ -3266,21 +3224,7 @@ export function Purchases() {
                         className={isExtra ? 'warehouse-ops-receipt-row--extra' : undefined}
                       >
                         <td className="sku-cell">{it.product_sku || '—'}</td>
-                        <td className="name-cell">
-                          {it.product_name || '—'}
-                          {isExtra ? (
-                            <span
-                              className="warehouse-ops-receipt-extra-badge"
-                              title={
-                                unplanned
-                                  ? 'Этого товара не было в закупке'
-                                  : 'Принято больше, чем в плане закупки'
-                              }
-                            >
-                              {`Лишняя приёмка +${extraQty}`}
-                            </span>
-                          ) : null}
-                        </td>
+                        <td className="name-cell">{it.product_name || '—'}</td>
                         {receiptAddresses.enabled ? (
                           <td>
                             <ReceiptAssignCell
@@ -3391,11 +3335,11 @@ export function Purchases() {
               {receiptDraftChoice.existingReceiptId}
               {receiptDraftChoice.draftDate ? ` (от ${fmtDt(receiptDraftChoice.draftDate)})` : ''}.
               {receiptDraftChoice.sameDay === false
-                ? ' Черновик с прошлого дня — после повторного входа его можно продолжить и завершить.'
+                ? ' Приёмка с прошлого дня — после повторного входа её можно продолжить и завершить.'
                 : ' Продолжить её или начать новую?'}
             </p>
             <p className="muted" style={{ fontSize: 13, marginTop: 8 }}>
-              «Начать новую» удалит этот черновик вместе с уже отсканированным товаром.
+              «Начать новую» удалит эту приёмку вместе с уже отсканированным товаром.
             </p>
             <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 12 }}>
               <Button
@@ -3414,7 +3358,7 @@ export function Purchases() {
                 onClick={async () => {
                   if (
                     !await appConfirm(
-                      'Удалить черновик со всеми отсканированными позициями и начать новую приёмку?'
+                      'Удалить незавершённую приёмку со всеми отсканированными позициями и начать новую?'
                     )
                   ) {
                     return;
@@ -3431,61 +3375,6 @@ export function Purchases() {
             </div>
           </>
         ) : null}
-      </Modal>
-
-      <Modal
-        isOpen={receiptCloseConfirm}
-        onClose={() => setReceiptCloseConfirm(false)}
-        title="Закрыть приёмку"
-        size="md"
-      >
-        <p className="warehouse-ops-hint">
-          Черновик приёмки №{receipt?.receipt?.id} сохранится: в списке закупок у этой закупки будет пометка
-          «Черновик». Можно продолжить позже или удалить черновик без оприходования.
-        </p>
-        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 12 }}>
-          <Button
-            onClick={async () => {
-              setReceiptCloseConfirm(false);
-              setReceipt(null);
-              setScanMsg(null);
-              await reload();
-              navigate(purchasesListPath());
-            }}
-          >
-            Сохранить черновик и закрыть
-          </Button>
-          <Button
-            variant="secondary"
-            disabled={deleteReceiptDraftBusy}
-            onClick={async () => {
-              const rid = receipt?.receipt?.id;
-              if (!rid) return;
-              try {
-                setDeleteReceiptDraftBusy(true);
-                setErr(null);
-                await purchasesApi.deleteReceipt(rid);
-                setReceiptCloseConfirm(false);
-                const pid =
-                  detail?.purchase?.id ?? receipt?.receipt?.purchase_id ?? routePurchaseId;
-                setReceipt(null);
-                setScanMsg(null);
-                if (pid) openDetail(pid);
-                else navigate(purchasesListPath());
-                await reload();
-              } catch (ex) {
-                setErr(ex.response?.data?.message || ex.message || 'Не удалось удалить черновик');
-              } finally {
-                setDeleteReceiptDraftBusy(false);
-              }
-            }}
-          >
-            {deleteReceiptDraftBusy ? 'Удаляю…' : 'Удалить черновик'}
-          </Button>
-          <Button variant="secondary" onClick={() => setReceiptCloseConfirm(false)}>
-            Отмена
-          </Button>
-        </div>
       </Modal>
 
       <Modal
@@ -3542,7 +3431,7 @@ export function Purchases() {
                   });
                   setExtrasToResolve(null);
                   await reload();
-                  setErr('Создан возврат поставщику (черновик).');
+                  setErr('Создан возврат поставщику.');
                 }}
               >
                 Создать возврат поставщику

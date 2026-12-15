@@ -1094,23 +1094,7 @@ export function FboSupplyPacking({
           debounceMs={80}
           onScan={handleScan}
           hint={
-            isOzon ? (
-              <>
-                Создайте грузоместа кнопкой <strong>«Короб на Ozon»</strong> или{' '}
-                <strong>«Паллета на Ozon»</strong> (сразу несколько — поле <strong>«Кол-во»</strong>), либо
-                отсканируйте этикетку через{' '}
-                <strong>«Новое грузоместо»</strong>. Затем сканируйте <strong>товары из поставки</strong>{' '}
-                (+1 шт. за скан).
-                {chestnyZnakEnabled ? (
-                  <>
-                    {' '}
-                    Можно сканировать <strong>код маркировки</strong> (Data Matrix).
-                  </>
-                ) : null}{' '}
-                Если состав в Ozon уже заполнен — обновляйте через{' '}
-                <strong>Excel</strong>, а не кнопку отправки состава.
-              </>
-            ) : (
+            isOzon ? null : (
               <>
                 Сначала отсканируйте штрихкод <strong>коробки или паллеты</strong> — откроется грузоместо.
                 Затем сканируйте <strong>товары из этой поставки</strong>
@@ -1161,14 +1145,6 @@ export function FboSupplyPacking({
               title="Добавить или переключить грузоместо по скану коробки"
             >
               {newCargoMode ? 'Отмена' : 'Новое грузоместо'}
-            </Button>
-            <Button
-              type="button"
-              variant="secondary"
-              disabled={scanLoading}
-              onClick={() => setRemoveModalOpen(true)}
-            >
-              Убрать товар
             </Button>
           </div>
         </BarcodeScanField>
@@ -1698,6 +1674,18 @@ export function FboSupplyPacking({
                       <Button
                         variant="secondary"
                         size="small"
+                        disabled={scanLoading}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleSelectCargo(cargo.id);
+                          setRemoveModalOpen(true);
+                        }}
+                      >
+                        Убрать товар
+                      </Button>
+                      <Button
+                        variant="secondary"
+                        size="small"
                         onClick={(e) => handleDeleteCargo(cargo.id, e)}
                       >
                         Удалить
@@ -1823,14 +1811,26 @@ export function FboSupplyPacking({
         </div>
 
         <div className="fbo-packing-work__items">
-          <h4 className="fbo-packing-section-title">
-            Товары
-            {itemSearchActive ? (
-              <span className="text-muted fw-normal" style={{ fontSize: 13, marginLeft: 8 }}>
-                · найдено {filteredSupplyItems.length} из {sortedSupplyItems.length}
-              </span>
-            ) : null}
-          </h4>
+          <div className="fbo-packing-items-head">
+            <h4 className="fbo-packing-section-title">
+              Товары
+              {itemSearchActive ? (
+                <span className="text-muted fw-normal" style={{ fontSize: 13, marginLeft: 8 }}>
+                  · найдено {filteredSupplyItems.length} из {sortedSupplyItems.length}
+                </span>
+              ) : null}
+            </h4>
+            <input
+              type="search"
+              className="form-control form-control-sm fbo-packing-items-search"
+              value={itemSearchQuery}
+              onChange={(e) => onItemSearchQueryChange?.(e.target.value)}
+              placeholder="Название, артикул или штрихкод"
+              autoComplete="off"
+              spellCheck={false}
+              aria-label="Поиск товаров в поставке"
+            />
+          </div>
           <div className="table-responsive">
             <table className="table table-sm table-hover">
               <thead>

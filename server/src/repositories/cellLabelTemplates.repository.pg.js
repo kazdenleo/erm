@@ -75,6 +75,46 @@ export const cellLabelTemplatesRepository = {
     return rowToTemplate(result.rows[0] || null);
   },
 
+  /** Старый «свой размер» становится отдельным ключом 49x21 и попадает в список размеров. */
+  async promoteCustomSizes(profileId) {
+    if (profileId == null || profileId === '') return;
+    const found = await query(
+      `SELECT id, width_mm, height_mm, updated_at
+       FROM cell_label_templates
+       WHERE profile_id = $1::bigint AND size_preset = 'custom'`,
+      [profileId]
+    );
+    for (const row of found.rows || []) {
+      const w = Math.round(Number(row.width_mm));
+      const h = Math.round(Number(row.height_mm));
+      if (!Number.isFinite(w) || !Number.isFinite(h) || w < 15 || h < 15) continue;
+      const key = `${w}x${h}`.slice(0, 32);
+      if (key === 'custom') continue;
+      const existing = await query(
+        `SELECT id, updated_at
+         FROM cell_label_templates
+         WHERE profile_id = $1::bigint AND size_preset = $2`,
+        [profileId, key]
+      );
+      const other = existing.rows[0];
+      if (other && Number(other.id) !== Number(row.id)) {
+        const otherAt = other.updated_at ? new Date(other.updated_at).getTime() : 0;
+        const customAt = row.updated_at ? new Date(row.updated_at).getTime() : 0;
+        if (otherAt >= customAt) {
+          await query(`DELETE FROM cell_label_templates WHERE id = $1`, [row.id]);
+          continue;
+        }
+        await query(`DELETE FROM cell_label_templates WHERE id = $1`, [other.id]);
+      }
+      await query(
+        `UPDATE cell_label_templates
+         SET size_preset = $2, width_mm = $3, height_mm = $4
+         WHERE id = $1`,
+        [row.id, key, w, h]
+      );
+    }
+  },
+
   async listSavedSizes(profileId) {
     if (profileId == null || profileId === '') return [];
     const result = await query(

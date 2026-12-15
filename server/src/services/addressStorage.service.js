@@ -359,16 +359,25 @@ class AddressStorageService {
   /** Лёгкий список ячеек для печати этикеток — без товаров и остатков. */
   async listLocationsForLabels(warehouseId, ids = null) {
     const params = [warehouseId];
-    let sql = `SELECT * FROM storage_locations WHERE warehouse_id = $1 AND COALESCE(is_active, true) = true`;
-    if (Array.isArray(ids) && ids.length) {
-      const idList = [...new Set(ids.map(Number).filter((n) => Number.isFinite(n) && n > 0))];
+    const idList = Array.isArray(ids)
+      ? [...new Set(ids.map(Number).filter((n) => Number.isFinite(n) && n > 0))]
+      : null;
+    let sql = `SELECT * FROM storage_locations WHERE warehouse_id = $1`;
+    if (idList) {
       if (!idList.length) return [];
       params.push(idList);
       sql += ` AND id = ANY($${params.length}::bigint[])`;
+    } else {
+      sql += ` AND COALESCE(is_active, true) = true`;
     }
     const r = await query(sql, params);
     const rows = r.rows.map((row) => mapLocation(row));
-    rows.sort((a, b) => a.routeOrder - b.routeOrder || compareParts(a.parts, b.parts));
+    if (idList) {
+      const order = new Map(idList.map((id, i) => [id, i]));
+      rows.sort((a, b) => (order.get(Number(a.id)) ?? 0) - (order.get(Number(b.id)) ?? 0));
+    } else {
+      rows.sort((a, b) => a.routeOrder - b.routeOrder || compareParts(a.parts, b.parts));
+    }
     return rows;
   }
 

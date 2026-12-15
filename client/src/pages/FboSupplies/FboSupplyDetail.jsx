@@ -1182,7 +1182,10 @@ export function FboSupplyDetail() {
         ) : null}
       </div>
 
-      {activeTab !== 'collect' && activeTab !== 'return' && activeTab !== 'express' ? (
+      {activeTab !== 'collect' &&
+      activeTab !== 'return' &&
+      activeTab !== 'express' &&
+      activeTab !== 'packing' ? (
         <div className="fbo-supply-item-search">
           <input
             type="search"
@@ -1275,6 +1278,7 @@ export function FboSupplyDetail() {
           onBreakdownClick={setBreakdownItem}
           onItemQuantitySaved={handleItemQuantitySaved}
           itemSearchQuery={itemSearchQuery}
+          onItemSearchQueryChange={setItemSearchQuery}
           printHelperUrl={printHelperUrl}
         />
       ) : null}

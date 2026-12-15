@@ -75,6 +75,35 @@ const LABEL_PRESET_MM = {
   '75x120': { widthMm: 75, heightMm: 120 },
 };
 
+function parseSizeKey(key) {
+  const match = String(key || '')
+    .trim()
+    .match(/^(\d+)x(\d+)$/i);
+  if (!match) return null;
+  const widthMm = Number(match[1]);
+  const heightMm = Number(match[2]);
+  if (!Number.isFinite(widthMm) || !Number.isFinite(heightMm)) return null;
+  return { widthMm, heightMm };
+}
+
+function isBuiltinSizeKey(key) {
+  return Object.prototype.hasOwnProperty.call(LABEL_PRESET_MM, String(key || ''));
+}
+
+function sizeKeyFromMm(widthMm, heightMm) {
+  const w = Math.round(clampLabelMm(widthMm, 58));
+  const h = Math.round(clampLabelMm(heightMm, 40));
+  return `${w}x${h}`;
+}
+
+function formatSizeLabel(key) {
+  const builtin = LABEL_SIZES.find((s) => s.value === key);
+  if (builtin) return builtin.label;
+  const parsed = parseSizeKey(key);
+  if (parsed) return `${parsed.widthMm} × ${parsed.heightMm} мм`;
+  return String(key || '');
+}
+
 const CUSTOM_SIZE_MIN_MM = 15;
 const CUSTOM_SIZE_MAX_MM = 200;
 
@@ -89,6 +118,15 @@ function labelSizeMm(form) {
     return {
       widthMm: clampLabelMm(form?.width_mm, 58),
       heightMm: clampLabelMm(form?.height_mm, 40),
+    };
+  }
+  const named = parseSizeKey(form?.size_preset);
+  if (named && !LABEL_PRESET_MM[form?.size_preset]) {
+    const w = form?.width_mm != null && form?.width_mm !== '' ? Number(form.width_mm) : null;
+    const h = form?.height_mm != null && form?.height_mm !== '' ? Number(form.height_mm) : null;
+    return {
+      widthMm: Number.isFinite(w) && w > 0 ? w : named.widthMm,
+      heightMm: Number.isFinite(h) && h > 0 ? h : named.heightMm,
     };
   }
   const preset = LABEL_PRESET_MM[form?.size_preset] || LABEL_PRESET_MM['58x40'];
@@ -171,17 +209,25 @@ function normalizeTemplate(data, { packaging = false, cell = false } = {}) {
   const hasElementsList = Array.isArray(d.elements);
   const widthRaw = d.width_mm ?? d.widthMm;
   const heightRaw = d.height_mm ?? d.heightMm;
-  const width_mm = widthRaw != null && widthRaw !== '' ? Number(widthRaw) : null;
-  const height_mm = heightRaw != null && heightRaw !== '' ? Number(heightRaw) : null;
+  let width_mm = widthRaw != null && widthRaw !== '' ? Number(widthRaw) : null;
+  let height_mm = heightRaw != null && heightRaw !== '' ? Number(heightRaw) : null;
   let size_preset = d.size_preset || d.sizePreset || '58x40';
   if (cell) {
-    if (
-      size_preset === 'custom' ||
-      (Number.isFinite(width_mm) &&
-        Number.isFinite(height_mm) &&
-        !presetMatchesMm(size_preset, width_mm, height_mm))
+    const persisted = data?.saved === true || d.id != null || d.saved === true;
+    if (size_preset === 'custom' && persisted && Number.isFinite(width_mm) && Number.isFinite(height_mm)) {
+      size_preset = sizeKeyFromMm(width_mm, height_mm);
+    } else if (!isBuiltinSizeKey(size_preset)) {
+      const named = parseSizeKey(size_preset);
+      if (named) {
+        if (!Number.isFinite(width_mm)) width_mm = named.widthMm;
+        if (!Number.isFinite(height_mm)) height_mm = named.heightMm;
+      }
+    } else if (
+      Number.isFinite(width_mm) &&
+      Number.isFinite(height_mm) &&
+      !presetMatchesMm(size_preset, width_mm, height_mm)
     ) {
-      size_preset = 'custom';
+      size_preset = sizeKeyFromMm(width_mm, height_mm);
     }
   }
   const base = {
@@ -255,7 +301,8 @@ function clampElementsForSave(elements, { packaging = false, cell = false } = {}
         next.widthMm = Math.min(120, Math.max(15, Number(next.widthMm) || 15));
       }
       if (next.heightMm != null) {
-        next.heightMm = Math.min(40, Math.max(6, Number(next.heightMm) || 12));
+        const minH = cell ? 4 : 6;
+        next.heightMm = Math.min(40, Math.max(minH, Number(next.heightMm) || 12));
       }
       next.align = normalizeAlign(next.align, 'center');
       return next;
@@ -306,13 +353,24 @@ function buildTemplatePayload(
   form,
   { packaging = false, cell = false, previewCell = null, previewProduct = null } = {}
 ) {
-  const isCustom = cell && form.size_preset === 'custom';
   const size = labelSizeMm(form);
+  let sizePreset = form.size_preset || '58x40';
+  let widthMm = null;
+  let heightMm = null;
+  if (cell && (sizePreset === 'custom' || !isBuiltinSizeKey(sizePreset))) {
+    const w = Math.round(size.widthMm);
+    const h = Math.round(size.heightMm);
+    sizePreset = `${w}x${h}`;
+    if (!isBuiltinSizeKey(sizePreset)) {
+      widthMm = w;
+      heightMm = h;
+    }
+  }
   const elements = clampElementsForSave(form.elements, { packaging, cell });
   const payload = {
-    size_preset: isCustom ? 'custom' : form.size_preset || '58x40',
-    width_mm: isCustom ? size.widthMm : null,
-    height_mm: isCustom ? size.heightMm : null,
+    size_preset: sizePreset,
+    width_mm: widthMm,
+    height_mm: heightMm,
     margin_top_mm: parseMmValue(form.margin_top_mm, 2),
     margin_right_mm: parseMmValue(form.margin_right_mm, 2),
     margin_bottom_mm: parseMmValue(form.margin_bottom_mm, 2),
@@ -951,7 +1009,11 @@ export function LabelConstructor() {
     const normalized = normalizeTemplate(res, { cell: true });
     if (normalized.size_preset !== key) {
       normalized.size_preset = key;
-      if (key !== 'custom') {
+      const named = parseSizeKey(key);
+      if (named && !isBuiltinSizeKey(key)) {
+        normalized.width_mm = named.widthMm;
+        normalized.height_mm = named.heightMm;
+      } else if (isBuiltinSizeKey(key)) {
         normalized.width_mm = null;
         normalized.height_mm = null;
       }
@@ -1002,12 +1064,19 @@ export function LabelConstructor() {
         const res = await cellLabelTemplatesApi.save(payload);
         setCellSaved(true);
         applyCellSavedSizes(res);
-        const key = String(payload.size_preset || form.size_preset || '58x40');
-        cellDraftsRef.current[key] = {
+        const saved = res?.data || {};
+        const key = String(saved.size_preset || saved.sizePreset || payload.size_preset || '58x40');
+        const nextForm = {
           ...form,
+          size_preset: key,
+          width_mm: saved.width_mm ?? saved.widthMm ?? payload.width_mm,
+          height_mm: saved.height_mm ?? saved.heightMm ?? payload.height_mm,
           elements: (form.elements || []).map((el) => ({ ...el })),
         };
-        setMessage(`Шаблон ячейки сохранён для размера ${key === 'custom' ? 'свой' : key}`);
+        cellDraftsRef.current[key] = nextForm;
+        if (key !== 'custom') delete cellDraftsRef.current.custom;
+        setForm(nextForm);
+        setMessage(`Шаблон ячейки сохранён: ${formatSizeLabel(key)}`);
       } else if (isPackaging) {
         await packagingLabelTemplatesApi.save(buildTemplatePayload(form, { packaging: true }));
         setPackagingSaved(true);
@@ -1035,10 +1104,25 @@ export function LabelConstructor() {
   const showEditor = isPackaging || isCell || Boolean(selectedCategoryId);
 
   const labelMm = labelSizeMm(form);
+  const cellSizeOptions = (() => {
+    const byValue = new Map(LABEL_SIZES.map((s) => [s.value, s]));
+    for (const key of cellSavedSizes) {
+      if (!key || key === 'custom' || byValue.has(key)) continue;
+      byValue.set(key, { value: key, label: formatSizeLabel(key) });
+    }
+    const current = String(form.size_preset || '');
+    if (current && current !== 'custom' && !byValue.has(current)) {
+      byValue.set(current, { value: current, label: formatSizeLabel(current) });
+    }
+    const extras = [...byValue.values()].filter((s) => !LABEL_SIZES.some((b) => b.value === s.value));
+    extras.sort((a, b) => a.label.localeCompare(b.label, 'ru'));
+    return [...LABEL_SIZES, ...extras];
+  })();
+  const sizeOptions = isCell ? cellSizeOptions : LABEL_SIZES;
   const previewSize =
     form.size_preset === 'custom'
       ? `${labelMm.widthMm} × ${labelMm.heightMm} мм`
-      : LABEL_SIZES.find((s) => s.value === form.size_preset)?.label || form.size_preset;
+      : formatSizeLabel(form.size_preset);
   const previewAspect = `${labelMm.widthMm} / ${labelMm.heightMm}`;
 
   if (loading) {
@@ -1166,7 +1250,7 @@ export function LabelConstructor() {
                   }}
                   className="label-constructor-select"
                 >
-                  {LABEL_SIZES.map((opt) => (
+                  {sizeOptions.map((opt) => (
                     <option key={opt.value} value={opt.value}>
                       {opt.label}
                       {isCell && cellSavedSizes.includes(opt.value) ? ' ✓' : ''}
@@ -1180,8 +1264,8 @@ export function LabelConstructor() {
                 </select>
                 {isCell ? (
                   <p className="label-constructor-hint" style={{ marginTop: 8 }}>
-                    Настройки хранятся отдельно для каждого размера. Переключите размер — вернутся его поля и
-                    отступы (галочка ✓ = уже сохраняли).
+                    Настройки хранятся отдельно для каждого размера. Свой размер после сохранения появляется
+                    в этом списке. Галочка ✓ — размер уже сохраняли.
                   </p>
                 ) : null}
               </div>
@@ -1408,13 +1492,13 @@ export function LabelConstructor() {
                             Высота кода (мм)
                             <input
                               type="number"
-                              min={isCell ? 15 : 6}
+                              min={isCell ? 4 : 6}
                               max={40}
                               value={el.heightMm ?? (isCell ? 18 : 14)}
                               onChange={(e) =>
                                 updateElement(idx, {
                                   heightMm: Math.max(
-                                    isCell ? 15 : 6,
+                                    isCell ? 4 : 6,
                                     Math.min(40, Number(e.target.value) || (isCell ? 18 : 14))
                                   ),
                                 })

@@ -113,7 +113,7 @@ class AddressStorageController {
         idList.length ? idList : null
       );
       if (!list.length) {
-        return res.status(400).json({ ok: false, message: 'Нет активных ячеек для печати' });
+        return res.status(400).json({ ok: false, message: 'Нет ячеек для печати' });
       }
       if (list.length > 2000) {
         return res.status(400).json({ ok: false, message: 'За раз можно напечатать не больше 2000 этикеток' });

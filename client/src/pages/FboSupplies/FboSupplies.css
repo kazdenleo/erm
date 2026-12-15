@@ -871,8 +871,58 @@
   margin: 16px 0 10px;
 }
 
+.fbo-packing-items-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin: 16px 0 10px;
+}
+
+.fbo-packing-items-head .fbo-packing-section-title {
+  margin: 0;
+}
+
+.fbo-packing-items-search {
+  flex: 1 1 220px;
+  max-width: 320px;
+  height: 31px;
+}
+
 .fbo-collect-panel {
   margin-top: 8px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* Сборка FBS задаёт левой колонке min-width карточки заказа. На FBO из-за этого
+   карточка скана вылезает поверх списка и обрезает таблицу. */
+.fbo-collect-work.assembly-work {
+  grid-template-columns: minmax(0, max-content) minmax(0, 1fr);
+  max-width: 100%;
+  min-width: 0;
+}
+
+.fbo-collect-work .assembly-work__current {
+  width: auto;
+  min-width: 0;
+  max-width: min(440px, 100%);
+}
+
+.fbo-collect-work .assembly-work__queue {
+  min-width: 0;
+  max-width: 100%;
+}
+
+@media (max-width: 1100px) {
+  .fbo-collect-work.assembly-work {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .fbo-collect-work .assembly-work__current {
+    max-width: 100%;
+    position: static;
+  }
 }
 
 .fbo-collect-summary {
@@ -895,10 +945,12 @@
 
 .fbo-collect-supply-stats {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: flex-end;
   gap: 8px 18px;
   margin: 0 0 0 auto;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .fbo-collect-supply-stats div {
@@ -928,17 +980,27 @@
   line-height: 1.25;
   color: var(--text, #0c1210);
   font-variant-numeric: tabular-nums;
-  white-space: nowrap;
+}
+
+.fbo-collect-supply-stats div:last-child {
+  min-width: 0;
+}
+
+.fbo-collect-supply-stats div:last-child dd {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  max-width: 240px;
 }
 
 .fbo-collect-filters {
   display: flex;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   align-items: flex-end;
   gap: 10px 12px;
-  flex: 1 1 auto;
+  flex: 1 1 280px;
   justify-content: flex-start;
-  width: 100%;
+  width: auto;
+  min-width: 0;
   max-width: 720px;
 }
 
@@ -1236,6 +1298,8 @@
 
 .fbo-collect-table-wrap {
   margin-top: 0;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .fbo-collect-row--next > td {

@@ -36,6 +36,8 @@ const SIZE_PRESETS = {
 const MM_TO_PX = 8;
 /** Как у товарных этикеток: не даём полоскам ужаться ниже рабочего минимума. */
 const BARCODE_MIN_HEIGHT_MM = 14;
+/** На маленькой этикетке ячейки 14 мм не оставляют места остальному тексту. */
+const CELL_BARCODE_MIN_HEIGHT_MM = 4;
 
 /** Кэш PNG этикеток: повторная печать / пакетный print helper не гоняют sharp заново. */
 const LABEL_PNG_CACHE_TTL_MS = 15 * 60 * 1000;
@@ -91,7 +93,7 @@ function resolveMmToPx(previewScale) {
   return MM_TO_PX * Math.min(6, Math.max(2, s));
 }
 
-/** Шаблон ячейки: высота ШК ≥14 мм, ширина почти на всю этикетку (толще модули). */
+/** Шаблон ячейки: высота ШК из шаблона (не ниже 4 мм), ширина почти на всю этикетку. */
 function normalizeCellTemplateForPrint(template) {
   const src = template && typeof template === 'object' ? template : {};
   const size = parseSize(src);
@@ -103,7 +105,7 @@ function normalizeCellTemplateForPrint(template) {
       return {
         ...el,
         heightMm: Math.max(
-          BARCODE_MIN_HEIGHT_MM,
+          CELL_BARCODE_MIN_HEIGHT_MM,
           Number.isFinite(h) && h > 0 ? h : BARCODE_MIN_HEIGHT_MM
         ),
         // Короткий L{id}: нужна максимальная ширина слота, иначе scale=4 и узкие модули.
@@ -240,8 +242,8 @@ function trimLineWithEllipsis(line, maxWidthPx, fontSize, bold) {
 }
 
 function maxTextLinesForHeight(y, maxY, fontSize, lineGapPx) {
+  if (y + fontSize > maxY) return 0;
   const lineStep = fontSize + Math.max(0, lineGapPx);
-  if (maxY <= y + fontSize) return 0;
   return Math.max(1, Math.floor((maxY - y - fontSize) / lineStep) + 1);
 }
 
@@ -268,7 +270,8 @@ function estimateElementMinHeight(el, ctx) {
   if (el.type === 'barcode') {
     if (!barcodeValue) return 0;
     const configured = Number(el.heightMm) || 12;
-    const hMm = Math.max(isCell || isPackaging ? BARCODE_MIN_HEIGHT_MM : 8, configured);
+    const floor = isCell ? CELL_BARCODE_MIN_HEIGHT_MM : isPackaging ? BARCODE_MIN_HEIGHT_MM : 8;
+    const hMm = Math.max(floor, configured);
     const hPx = Math.round(hMm * mmToPx);
     const digitFs = resolveFontSizePx(el.textFontSize ?? el.fontSize, mmToPx, isPackaging ? 36 : 14);
     const textUnderH = el.showText !== false ? digitFs + 4 : 0;
@@ -319,6 +322,11 @@ function estimateElementMinHeight(el, ctx) {
     const prefix = el.showName !== false && fieldLabel ? `${fieldLabel}: ` : '';
     const lines = wrapTextLines(prefix + val, innerW, fs, false);
     return textBlockHeight(lines.length, fs, lineGapPx) + gap;
+  }
+
+  if (isCell && (el.type === 'code' || el.type === 'legend' || el.type === 'warehouse')) {
+    const fs = resolveFontSizePx(el.fontSize, mmToPx, 96);
+    return textBlockHeight(1, fs, lineGapPx) + gap;
   }
 
   if (el.type === 'kit_components') {
@@ -418,8 +426,15 @@ function appendWrappedTextSvg(blocks, {
   return y + fontSize + (lineCount - 1) * lineStep;
 }
 
+function presetDimensions(preset) {
+  if (SIZE_PRESETS[preset]) return SIZE_PRESETS[preset];
+  const match = String(preset || '').match(/^(\d+(?:\.\d+)?)x(\d+(?:\.\d+)?)$/i);
+  if (match) return { widthMm: Number(match[1]), heightMm: Number(match[2]) };
+  return SIZE_PRESETS['58x40'];
+}
+
 function parseSize(template) {
-  const preset = SIZE_PRESETS[template?.size_preset || template?.sizePreset] || SIZE_PRESETS['58x40'];
+  const preset = presetDimensions(template?.size_preset || template?.sizePreset);
   const w = template?.width_mm ?? template?.widthMm ?? preset.widthMm;
   const h = template?.height_mm ?? template?.heightMm ?? preset.heightMm;
   return {
@@ -893,7 +908,9 @@ async function buildLabelSvg({
             : cell.warehouseName;
       const text = String(raw || '').trim();
       if (text && y < slotMaxY) {
-        const fs = resolveFontSizePx(el.fontSize, mmToPx, 96);
+        let fs = resolveFontSizePx(el.fontSize, mmToPx, 96);
+        const room = slotMaxY - y;
+        if (fs > room) fs = Math.max(1, Math.floor(room));
         const weight =
           el.type === 'code'
             ? el.bold === false
@@ -977,9 +994,10 @@ async function buildLabelSvg({
       }
     } else if (el.type === 'barcode' && barcodeValue) {
       // Тот же путь, что у товарных этикеток: generateBarcodePng → SVG <image>.
-      const barcodeMaxY = maxContentY;
+      const barcodeMaxY = Math.min(maxContentY, slotMaxY);
       const configuredMm = Number(el.heightMm) || 12;
-      const hMm = Math.max(cell || packaging ? BARCODE_MIN_HEIGHT_MM : 4, configuredMm);
+      const floor = cell ? CELL_BARCODE_MIN_HEIGHT_MM : packaging ? BARCODE_MIN_HEIGHT_MM : 4;
+      const hMm = Math.max(floor, configuredMm);
       let hPx = Math.round(hMm * mmToPx);
       // Ячейка: слот почти на всю этикетку (1 мм от края) — для L13 scale=5, модуль 0.625 мм.
       let barWidthPx;
@@ -1266,6 +1284,7 @@ export const productLabelsService = {
 
   async getCellTemplate(profileId = null) {
     if (profileId != null && profileId !== '') {
+      await cellLabelTemplatesRepository.promoteCustomSizes(profileId);
       const saved = await cellLabelTemplatesRepository.findByProfileId(profileId);
       if (saved) return { ...saved, saved: true };
     }

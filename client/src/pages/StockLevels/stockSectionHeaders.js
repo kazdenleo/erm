@@ -68,6 +68,14 @@ export const STOCK_SECTION_HEADERS = {
 export function resolveStockSectionHeader(pathname, search = '') {
   const path = String(pathname || '');
 
+  const purchaseReceipt = path.match(/^\/stock-levels\/purchases\/[^/]+\/receipts\/([^/]+)/);
+  if (purchaseReceipt) {
+    const receiptId = decodeURIComponent(purchaseReceipt[1]);
+    return {
+      title: `Приёмка №${receiptId}`,
+      subtitle: 'Сканирование товаров по закупке',
+    };
+  }
   if (path.startsWith('/stock-levels/purchases')) {
     return STOCK_SECTION_HEADERS.purchases;
   }

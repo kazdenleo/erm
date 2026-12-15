@@ -49,6 +49,32 @@ function requireProfileId(req) {
   return tid;
 }
 
+function resolveStoredSize(sizePreset, widthMm, heightMm) {
+  const raw = String(sizePreset || '58x40').trim() || '58x40';
+  if (raw === '58x40' || raw === '75x120') {
+    return { sizePreset: raw, widthMm: null, heightMm: null };
+  }
+  let w = widthMm;
+  let h = heightMm;
+  const parsed = raw.match(/^(\d+)x(\d+)$/i);
+  if (parsed) {
+    if (w == null) w = Number(parsed[1]);
+    if (h == null) h = Number(parsed[2]);
+  }
+  const clamp = (n, fallback) => {
+    const v = Number(n);
+    if (!Number.isFinite(v)) return fallback;
+    return Math.min(200, Math.max(15, Math.round(v)));
+  };
+  w = clamp(w, 58);
+  h = clamp(h, 40);
+  const key = `${w}x${h}`;
+  if (key === '58x40' || key === '75x120') {
+    return { sizePreset: key, widthMm: null, heightMm: null };
+  }
+  return { sizePreset: key, widthMm: w, heightMm: h };
+}
+
 function defaultTemplatePayload(sizePreset = '58x40') {
   const size = String(sizePreset || '58x40').trim() || '58x40';
   return {
@@ -68,6 +94,7 @@ class CellLabelTemplatesController {
   async get(req, res, next) {
     try {
       const tid = requireProfileId(req);
+      await cellLabelTemplatesRepository.promoteCustomSizes(tid);
       const sizeRaw = req.query?.size_preset ?? req.query?.sizePreset;
       const sizePreset =
         sizeRaw != null && String(sizeRaw).trim() !== '' ? String(sizeRaw).trim() : null;
@@ -104,11 +131,13 @@ class CellLabelTemplatesController {
       };
       const widthMm = clampMm(body.width_mm ?? body.widthMm);
       const heightMm = clampMm(body.height_mm ?? body.heightMm);
+      await cellLabelTemplatesRepository.promoteCustomSizes(tid);
+      const stored = resolveStoredSize(sizePreset, widthMm, heightMm);
       const template = await cellLabelTemplatesRepository.upsert({
         profileId: tid,
-        sizePreset: sizePreset === 'custom' ? 'custom' : sizePreset,
-        widthMm: sizePreset === 'custom' ? widthMm ?? 58 : widthMm,
-        heightMm: sizePreset === 'custom' ? heightMm ?? 40 : heightMm,
+        sizePreset: stored.sizePreset,
+        widthMm: stored.widthMm,
+        heightMm: stored.heightMm,
         marginTopMm: Number(body.margin_top_mm ?? body.marginTopMm ?? 2),
         marginRightMm: Number(body.margin_right_mm ?? body.marginRightMm ?? 2),
         marginBottomMm: Number(body.margin_bottom_mm ?? body.marginBottomMm ?? 2),

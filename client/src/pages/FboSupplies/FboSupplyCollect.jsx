@@ -383,31 +383,11 @@ export function FboSupplyCollect({
     return [pinned, ...rest];
   }, [items, itemSearchQuery, searchActive, categoryFilter, lastScannedItemId, routeFor]);
 
-  const nextItem = useMemo(() => {
-    const stickyId =
-      state?.myStickySupplyItemId != null ? Number(state.myStickySupplyItemId) : null;
-    if (stickyId != null) {
-      const mine = filteredItems.find((it) => Number(it.id) === stickyId && !it.complete);
-      if (mine) return mine;
-    }
-    // Только что собирали эту строку (1/N) — предлагаем её снова, не другой комплект с той же щёткой.
-    if (lastScannedItemId != null) {
-      const last = filteredItems.find(
-        (it) => Number(it.id) === Number(lastScannedItemId) && !it.complete
-      );
-      if (last) return last;
-    }
-    // Приоритет — комплект, который уже начали (частичный прогресс комплектующих).
-    const inProgress = filteredItems.find((it) => {
-      if (it.complete || !it.isKit) return false;
-      const scanned = Number(it.kitProgress?.scannedPieces) || 0;
-      if (scanned > 0) return true;
-      return (it.kitComponents || []).some((c) => (Number(c.got) || 0) > 0);
-    });
-    if (inProgress) return inProgress;
-    // «Следующий» — только то, что есть на складе.
-    return filteredItems.find((it) => !it.complete && it.inStock !== false) || null;
-  }, [filteredItems, state?.myStickySupplyItemId, lastScannedItemId]);
+  // Карточка не подсказывает следующий товар: заполняется только тем, что только что отсканировали.
+  const scannedItem = useMemo(() => {
+    if (lastScannedItemId == null) return null;
+    return items.find((it) => Number(it.id) === Number(lastScannedItemId)) || null;
+  }, [items, lastScannedItemId]);
   const queueItems = useMemo(() => filteredItems.filter((it) => !it.complete), [filteredItems]);
   const collectedItems = useMemo(() => {
     return filteredItems
@@ -486,12 +466,9 @@ export function FboSupplyCollect({
         return;
       }
       if (data?.item?.id != null) {
-        // Вверху только незавершённые (1/2); готовые (2/2) сразу отпускаем вниз.
-        if (data.item.complete) {
-          setLastScannedItemId(null);
-        } else {
-          setLastScannedItemId(Number(data.item.id));
-        }
+        // Карточка показывает отсканированный товар, в том числе уже собранный.
+        // В очереди полностью собранные (2/2) всё равно уходят вниз.
+        setLastScannedItemId(Number(data.item.id));
       }
       const collected = data?.item?.collected;
       const planned = data?.item?.planned;
@@ -618,11 +595,11 @@ export function FboSupplyCollect({
     <div className="fbo-collect-panel">
       <div className="assembly-work fbo-collect-work">
       <div className="assembly-work__current">
-      <div className="assembly-next" aria-live="polite">
+      <div className={`assembly-next${scannedItem ? '' : ' assembly-next--empty'}`} aria-live="polite">
         <div className="assembly-stage__current">
           <div className="assembly-hint-card assembly-hint-card--readable">
             <div className="assembly-next__label">
-              <span>{nextItem ? 'Следующий' : 'Сборка'}</span>
+              <span>Сборка</span>
               <div className="assembly-next__header-scan">
                 <BarcodeScanField
                   id={`fbo-collect-scan-${supplyId}`}
@@ -637,24 +614,20 @@ export function FboSupplyCollect({
               </div>
             </div>
 
-            {nextItem ? (
+            {scannedItem ? (
               <CollectItemDetails
-                item={nextItem}
+                item={scannedItem}
                 addresses={addresses}
                 onPrint={handleManualPrint}
                 printingId={manualPrintingId}
                 printing={printing}
               />
             ) : (
-              <>
-                <div className="assembly-next__skus assembly-next__skus--done">
-                  {filteredItems.length > 0
-                    ? filteredItems.some((it) => !it.complete)
-                      ? 'На складе больше нечего собирать — остались позиции без остатка'
-                      : 'Всё собрано по текущему фильтру'
-                    : 'Нет позиций по текущему фильтру'}
-                </div>
-              </>
+              <div className="assembly-next__skus assembly-next__skus--done">
+                {items.length > 0 && items.every((it) => it.complete)
+                  ? 'Всё собрано'
+                  : 'Отсканируйте товар — здесь появится карточка'}
+              </div>
             )}
 
             {state?.myPendingComponent?.sku || state?.myPendingComponent?.productId ? (
@@ -842,7 +815,6 @@ export function FboSupplyCollect({
               queueItems.map((it) => {
                 const cls = packedCellClass(it.collected, it.planned);
                 const comps = it.kitComponents || [];
-                const isNext = nextItem && it.id === nextItem.id;
                 const outOfStock = !it.complete && it.inStock === false;
                 return (
                   <tr
@@ -851,7 +823,6 @@ export function FboSupplyCollect({
                       it.complete ? 'fbo-item-row--complete' : '',
                       it.collected > 0 && !it.complete ? 'fbo-item-row--partial' : '',
                       outOfStock ? 'fbo-collect-row--out-of-stock' : '',
-                      isNext ? 'fbo-collect-row--next' : '',
                     ]
                       .filter(Boolean)
                       .join(' ')}
