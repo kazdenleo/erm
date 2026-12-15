@@ -1591,11 +1591,19 @@
 }
 
 .fbo-cargo-items-table__meta {
-  min-width: 130px;
+  width: 1%;
+  white-space: nowrap;
+  vertical-align: top;
 }
 
 .fbo-cargo-items-table__meta .fbo-cargo-line-meta--inline {
   margin: 0;
+  width: max-content;
+}
+
+.fbo-cargo-items-table__meta > .badge + .fbo-cargo-line-meta--inline,
+.fbo-placement-kind + .fbo-cargo-line-meta--inline {
+  margin-top: 4px;
 }
 
 .fbo-cargo-items-table__totals td {
@@ -1847,9 +1855,16 @@
   border: none;
 }
 
-.fbo-cargo-line-meta--inline input {
+.fbo-cargo-line-meta--inline input[type='text'] {
+  width: 6.75rem;
+  max-width: 6.75rem;
   min-width: 0;
-  width: 100%;
+}
+
+.fbo-cargo-line-meta--inline input[type='date'] {
+  width: 9.25rem;
+  max-width: 9.25rem;
+  min-width: 0;
 }
 
 .fbo-cargo-line-meta__field {
