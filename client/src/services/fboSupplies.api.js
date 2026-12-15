@@ -544,6 +544,8 @@ export const fboSuppliesApi = {
   },
 
   /**
+   * По одной этикетке на задание: общий PDF из нескольких страниц термопринтер
+   * печатает только первой страницей, а одинаковое имя файла перепечатывает её снова.
    * @param {string|number} id
    * @param {Array<string|number>} cargoIds
    * @param {{ refresh?: boolean, kind?: string, marketplace?: string, printHelperUrl?: string }} [opts]
@@ -553,30 +555,43 @@ export const fboSuppliesApi = {
     cargoIds,
     { refresh = false, kind = 'box', marketplace, printHelperUrl } = {}
   ) => {
-    const ids = (cargoIds || []).filter(Boolean).join(',');
-    let buffer;
-    try {
-      const response = await api.get(`/fbo-supplies/${id}/packing/cargo-labels`, {
-        params: { cargoIds: ids, ...(refresh ? { refresh: '1' } : {}) },
-        responseType: 'arraybuffer',
-        timeout: 180000,
-      });
-      buffer = response.data;
-    } catch (e) {
-      throw new Error(parseApiErrorPayload(e, 'Не удалось получить этикетки грузомест'));
-    }
+    const ids = [...new Set((cargoIds || []).map((x) => String(x).trim()).filter(Boolean))];
     let printKind = String(kind || 'box').trim();
     if (printKind === 'box') {
       printKind = fboBoxPrintKind(marketplace);
     } else if (printKind !== 'pallet' && printKind !== 'cargo' && !/^box_/.test(printKind)) {
       printKind = fboBoxPrintKind(marketplace);
     }
-    return printPdfBuffer(buffer, {
-      kind: printKind,
-      filename: `cargo-labels-${id}.pdf`,
-      printHelperUrl,
-      orderId: `${printKind}-${id}`,
-    });
+    const jobs = ids.length ? ids : [''];
+    let last = null;
+    for (let i = 0; i < jobs.length; i++) {
+      const cargoId = jobs[i];
+      let buffer;
+      try {
+        const response = await api.get(`/fbo-supplies/${id}/packing/cargo-labels`, {
+          params: {
+            cargoIds: cargoId,
+            ...(refresh ? { refresh: '1' } : {}),
+          },
+          responseType: 'arraybuffer',
+          timeout: 180000,
+        });
+        buffer = response.data;
+      } catch (e) {
+        throw new Error(parseApiErrorPayload(e, 'Не удалось получить этикетки грузомест'));
+      }
+      const tail = String(cargoId).replace(/[^a-zA-Z0-9]/g, '').slice(-10);
+      last = await printPdfBuffer(buffer, {
+        kind: printKind,
+        filename: `cargo-${id}-${tail || i}.pdf`,
+        printHelperUrl,
+        orderId: `${Date.now().toString(36)}-${printKind}-${id}-${tail || i}`.slice(0, 78),
+      });
+      if (i < jobs.length - 1) {
+        await new Promise((resolve) => setTimeout(resolve, 400));
+      }
+    }
+    return last;
   },
 
   printYmCargoLabels: async (id, { printHelperUrl } = {}) => {

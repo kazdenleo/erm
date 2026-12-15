@@ -365,7 +365,8 @@ function safeTempBaseName(orderId) {
     .replace(/_+/g, '_')
     .replace(/^_|_$/g, '')
     .slice(0, 80);
-  return `label-${raw || Date.now()}`;
+  // Уникальное имя: тот же путь Sumatra и спулер печатают закэшированную первую этикетку.
+  return `label-${raw || 'x'}-${Date.now()}`;
 }
 
 function runSumatraOnce(sumatra, fullPath, printer, printSettings) {
