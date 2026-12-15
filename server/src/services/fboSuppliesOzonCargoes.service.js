@@ -585,7 +585,7 @@ async function pollOzonCargoLabels(operationId, ozonApiOpts, { maxAttempts = 40 
 
 class FboSuppliesOzonCargoesService {
   async getPackingOzonMeta(supplyId, { profileId } = {}) {
-    const { ozonSupplyId, ozonApiOpts } = await resolveOzonApiContext(supplyId, { profileId });
+    const { ozonSupplyId, ozonApiOpts } = await resolveOzonLabelContext(supplyId, { profileId });
     const packing = await fboSuppliesPackingService.getPackingState(supplyId, { profileId });
     const ozonCargoes = await fetchOzonSupplyCargoes(ozonSupplyId, ozonApiOpts);
     const preview = buildOzonPackingSubmitPreview(packing, ozonCargoes);

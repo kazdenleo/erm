@@ -10,6 +10,8 @@ import {
   buildOzonCargoesBody,
   detectOzonCargoSubmitMode,
   extractOzonCargoIdMapping,
+  extractOzonCreateInfoStatus,
+  ozonCreateInfoHasCargoIds,
   findExtraOzonCargoes,
   isOzonCargoFilled,
   ozonCargoKeyFromUnit,
@@ -415,6 +417,28 @@ describe('extractOzonCargoIdMapping', () => {
       cargoes: [{ key: '1022086000854000', value: { cargo_id: 1022086000854000 } }],
     });
     expect(mapping.get('1022086000854000')).toBe('1022086000854000');
+  });
+});
+
+describe('extractOzonCreateInfoStatus', () => {
+  test('reads top-level status when cargoes sit in result', () => {
+    const info = extractOzonCreateInfoStatus({
+      status: 'SUCCESS',
+      result: {
+        cargoes: [{ key: 'erm-1', value: { cargo_id: 1022132686874000 } }],
+      },
+    });
+    expect(info.status).toBe('SUCCESS');
+    expect(info.cargoes).toHaveLength(1);
+    expect(ozonCreateInfoHasCargoIds(info.cargoes)).toBe(true);
+  });
+
+  test('still reads status nested in result', () => {
+    const info = extractOzonCreateInfoStatus({
+      result: { status: 'IN_PROGRESS', cargoes: [] },
+    });
+    expect(info.status).toBe('IN_PROGRESS');
+    expect(ozonCreateInfoHasCargoIds(info.cargoes)).toBe(false);
   });
 });
 

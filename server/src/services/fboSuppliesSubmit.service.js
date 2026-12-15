@@ -97,12 +97,26 @@ function extractOzonOperationId(data) {
   );
 }
 
-function extractOzonCreateInfoStatus(data) {
-  const root = data?.result ?? data ?? {};
-  const status = String(root.status ?? root.state ?? '').toUpperCase();
-  const errors = root.errors ?? root.error ?? null;
-  const cargoes = root.cargoes ?? root.result?.cargoes ?? [];
-  return { status, errors, raw: root, cargoes };
+/** status у /v2/cargoes/create/info лежит рядом с result, не внутри него. */
+export function extractOzonCreateInfoStatus(data) {
+  const envelope = data && typeof data === 'object' ? data : {};
+  const result =
+    envelope.result && typeof envelope.result === 'object' && !Array.isArray(envelope.result)
+      ? envelope.result
+      : null;
+  const status = String(
+    envelope.status ?? envelope.state ?? result?.status ?? result?.state ?? ''
+  ).toUpperCase();
+  const errors = envelope.errors ?? result?.errors ?? envelope.error ?? result?.error ?? null;
+  const cargoes = result?.cargoes ?? envelope.cargoes ?? [];
+  return { status, errors, raw: result || envelope, cargoes };
+}
+
+export function ozonCreateInfoHasCargoIds(cargoes) {
+  return (cargoes || []).some((entry) => {
+    const id = entry?.value?.cargo_id ?? entry?.cargo_id;
+    return id != null && String(id).trim() !== '';
+  });
 }
 
 async function pollOzonCargoesCreateInfo(
@@ -124,8 +138,25 @@ async function pollOzonCargoesCreateInfo(
       { priority, minGapMs: interactive ? 400 : undefined }
     );
     const info = extractOzonCreateInfoStatus(data);
-    if (info.status === 'SUCCESS' || info.status === 'COMPLETED' || info.status === 'DONE') {
-      return { ok: true, status: info.status, data: info.raw, cargoes: info.cargoes };
+    if (i === 0) {
+      logger.info('[FBO Ozon] cargoes/create/info', {
+        operationId,
+        status: info.status || null,
+        cargoes: info.cargoes?.length || 0,
+      });
+    }
+    const succeeded =
+      info.status === 'SUCCESS' ||
+      info.status === 'COMPLETED' ||
+      info.status === 'DONE' ||
+      info.status.includes('SUCCESS');
+    if (succeeded || (ozonCreateInfoHasCargoIds(info.cargoes) && !/FAIL|ERROR/.test(info.status))) {
+      return {
+        ok: true,
+        status: succeeded ? info.status : 'SUCCESS',
+        data: info.raw,
+        cargoes: info.cargoes,
+      };
     }
     if (info.status === 'FAILED' || info.status === 'ERROR') {
       const err = new Error(
