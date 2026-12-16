@@ -2353,12 +2353,10 @@ export function Purchases() {
                 {err}
               </p>
             )}
+            {String(detail.purchase.status || '') === 'archived' || detail.purchase.supplier_submitted_at ? (
             <p className="warehouse-ops-hint" style={{ marginBottom: 12 }}>
-              Создана: {fmtDt(detail.purchase.created_at)}. Ожидание (incoming) и резервы по заказам формируются при добавлении
-              позиций; при приёмке товар уходит из ожидания на склад.
               {String(detail.purchase.status || '') === 'archived' && (
                 <>
-                  {' '}
                   <strong>В архиве</strong> (план принят
                   {detail.purchase.completed_at ? ` · ${fmtDt(detail.purchase.completed_at)}` : ''}
                   ). Можно допринять сверх плана кнопкой ниже.
@@ -2366,7 +2364,7 @@ export function Purchases() {
               )}
               {detail.purchase.supplier_submitted_at ? (
                 <>
-                  {' '}
+                  {String(detail.purchase.status || '') === 'archived' ? ' ' : null}
                   <strong>Отправлено поставщику</strong>
                   {detail.purchase.supplier_order_ref
                     ? ` (№${detail.purchase.supplier_order_ref})`
@@ -2375,6 +2373,7 @@ export function Purchases() {
                 </>
               ) : null}
             </p>
+            ) : null}
             <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center', marginBottom: 12 }}>
               <span className="muted" style={{ fontSize: 13 }}>Поставщик</span>
               <select
