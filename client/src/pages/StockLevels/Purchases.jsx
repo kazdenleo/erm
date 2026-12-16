@@ -2452,11 +2452,6 @@ export function Purchases() {
             </div>
             {isDetailEditable ? (
               <>
-                <p className="muted" style={{ marginBottom: 10, fontSize: 13 }}>
-                  Добавляйте товары через поиск ниже, удаляйте строки кнопкой «Удалить» (если ещё ничего не
-                  принято). Количество и цену можно править в таблице. После правок нажмите «Сохранить
-                  изменения». «Ожидалось» не может быть меньше принятого.
-                </p>
                 <div className="warehouse-ops-list-form" style={{ marginBottom: 12 }}>
                   <label htmlFor="purchase-detail-product-search">Добавить товар (сканер или ввод)</label>
                   <ProductSearchInput
