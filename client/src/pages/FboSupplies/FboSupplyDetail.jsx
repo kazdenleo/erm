@@ -1187,40 +1187,6 @@ export function FboSupplyDetail() {
         ) : null}
       </div>
 
-      {activeTab !== 'collect' &&
-      activeTab !== 'return' &&
-      activeTab !== 'express' &&
-      activeTab !== 'packing' ? (
-        <div className="fbo-supply-item-search">
-          <input
-            type="search"
-            className="form-control form-control-sm fbo-supply-item-search__input"
-            value={itemSearchQuery}
-            onChange={(e) => setItemSearchQuery(e.target.value)}
-            placeholder="Поиск товаров: название, артикул или штрихкод"
-            autoComplete="off"
-            spellCheck={false}
-            aria-label="Поиск товаров в поставке"
-          />
-          {itemSearchActive ? (
-            <span className="fbo-supply-item-search__hint muted-hint" aria-live="polite">
-              Найдено:{' '}
-              <strong>
-                {activeTab === 'packing' || activeTab === 'express'
-                  ? filteredSupplyItems.length
-                  : filteredGeneralItems.length}
-              </strong>{' '}
-              из{' '}
-              <strong>
-                {activeTab === 'packing' || activeTab === 'express'
-                  ? sortedSupplyItems.length
-                  : generalSupplyItems.length}
-              </strong>
-            </span>
-          ) : null}
-        </div>
-      ) : null}
-
       {activeTab === 'collect' ? (
         <FboSupplyCollect
           supplyId={id}
@@ -1658,6 +1624,24 @@ export function FboSupplyDetail() {
             )
           ) : null}
         </span>
+      </div>
+      <div className="fbo-supply-item-search">
+        <input
+          type="search"
+          className="form-control form-control-sm fbo-supply-item-search__input"
+          value={itemSearchQuery}
+          onChange={(e) => setItemSearchQuery(e.target.value)}
+          placeholder="Поиск товаров: название, артикул или штрихкод"
+          autoComplete="off"
+          spellCheck={false}
+          aria-label="Поиск товаров в поставке"
+        />
+        {itemSearchActive ? (
+          <span className="fbo-supply-item-search__hint muted-hint" aria-live="polite">
+            Найдено: <strong>{filteredGeneralItems.length}</strong> из{' '}
+            <strong>{generalSupplyItems.length}</strong>
+          </span>
+        ) : null}
       </div>
       <div className="table-responsive">
         <table className="table table-sm table-hover">
