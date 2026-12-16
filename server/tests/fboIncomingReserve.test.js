@@ -7,7 +7,7 @@ import {
   planFboWarehouseReserve,
   splitFboReserveNet,
   splitPurchaseLockRelease,
-  actualFboReserveSplit,
+  allocateShownFboReserve,
 } from '../src/services/fboSupplyReserve.service.js';
 import { purchaseReserveTargets } from '../src/services/fboPurchaseCalcSession.service.js';
 
@@ -23,15 +23,35 @@ test('splitFboReserveNet: смешанный', () => {
   assert.deepEqual(splitFboReserveNet(12, 5, 7), { onHand: 5, incoming: 7, net: 12 });
 });
 
-test('actualFboReserveSplit: принятый или удалённый путь не остаётся в метке', () => {
-  assert.deepEqual(actualFboReserveSplit(6, 5, 0), { onHand: 5, incoming: 0, net: 5 });
-  assert.deepEqual(actualFboReserveSplit(6, 6, 0), { onHand: 6, incoming: 0, net: 6 });
+test('allocateShownFboReserve: наличие закрывает журнал, лишнее не рисуем', () => {
+  const pools = new Map([[1, { onHand: 5, reserved: 6 }]]);
+  assert.deepEqual(
+    allocateShownFboReserve([{ supplyItemId: 7, warehouseId: 1, net: 6 }], pools, 0),
+    [{ supplyItemId: '7', onHand: 5, incoming: 0 }]
+  );
 });
 
-test('actualFboReserveSplit: открытая закупка остаётся путём, лишний резерв не рисуем', () => {
-  assert.deepEqual(actualFboReserveSplit(4, 3, 1), { onHand: 3, incoming: 1, net: 4 });
-  assert.deepEqual(actualFboReserveSplit(0, 4, 2), { onHand: 0, incoming: 0, net: 0 });
-  assert.deepEqual(actualFboReserveSplit(6, 6, 4), { onHand: 6, incoming: 0, net: 6 });
+test('allocateShownFboReserve: открытая закупка добивает хвост, чужой резерв не трогаем', () => {
+  const pools = new Map([[1, { onHand: 4, reserved: 6 }]]);
+  assert.deepEqual(
+    allocateShownFboReserve(
+      [
+        { supplyItemId: 1, warehouseId: 1, net: 3 },
+        { supplyItemId: 2, warehouseId: 1, net: 3 },
+      ],
+      pools,
+      1
+    ),
+    [
+      { supplyItemId: '1', onHand: 3, incoming: 0 },
+      { supplyItemId: '2', onHand: 1, incoming: 1 },
+    ]
+  );
+  const blocked = new Map([[1, { onHand: 4, reserved: 10 }]]);
+  assert.deepEqual(
+    allocateShownFboReserve([{ supplyItemId: 9, warehouseId: 1, net: 3 }], blocked, 2),
+    [{ supplyItemId: '9', onHand: 0, incoming: 2 }]
+  );
 });
 
 test('planFboWarehouseReserve: только в пути', () => {

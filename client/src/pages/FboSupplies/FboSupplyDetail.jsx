@@ -184,7 +184,7 @@ export function FboSupplyDetail() {
     setErr(null);
     try {
       const [data, packingData] = await Promise.all([
-        fboSuppliesApi.getById(id, { skipReserve: true }),
+        fboSuppliesApi.getById(id),
         fboSuppliesApi.getPacking(id, { includeOzonMeta: false }).catch(() => ({
           cargoUnits: [],
           itemStats: [],
@@ -263,24 +263,6 @@ export function FboSupplyDetail() {
   useEffect(() => {
     load();
   }, [load]);
-
-  useEffect(() => {
-    if (!supply?.id) return undefined;
-    let cancelled = false;
-    (async () => {
-      try {
-        const full = await fboSuppliesApi.getById(id);
-        if (!cancelled) {
-          setSupply((prev) => (prev?.id === full?.id ? full : prev));
-        }
-      } catch {
-        /* резерв подгрузится при следующем обновлении */
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [id, supply?.id]);
 
   useEffect(() => {
     let cancelled = false;
