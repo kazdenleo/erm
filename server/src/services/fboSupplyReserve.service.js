@@ -158,6 +158,21 @@ export function splitFboReserveNet(net, metaOnHand, metaIncoming) {
 }
 
 /**
+ * Метка строки: сколько из уже записанного резерва сейчас закрыто наличием
+ * и сколько — открытой закупкой. Старая meta «в пути» не учитывается.
+ * Сверх плана (закупку удалили или приняли, а метка осталась) в резерв не входит.
+ * Больше записанного резерва не показываем.
+ */
+export function actualFboReserveSplit(journalNet, plannedOnHand, plannedIncoming) {
+  const net = Math.max(0, Math.floor(Number(journalNet) || 0));
+  const planOh = Math.max(0, Math.floor(Number(plannedOnHand) || 0));
+  const planInc = Math.max(0, Math.floor(Number(plannedIncoming) || 0));
+  const onHand = Math.min(net, planOh);
+  const incoming = Math.min(Math.max(0, net - onHand), planInc);
+  return { onHand, incoming, net: onHand + incoming };
+}
+
+/**
  * Разница между текущим и нужным резервом строки.
  * Совпадающую часть не снимаем: пересчёт дописывает или отдаёт только дельту.
  */
@@ -2098,8 +2113,8 @@ class FboSupplyReserveService {
   }
 
   /**
-   * Покрытие строк FBO: только факт из журнала reserve/unreserve (+ «путь» из incoming).
-   * Виртуальную симуляцию без записи в склад не используем — иначе «нал» есть, а «Резерв» = 0.
+   * Покрытие строк FBO. Число резерва — только уже записанный hard-резерв.
+   * Деление «нал / путь» — по текущему наличию и открытым закупкам, не по старой meta.
    * @returns {Map<string, { reservedFromStock: number, reservedFromIncoming: number }>}
    */
   async _computeReserveBreakdownByItem(productIds, { profileId } = {}) {
@@ -2159,6 +2174,7 @@ class FboSupplyReserveService {
     const kitItemIds = kitQueueEntries.map((row) => row.fboSupplyItemId);
     const kitProductSplits = await batchGetFboItemProductReserveSplits(kitItemIds);
     const incomingBackfillProducts = new Set();
+    const profileDeductionWh = await getProfileFboDeductionWarehouseId(profileId);
 
     /** Прямые закупки самого SKU (не комплектующих) — по каждому product_id. */
     const directIncomingPools = new Map();
@@ -2170,6 +2186,17 @@ class FboSupplyReserveService {
       const queue = queuesByProduct.get(productId) || [];
       const isKit = kitFlags.get(productId) === true;
       const components = isKit ? kitComponentsByKit.get(productId) || [] : [];
+      const livePlan = !queue.length
+        ? null
+        : isKit
+          ? await planKitQueueDesiredUnits(productId, queue, profileDeductionWh).catch((err) => {
+              logFboReserveFailure(`reserve label kit ${productId}`, err);
+              return null;
+            })
+          : await planNonKitFboQueue(productId, queue, profileDeductionWh).catch((err) => {
+              logFboReserveFailure(`reserve label product ${productId}`, err);
+              return null;
+            });
 
       for (const row of queue) {
         const itemId = String(row.supply_item_id);
@@ -2177,24 +2204,37 @@ class FboSupplyReserveService {
 
         if (isKit) {
           const covered = kitReservedByItem.get(itemId) || 0;
-          const byProduct = kitProductSplits.get(itemId) || new Map();
-          let incomingKits = components.length ? Infinity : 0;
-          for (const c of components) {
-            const per = Math.max(1, Math.floor(Number(c.quantity) || 1));
-            const cid = Number(c.component_product_id);
-            const split = byProduct.get(cid) || { incoming: 0 };
-            incomingKits = Math.min(
-              incomingKits,
-              Math.floor(Math.max(0, Number(split.incoming) || 0) / per)
+          const alloc = livePlan?.allocByItem?.get(itemId);
+          if (alloc) {
+            const split = actualFboReserveSplit(
+              covered,
+              (Number(alloc.fromWholeOnHand) || 0) + (Number(alloc.fromComponentsOnHand) || 0),
+              (Number(alloc.fromWholeIncoming) || 0) + (Number(alloc.fromComponentsIncoming) || 0)
             );
+            breakdown.set(itemId, {
+              reservedFromStock: split.onHand,
+              reservedFromIncoming: split.incoming,
+            });
+          } else {
+            const byProduct = kitProductSplits.get(itemId) || new Map();
+            let incomingKits = components.length ? Infinity : 0;
+            for (const c of components) {
+              const per = Math.max(1, Math.floor(Number(c.quantity) || 1));
+              const cid = Number(c.component_product_id);
+              const split = byProduct.get(cid) || { incoming: 0 };
+              incomingKits = Math.min(
+                incomingKits,
+                Math.floor(Math.max(0, Number(split.incoming) || 0) / per)
+              );
+            }
+            if (incomingKits === Infinity) incomingKits = 0;
+            const whole = byProduct.get(Number(productId)) || { incoming: 0 };
+            const path = Math.min(covered, incomingKits + Math.max(0, Number(whole.incoming) || 0));
+            breakdown.set(itemId, {
+              reservedFromStock: Math.max(0, covered - path),
+              reservedFromIncoming: path,
+            });
           }
-          if (incomingKits === Infinity) incomingKits = 0;
-          const whole = byProduct.get(Number(productId)) || { incoming: 0 };
-          const path = Math.min(covered, incomingKits + Math.max(0, Number(whole.incoming) || 0));
-          breakdown.set(itemId, {
-            reservedFromStock: Math.max(0, covered - path),
-            reservedFromIncoming: path,
-          });
           if (qty > covered) {
             const still = qty - covered;
             const fromDirect = Math.min(still, directIncomingPools.get(productId) || 0);
@@ -2214,9 +2254,17 @@ class FboSupplyReserveService {
 
         const journal = journalSplitByItem.get(itemId) || { onHand: 0, incoming: 0 };
         const net = netReservedByItem.get(itemId) || 0;
-        const path = Math.min(net, Math.max(0, Number(journal.incoming) || 0));
+        const cell = livePlan?.byItem?.get(itemId);
+        const split =
+          cell && cell.warehouseId != null
+            ? actualFboReserveSplit(net, cell.onHand, cell.incoming)
+            : null;
+        const path = split
+          ? split.incoming
+          : Math.min(net, Math.max(0, Number(journal.incoming) || 0));
+        const stock = split ? split.onHand : Math.max(0, net - path);
         breakdown.set(itemId, {
-          reservedFromStock: Math.max(0, net - path),
+          reservedFromStock: stock,
           reservedFromIncoming: path,
         });
         if (qty > net && (directIncomingPools.get(productId) || 0) > 0) {

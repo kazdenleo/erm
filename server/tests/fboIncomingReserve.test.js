@@ -7,6 +7,7 @@ import {
   planFboWarehouseReserve,
   splitFboReserveNet,
   splitPurchaseLockRelease,
+  actualFboReserveSplit,
 } from '../src/services/fboSupplyReserve.service.js';
 import { purchaseReserveTargets } from '../src/services/fboPurchaseCalcSession.service.js';
 
@@ -20,6 +21,17 @@ test('splitFboReserveNet: резерв с пути', () => {
 
 test('splitFboReserveNet: смешанный', () => {
   assert.deepEqual(splitFboReserveNet(12, 5, 7), { onHand: 5, incoming: 7, net: 12 });
+});
+
+test('actualFboReserveSplit: принятый или удалённый путь не остаётся в метке', () => {
+  assert.deepEqual(actualFboReserveSplit(6, 5, 0), { onHand: 5, incoming: 0, net: 5 });
+  assert.deepEqual(actualFboReserveSplit(6, 6, 0), { onHand: 6, incoming: 0, net: 6 });
+});
+
+test('actualFboReserveSplit: открытая закупка остаётся путём, лишний резерв не рисуем', () => {
+  assert.deepEqual(actualFboReserveSplit(4, 3, 1), { onHand: 3, incoming: 1, net: 4 });
+  assert.deepEqual(actualFboReserveSplit(0, 4, 2), { onHand: 0, incoming: 0, net: 0 });
+  assert.deepEqual(actualFboReserveSplit(6, 6, 4), { onHand: 6, incoming: 0, net: 6 });
 });
 
 test('planFboWarehouseReserve: только в пути', () => {
