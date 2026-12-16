@@ -1549,22 +1549,6 @@ export function FboSupplyDetail() {
           </Button>
         ) : null}
         <Button
-          variant="primary"
-          size="small"
-          disabled={!selectedPrintableItems.length || labelPrinting}
-          onClick={handleBulkPrintLabels}
-          title={
-            selectedPrintableItems.length
-              ? `Печать ${totalLabelsToPrint} этикеток в одной вкладке`
-              : 'Сначала выберите строки в таблице'
-          }
-        >
-          Печать стикеров
-          {selectedPrintableItems.length
-            ? ` (${selectedPrintableItems.length} поз., ${totalLabelsToPrint} шт.)`
-            : ''}
-        </Button>
-        <Button
           variant="secondary"
           size="small"
           disabled={!printableItems.length}
