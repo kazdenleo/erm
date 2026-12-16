@@ -11,7 +11,6 @@ export const STOCK_SECTION_HEADERS = {
   },
   purchases: {
     title: '🧾 Закупка',
-    subtitle: 'Ожидание поставки (incoming) и приёмки по закупкам',
   },
   edo: {
     title: '📄 Входящие ЭДО',
