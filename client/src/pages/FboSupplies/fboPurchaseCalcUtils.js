@@ -1,6 +1,7 @@
 /**
  * «Доступно» (onHand) = свободный остаток FBO (наличие − весь резерв), как в остатках.
- * «Резерв» = сумма резерва по поставкам этой строки (в ячейке поставки — резерв только её).
+ * «Резерв» = с наличия по поставкам этой строки, как на карточке поставки.
+ * «Путь» под резервом — сколько из строки закрыто открытой закупкой.
  * «К закупке» = max(0, в поставках − stockForPurchase − в пути), где stockForPurchase =
  * свободные + резерв этих поставок (чтобы не закупать уже зарезервированное под них).
  */
@@ -23,6 +24,24 @@ export function reservedForPurchaseSupplies(row) {
     if (seen) return sum;
   }
   const explicit = Number(row.reservedForSupplies);
+  return Number.isFinite(explicit) ? Math.max(0, explicit) : 0;
+}
+
+/** Сколько строки закрыто открытой закупкой. Не входит в «к закупке». */
+export function incomingForPurchaseSupplies(row) {
+  if (!row || row.rowType === 'kit' || row.isKitHeader) return 0;
+  const cells = row.supplyCells;
+  if (cells && typeof cells === 'object') {
+    let sum = 0;
+    let seen = false;
+    for (const cell of Object.values(cells)) {
+      if (!cell || cell.reservedIncoming == null || cell.reservedIncoming === '') continue;
+      seen = true;
+      sum += Math.max(0, Number(cell.reservedIncoming) || 0);
+    }
+    if (seen) return sum;
+  }
+  const explicit = Number(row.reservedFromIncoming);
   return Number.isFinite(explicit) ? Math.max(0, explicit) : 0;
 }
 

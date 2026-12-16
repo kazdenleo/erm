@@ -22,6 +22,7 @@ import {
   isPurchasablePurchaseRow,
   kitUnitsToComponentQty,
   mergePurchasedProgress,
+  incomingForPurchaseSupplies,
   recalcPurchaseRow,
   recalcPurchaseRows,
   reservedForPurchaseSupplies,
@@ -86,10 +87,12 @@ function supplyLineReserve(row, cell) {
 
 function SupplyReserveNote({ row, cell }) {
   const n = supplyLineReserve(row, cell);
-  if (n == null) return null;
+  const path = Math.max(0, Number(cell?.reservedIncoming) || 0);
+  if (n == null && path <= 0) return null;
   return (
-    <div className="fbo-pc-supply-reserve" title="Зарезервировано под эту поставку">
-      рез. {n}
+    <div className="fbo-pc-supply-reserve" title="С наличия и с открытой закупки под эту поставку">
+      {n != null ? `рез. ${n}` : null}
+      {path > 0 ? `${n != null ? ' · ' : ''}путь ${path}` : null}
     </div>
   );
 }
@@ -1035,7 +1038,7 @@ export function FboPurchaseCalculation() {
                       </th>
                     ))
                   : null}
-                <th title="Сумма резерва по поставкам этой строки. В ячейке поставки — резерв только этой поставки.">
+                <th title="С наличия по поставкам этой строки, как на карточке поставки. Под числом — сколько закрыто открытой закупкой.">
                   Резерв
                 </th>
                 <th>К закупке</th>
@@ -1249,7 +1252,20 @@ export function FboPurchaseCalculation() {
                     );
                   })
                     : null}
-                  <td>{isKitHeader ? '—' : reservedForPurchaseSupplies(row)}</td>
+                  <td>
+                    {isKitHeader ? (
+                      '—'
+                    ) : (
+                      <>
+                        {reservedForPurchaseSupplies(row)}
+                        {incomingForPurchaseSupplies(row) > 0 ? (
+                          <div className="text-muted small">
+                            путь {incomingForPurchaseSupplies(row)}
+                          </div>
+                        ) : null}
+                      </>
+                    )}
+                  </td>
                   <td>
                     {isKitHeader ? (
                       <span className="text-muted">—</span>

@@ -479,31 +479,58 @@ function supplyCellItemIds(cell) {
   return cell.supplyItemId != null && cell.supplyItemId !== '' ? [cell.supplyItemId] : [];
 }
 
-/** Резерв с наличия по строке поставки этого товара, не общий резерв артикула. */
-async function attachSupplyLineReserve(rows, warehouseId) {
+/**
+ * Резерв строки — тот же, что на карточке поставки: с наличия и с открытой закупки.
+ * Комплектующие комплекта остаются по журналу своего товара.
+ */
+async function attachSupplyLineReserve(rows, warehouseId, profileId) {
   const itemIds = [];
   for (const row of rows) {
     for (const cell of Object.values(row.supplyCells || {})) {
       itemIds.push(...supplyCellItemIds(cell));
     }
   }
-  const byItemProduct = await batchGetSupplyItemOnHandReserve(itemIds, warehouseId);
+  const productIds = [
+    ...new Set(
+      (rows || [])
+        .map((row) => Number(row.productId))
+        .filter((id) => Number.isFinite(id) && id > 0)
+    ),
+  ];
+  const [byItemProduct, breakdown] = await Promise.all([
+    batchGetSupplyItemOnHandReserve(itemIds, warehouseId),
+    productIds.length
+      ? fboSupplyReserveService._computeReserveBreakdownByItem(productIds, { profileId })
+      : Promise.resolve(new Map()),
+  ]);
   for (const row of rows) {
     if (row.rowType === 'kit' || row.isKitHeader || row.productId == null) {
       row.reservedForSupplies = 0;
+      row.reservedFromIncoming = 0;
       continue;
     }
     const productId = Number(row.productId);
     let total = 0;
+    let path = 0;
     for (const cell of Object.values(row.supplyCells || {})) {
       let reserved = 0;
+      let incoming = 0;
       for (const itemId of supplyCellItemIds(cell)) {
-        reserved += byItemProduct.get(`${itemId}:${productId}`) || 0;
+        const shown = cell?.isKitComponent ? null : breakdown.get(String(itemId));
+        if (shown) {
+          reserved += Number(shown.reservedFromStock) || 0;
+          incoming += Number(shown.reservedFromIncoming) || 0;
+        } else {
+          reserved += byItemProduct.get(`${itemId}:${productId}`) || 0;
+        }
       }
       cell.reserved = reserved;
+      cell.reservedIncoming = incoming;
       total += reserved;
+      path += incoming;
     }
     row.reservedForSupplies = total;
+    row.reservedFromIncoming = path;
   }
 }
 
@@ -845,7 +872,7 @@ class FboSuppliesPurchaseCalcService {
     }
 
     const rows = buildPurchaseDisplayRows(kitHeaderMap, productRowMap);
-    await attachSupplyLineReserve(rows, fboWh.id);
+    await attachSupplyLineReserve(rows, fboWh.id, pid);
 
     const filterSid =
       supplierId != null && supplierId !== '' && !Number.isNaN(Number(supplierId))
