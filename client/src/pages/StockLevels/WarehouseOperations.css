@@ -423,6 +423,18 @@
   gap: 12px;
 }
 
+.warehouse-ops-list-form .product-search-input {
+  display: block;
+  width: min(100%, 36rem);
+  max-width: 36rem;
+}
+
+.warehouse-ops-list-form .product-search-input .warehouse-ops-scan-input {
+  width: 100%;
+  max-width: none;
+  box-sizing: border-box;
+}
+
 .warehouse-ops-list-row {
   display: flex;
   align-items: center;
