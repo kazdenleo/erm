@@ -19,6 +19,9 @@ import { clearScanField, readScanFieldValue } from '../../utils/scanInput';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { purchasesApi } from '../../services/purchases.api';
 import { productsApi } from '../../services/products.api';
+import api from '../../services/api';
+import { printPackagingBarcodeLabel } from '../../hooks/useProductLabelPrint.js';
+import { boxPackagingsFromProduct } from '../../utils/productBoxPackagings.js';
 import { PurchaseCargoReceive } from './PurchaseCargoReceive.jsx';
 import { PackagingLabelScanField } from '../Settings/PackagingLabelScanPrint.jsx';
 import { usersApi } from '../../services/users.api.js';
@@ -516,6 +519,8 @@ export function Purchases() {
   const [receiptScannedQtySort, setReceiptScannedQtySort] = useState(null);
   const [receiptDraftChoice, setReceiptDraftChoice] = useState(null);
   const [manualQtyBusy, setManualQtyBusy] = useState(null);
+  const [packagingPrintBusyId, setPackagingPrintBusyId] = useState(null);
+  const printHelperUrlRef = useRef('');
   const [excelPreviewInfo, setExcelPreviewInfo] = useState(null);
   const [receiptCompleteInfo, setReceiptCompleteInfo] = useState(null);
   const [receiptLoading, setReceiptLoading] = useState(false);
@@ -1761,6 +1766,58 @@ export function Purchases() {
       }
     },
     [receipt?.receipt?.id, receipt?.receipt?.status, scannerId, scheduleReceiptRefresh]
+  );
+
+  const ensurePrintHelperUrl = useCallback(async () => {
+    if (printHelperUrlRef.current) return printHelperUrlRef.current;
+    try {
+      const res = await api.get('/config');
+      const url = (res?.data?.data?.printHelperUrl ?? res?.data?.printHelperUrl ?? '').trim();
+      printHelperUrlRef.current = url || 'http://127.0.0.1:9100';
+    } catch {
+      printHelperUrlRef.current = 'http://127.0.0.1:9100';
+    }
+    return printHelperUrlRef.current;
+  }, []);
+
+  const printReceiptPackagingLabel = useCallback(
+    async (it) => {
+      const pid = Number(it?.product_id);
+      if (!Number.isFinite(pid) || pid < 1) return;
+      setPackagingPrintBusyId(pid);
+      setErr(null);
+      try {
+        const body = await productsApi.getById(pid);
+        const product = body?.data ?? body;
+        const packs = boxPackagingsFromProduct(product);
+        if (!packs.length) {
+          setErr('У товара нет ШК упаковки — задайте его в карточке товара');
+          return;
+        }
+        const pack = packs[0];
+        const helperUrl = await ensurePrintHelperUrl();
+        const out = await printPackagingBarcodeLabel(
+          helperUrl,
+          pid,
+          pack.barcode,
+          pack.units_per_box
+        );
+        if (!out?.ok) {
+          setErr(out?.message || 'Не удалось напечатать стикер упаковки');
+          return;
+        }
+        const units = Math.floor(Number(pack.units_per_box) || 0);
+        const extra = packs.length > 1 ? `. Упаковок ${packs.length}, напечатана первая` : '';
+        toastSuccess(
+          `Напечатан ШК упаковки ${pack.barcode}${units > 0 ? ` · ${units} шт` : ''}${extra}`
+        );
+      } catch (ex) {
+        setErr(ex?.response?.data?.message || ex?.message || 'Не удалось напечатать стикер упаковки');
+      } finally {
+        setPackagingPrintBusyId(null);
+      }
+    },
+    [ensurePrintHelperUrl]
   );
 
   // Пока приёмка открыта и идёт поток сканов — периодически подтягиваем состояние.
@@ -3276,7 +3333,30 @@ export function Purchases() {
                         className={isExtra ? 'warehouse-ops-receipt-row--extra' : undefined}
                       >
                         <td className="sku-cell">{it.product_sku || '—'}</td>
-                        <td className="name-cell">{it.product_name || '—'}</td>
+                        <td className="name-cell">
+                          <div className="warehouse-ops-receipt-product">
+                            <span className="warehouse-ops-receipt-product__name">
+                              {it.product_name || '—'}
+                            </span>
+                            {it.product_id ? (
+                              <Button
+                                type="button"
+                                variant="secondary"
+                                size="small"
+                                className="btn-icon btn-icon-only warehouse-ops-receipt-pack-print"
+                                title="Печать стикера упаковки"
+                                aria-label="Печать стикера упаковки"
+                                disabled={packagingPrintBusyId === it.product_id}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  void printReceiptPackagingLabel(it);
+                                }}
+                              >
+                                {packagingPrintBusyId === it.product_id ? '…' : '🏷️'}
+                              </Button>
+                            ) : null}
+                          </div>
+                        </td>
                         {receiptAddresses.enabled ? (
                           <td>
                             <ReceiptAssignCell

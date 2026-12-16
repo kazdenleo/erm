@@ -580,6 +580,30 @@
   text-align: center;
 }
 
+.warehouse-ops-receipt-product {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.warehouse-ops-receipt-product__name {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.warehouse-ops-receipt-pack-print {
+  flex: 0 0 auto;
+  width: 1.75rem;
+  height: 1.75rem;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 4px;
+  line-height: 1;
+}
+
 .warehouse-ops-receipt-list-table--purchase-scan .warehouse-ops-receipt-num--price {
   min-width: 168px;
   width: 168px;
