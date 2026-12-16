@@ -37,6 +37,7 @@ import { addRuntimeNotification } from '../utils/runtime-notifications.js';
 import logger from '../utils/logger.js';
 import { runWithDbRetry } from '../utils/dbRetry.js';
 import { enqueueProcurementReserveJob } from '../utils/procurementReserveQueue.js';
+import { NET_RESERVED_MOVEMENT_ROW_CASE_SQL } from '../constants/netReservedStockSql.js';
 import { requireWarehouseDocumentScope } from '../utils/stockDocumentScope.js';
 import {
   readDocumentIncomingNetOnWarehouse,
@@ -466,6 +467,69 @@ function normalizeSourceOrderList(arr) {
     out.push(entry);
   }
   return out;
+}
+
+function sumSourceOrderQuantities(raw) {
+  const list = parseSourceOrdersJson(raw);
+  let total = 0;
+  for (const entry of list) {
+    const qty = Math.floor(Number(entry?.quantity) || 0);
+    if (qty > 0) total += qty;
+  }
+  if (total > 0) return total;
+  return list.length;
+}
+
+/** Нетто резерва FBO, поставленного этой закупкой, по товару. */
+async function loadFboPurchaseReserveByProduct(purchaseId, productIds) {
+  const id = Number(purchaseId);
+  const pids = [...new Set((productIds || []).map((pid) => Number(pid)).filter((pid) => pid > 0))];
+  const result = new Map();
+  if (!id || !pids.length) return result;
+  try {
+    const locked = await query(
+      `SELECT product_id,
+              GREATEST(0, COALESCE(SUM(${NET_RESERVED_MOVEMENT_ROW_CASE_SQL}), 0))::int AS qty
+       FROM stock_movements
+       WHERE product_id = ANY($2::bigint[])
+         AND type IN ('reserve', 'unreserve')
+         AND meta->>'purchase_id' = $1::text
+         AND COALESCE(meta->>'fbo_purchase_lock', '') IN ('true', '1')
+       GROUP BY product_id`,
+      [String(id), pids]
+    );
+    for (const row of locked.rows || []) {
+      const pid = Number(row.product_id);
+      const qty = Math.max(0, Math.floor(Number(row.qty) || 0));
+      if (pid > 0 && qty > 0) result.set(pid, qty);
+    }
+  } catch (err) {
+    logger.warn('[Purchases] FBO reserve lookup failed', { purchaseId: id, message: err?.message });
+  }
+  const missing = pids.filter((pid) => !result.has(pid));
+  if (!missing.length) return result;
+  try {
+    const links = await query(
+      `SELECT items FROM fbo_purchase_calc_purchase_links WHERE purchase_id = $1`,
+      [id]
+    );
+    const linked = new Map();
+    for (const row of links.rows || []) {
+      const items = Array.isArray(row.items) ? row.items : [];
+      for (const it of items) {
+        const pid = Number(it?.productId ?? it?.product_id);
+        const qty = Math.max(0, Math.floor(Number(it?.quantity) || 0));
+        if (!missing.includes(pid) || qty < 1) continue;
+        linked.set(pid, (linked.get(pid) || 0) + qty);
+      }
+    }
+    for (const [pid, qty] of linked) {
+      if (!result.has(pid)) result.set(pid, qty);
+    }
+  } catch (err) {
+    logger.warn('[Purchases] FBO purchase link lookup failed', { purchaseId: id, message: err?.message });
+  }
+  return result;
 }
 
 function parseSourceOrdersJson(raw) {
@@ -3123,7 +3187,20 @@ class PurchasesService {
       }
     }
 
-    return { purchase, items: lines.rows || [], receipts: receipts2.rows || [] };
+    const itemRows = lines.rows || [];
+    const fboByProduct = await loadFboPurchaseReserveByProduct(
+      id,
+      itemRows.map((it) => it.product_id)
+    );
+    for (const it of itemRows) {
+      const orders = sumSourceOrderQuantities(it.source_orders);
+      const fbo = fboByProduct.get(Number(it.product_id)) || 0;
+      it.reserve_orders = orders;
+      it.reserve_fbo = fbo;
+      it.reserve_quantity = orders + fbo;
+    }
+
+    return { purchase, items: itemRows, receipts: receipts2.rows || [] };
   }
 
   /** Отправить закупку поставщику по API (любой адаптер). force=true — повторная отправка. */

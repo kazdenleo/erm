@@ -521,6 +521,20 @@
   text-align: center;
 }
 
+/* Цифра в одной линии с текстом внутри поля количества: у input есть свой padding. */
+.warehouse-ops-receipt-list-table.table td.purchase-line-received {
+  vertical-align: middle;
+}
+
+.purchase-line-received__value {
+  display: inline-flex;
+  align-items: center;
+  box-sizing: border-box;
+  min-height: 37px;
+  font-size: 15px;
+  line-height: 1.2;
+}
+
 /* Приёмка закупки: числовые колонки (цена, ожидается, было, принято, коробкой) */
 .warehouse-ops-receipt-row--extra td {
   background: rgba(176, 0, 32, 0.07);

@@ -381,6 +381,20 @@ function PurchaseLineReduceControls({
   );
 }
 
+function formatPurchaseReserve(orders, fbo, sourceOrders) {
+  const orderQty = Math.max(0, Math.floor(Number(orders) || 0));
+  const fboQty = Math.max(0, Math.floor(Number(fbo) || 0));
+  const total = orderQty + fboQty;
+  const bits = [];
+  if (orderQty > 0) bits.push(`Заказы: ${orderQty}`);
+  if (fboQty > 0) bits.push(`Поставки FBO: ${fboQty}`);
+  const ids = formatSourceOrders(sourceOrders);
+  if (ids !== '—') bits.push(ids);
+  const title = bits.length ? bits.join(' · ') : 'Нет резерва под заказы и поставки FBO';
+  if (total <= 0) return { text: '—', title };
+  return { text: String(total), title };
+}
+
 function formatSourceOrders(raw) {
   if (!raw) return '—';
   let list = raw;
@@ -861,6 +875,8 @@ export function Purchases() {
       productSku: it.product_sku || '',
       productName: it.product_name || '',
       sourceOrders: it.source_orders,
+      reserveOrders: it.reserve_orders,
+      reserveFbo: it.reserve_fbo,
     }));
     setEditSupplierId(purchaseHeaderId(p, 'supplier_id', 'supplierId'));
     setEditOrganizationId(purchaseHeaderId(p, 'organization_id', 'organizationId'));
@@ -2472,7 +2488,7 @@ export function Purchases() {
                         <tr>
                           <th>Артикул</th>
                           <th>Товар</th>
-                          <th>Под заказы</th>
+                          <th title="Количество в резерве под заказы и поставки FBO">Резерв</th>
                           <th>Закуп. цена</th>
                           <th>Ожидалось</th>
                           <th>Принято</th>
@@ -2496,8 +2512,19 @@ export function Purchases() {
                               <td className="name-cell">
                                 {label || '— добавьте через поиск —'}
                               </td>
-                              <td className="muted" style={{ maxWidth: 260 }}>
-                                {formatSourceOrders(it.sourceOrders)}
+                              <td className="purchase-line-received" style={{ width: 88 }}>
+                                {(() => {
+                                  const reserve = formatPurchaseReserve(
+                                    it.reserveOrders,
+                                    it.reserveFbo,
+                                    it.sourceOrders
+                                  );
+                                  return (
+                                    <span className="purchase-line-received__value" title={reserve.title}>
+                                      {reserve.text}
+                                    </span>
+                                  );
+                                })()}
                               </td>
                               <td style={{ width: 120 }}>
                                 <input
@@ -2530,7 +2557,11 @@ export function Purchases() {
                                   }}
                                 />
                               </td>
-                              <td>{formatPurchaseReceivedCell(it.quantity, received)}</td>
+                              <td className="purchase-line-received">
+                                <span className="purchase-line-received__value">
+                                  {formatPurchaseReceivedCell(it.quantity, received)}
+                                </span>
+                              </td>
                               <td>
                                 <Button
                                   variant="secondary"
@@ -2573,7 +2604,7 @@ export function Purchases() {
                     <tr>
                       <th>Артикул</th>
                       <th>Товар</th>
-                      <th>Под заказы</th>
+                      <th title="Количество в резерве под заказы и поставки FBO">Резерв</th>
                       <th>Закуп. цена</th>
                       <th>
                         <button
@@ -2612,13 +2643,17 @@ export function Purchases() {
                     </tr>
                   </thead>
                   <tbody>
-                    {filteredSortedDetailItems.map((it) => (
+                    {filteredSortedDetailItems.map((it) => {
+                      const reserve = formatPurchaseReserve(
+                        it.reserve_orders,
+                        it.reserve_fbo,
+                        it.source_orders
+                      );
+                      return (
                       <tr key={it.id}>
                         <td className="sku-cell">{it.product_sku || '—'}</td>
                         <td className="name-cell">{it.product_name || '—'}</td>
-                        <td className="muted" title={formatSourceOrders(it.source_orders)} style={{ maxWidth: 260 }}>
-                          {formatSourceOrders(it.source_orders)}
-                        </td>
+                        <td title={reserve.title}>{reserve.text}</td>
                         <td style={{ width: 140 }}>
                           {it.purchase_price ?? it.product_cost ?? '—'}
                         </td>
@@ -2659,7 +2694,8 @@ export function Purchases() {
                           })()}
                         </td>
                       </tr>
-                    ))}
+                      );
+                    })}
                   </tbody>
                 </table>
                 {(() => {
