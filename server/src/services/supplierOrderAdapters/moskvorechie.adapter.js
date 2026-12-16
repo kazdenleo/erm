@@ -3,12 +3,14 @@
  */
 
 import logger from '../../utils/logger.js';
+import { formatMoscowDate } from '../../utils/supplierProcurementArrival.js';
 import {
   MOSKVORECHIE_API_BASE,
   fetchWithTimeout,
   formatSupplierPurchaseComment,
   pickWarehouseLine,
   sourceOrderIdsFromPurchaseLine,
+  takeStockFromNamedWarehouse,
   warehouseNameMatches,
   xmlTag,
 } from './shared.js';
@@ -268,6 +270,20 @@ async function lookupMoskvorechieOffer({ sku, brand, config, integrationConfig =
   return { ok: true, offers };
 }
 
+/** Остатки Москворечья по складам — для набора FBO в срок. */
+export async function listMoskvorechieWarehouseOffers({ sku, brand, config, integrationConfig }) {
+  const lookup = await lookupMoskvorechieOffer({ sku, brand, config, integrationConfig });
+  return {
+    ok: Boolean(lookup.ok),
+    message: lookup.message || null,
+    offers: (lookup.offers || []).map((o) => ({
+      warehouseName: o.warehouseName,
+      stock: o.stock,
+      deliveryDays: Math.max(0, Math.floor(Number(o.deliveryDays) || 0)),
+    })),
+  };
+}
+
 function parseMoskvorechieOrderResponseFromJson(data, raw) {
   if (data?.error) {
     return { ok: false, message: String(data.error) };
@@ -470,16 +486,58 @@ export async function submitMoskvorechiePurchase(ctx) {
       continue;
     }
 
-    const offer = pickWarehouseLine(
-      lookup.offers.map((o) => ({
+    const plannedRaw = purchase?.planned_delivery_date;
+    const plannedYmd =
+      plannedRaw instanceof Date && !Number.isNaN(plannedRaw.getTime())
+        ? `${plannedRaw.getFullYear()}-${String(plannedRaw.getMonth() + 1).padStart(2, '0')}-${String(plannedRaw.getDate()).padStart(2, '0')}`
+        : String(plannedRaw || '').slice(0, 10);
+    const mapped = lookup.offers
+      .filter((o) => {
+        if (!warehouseName) return true;
+        const days = Math.max(0, Math.floor(Number(o.deliveryDays) || 0));
+        if (days > 0 && /^\d{4}-\d{2}-\d{2}$/.test(plannedYmd)) {
+          return formatMoscowDate(new Date(), days) <= plannedYmd;
+        }
+        return true;
+      })
+      .map((o) => ({
         gid: o.gid,
         warehouseName: o.warehouseName,
         stock: o.stock,
         brand: o.brand,
         price: o.price,
-      })),
-      { warehouseName, quantity: qty }
-    );
+        deliveryDays: o.deliveryDays,
+      }));
+
+    if (warehouseName) {
+      const split = takeStockFromNamedWarehouse(mapped, { warehouseName, quantity: qty });
+      if (!split.parts.length || split.missing > 0) {
+        failedLines.push({
+          productId: line.product_id,
+          sku,
+          reason: 'insufficient_stock',
+          message:
+            split.available > 0
+              ? `На складе ${warehouseName} только ${split.available} шт. в этот срок`
+              : `На складе ${warehouseName} нет остатка в этот срок`,
+        });
+        continue;
+      }
+      for (const part of split.parts) {
+        const offerPrice = Number(part.line.price);
+        orderLines.push({
+          productId: line.product_id,
+          sku,
+          gid: part.line.gid,
+          quantity: part.quantity,
+          warehouseName: part.line.warehouseName,
+          price: Number.isFinite(offerPrice) && offerPrice > 0 ? offerPrice : null,
+        });
+      }
+      continue;
+    }
+
+    const offer = pickWarehouseLine(mapped, { warehouseName, quantity: qty });
 
     if (!offer?.gid) {
       failedLines.push({

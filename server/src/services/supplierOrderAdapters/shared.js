@@ -44,6 +44,41 @@ export function warehouseNameMatches(actual, preferred) {
   return a === p || a.includes(p) || p.includes(a);
 }
 
+/**
+ * Названный склад: набрать количество с его строк, без перехода на другой город.
+ * parts — куски в порядке убывания остатка.
+ */
+export function takeStockFromNamedWarehouse(lines, { warehouseName, quantity } = {}) {
+  const qty = Math.max(1, parseInt(quantity, 10) || 1);
+  const name = String(warehouseName || '').trim();
+  const pool = (lines || []).filter((l) => {
+    if (!(l?.gid || l?.zakazCode || l?.orderCode)) return false;
+    if (!name) return false;
+    return normalizeWarehouseName(l.warehouseName) === normalizeWarehouseName(name);
+  });
+  const ranked = [...pool].sort((a, b) => {
+    const da = Math.max(0, Math.floor(Number(a.deliveryDays) || 0));
+    const db = Math.max(0, Math.floor(Number(b.deliveryDays) || 0));
+    if (da !== db) return da - db;
+    return (b.stock ?? 0) - (a.stock ?? 0);
+  });
+  const parts = [];
+  let left = qty;
+  for (const line of ranked) {
+    if (left <= 0) break;
+    const stock = Math.max(0, Math.floor(Number(line.stock) || 0));
+    if (stock <= 0) continue;
+    const take = Math.min(left, stock);
+    parts.push({ line, quantity: take });
+    left -= take;
+  }
+  const available = ranked.reduce(
+    (sum, line) => sum + Math.max(0, Math.floor(Number(line.stock) || 0)),
+    0
+  );
+  return { parts, missing: left, available };
+}
+
 export function pickWarehouseLine(lines, { warehouseName, quantity } = {}) {
   const qty = Math.max(1, parseInt(quantity, 10) || 1);
   const pool = (lines || []).filter((l) => l.gid || l.zakazCode || l.orderCode);

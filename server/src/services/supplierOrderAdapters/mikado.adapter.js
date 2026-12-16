@@ -12,6 +12,7 @@ import {
   formatSupplierPurchaseComment,
   pickWarehouseLine,
   sourceOrderIdsFromPurchaseLine,
+  takeStockFromNamedWarehouse,
   xmlTag,
 } from './shared.js';
 
@@ -57,6 +58,20 @@ async function lookupMikadoOffer({ sku, brand, config }) {
     return { ok: false, message: message || 'Товар не найден у Mikado', lines: [] };
   }
   return { ok: true, lines, message: message || null };
+}
+
+/** Остатки Mikado по складам — для набора FBO в срок. */
+export async function listMikadoWarehouseOffers({ sku, brand, config }) {
+  const lookup = await lookupMikadoOffer({ sku, brand, config });
+  return {
+    ok: Boolean(lookup.ok),
+    message: lookup.message || null,
+    offers: (lookup.lines || []).map((l) => ({
+      warehouseName: l.warehouseName,
+      stock: l.stock,
+      deliveryDays: null,
+    })),
+  };
 }
 
 function isMikadoBasketAddOk({ basketId, message, orderedQty }) {
@@ -223,38 +238,58 @@ export async function submitMikadoPurchase(ctx) {
       continue;
     }
 
-    const offer = pickWarehouseLine(
-      lookup.lines.map((l) => ({
-        zakazCode: l.zakazCode,
-        stockId: l.stockId,
-        warehouseName: l.warehouseName,
-        stock: l.stock,
-        minQty: l.minQty,
-      })),
-      { warehouseName, quantity: qty }
-    );
+    const mapped = lookup.lines.map((l) => ({
+      zakazCode: l.zakazCode,
+      stockId: l.stockId,
+      warehouseName: l.warehouseName,
+      stock: l.stock,
+      minQty: l.minQty,
+    }));
 
-    if (!offer?.zakazCode) {
-      failedLines.push({
-        productId: line.product_id,
-        sku,
-        reason: 'no_offer',
-        message: 'Нет подходящего предложения Mikado',
+    let parts;
+    if (warehouseName) {
+      const split = takeStockFromNamedWarehouse(mapped, { warehouseName, quantity: qty });
+      if (!split.parts.length || split.missing > 0) {
+        failedLines.push({
+          productId: line.product_id,
+          sku,
+          reason: 'insufficient_stock',
+          message:
+            split.available > 0
+              ? `На складе ${warehouseName} только ${split.available} шт.`
+              : `На складе ${warehouseName} нет остатка`,
+        });
+        continue;
+      }
+      parts = split.parts.map((p) => {
+        const minQty = Math.max(1, p.line.minQty || 1);
+        const stock = Math.max(0, Math.floor(Number(p.line.stock) || 0));
+        const quantity = p.quantity < minQty && stock >= minQty ? minQty : p.quantity;
+        return { offer: p.line, quantity };
       });
-      continue;
+    } else {
+      const offer = pickWarehouseLine(mapped, { warehouseName, quantity: qty });
+      if (!offer?.zakazCode) {
+        failedLines.push({
+          productId: line.product_id,
+          sku,
+          reason: 'no_offer',
+          message: 'Нет подходящего предложения Mikado',
+        });
+        continue;
+      }
+      if (offer.stock > 0 && offer.stock < qty) {
+        failedLines.push({
+          productId: line.product_id,
+          sku,
+          reason: 'insufficient_stock',
+          message: `На складе ${offer.warehouseName || 'Mikado'} только ${offer.stock} шт.`,
+        });
+        continue;
+      }
+      parts = [{ offer, quantity: Math.max(qty, offer.minQty || 1) }];
     }
 
-    if (offer.stock > 0 && offer.stock < qty) {
-      failedLines.push({
-        productId: line.product_id,
-        sku,
-        reason: 'insufficient_stock',
-        message: `На складе ${offer.warehouseName || 'Mikado'} только ${offer.stock} шт.`,
-      });
-      continue;
-    }
-
-    const orderQty = Math.max(qty, offer.minQty || 1);
     const notes = formatSupplierPurchaseComment({
       purchaseId: purchase?.id,
       orderIds: sourceOrderIdsFromPurchaseLine(line),
@@ -264,42 +299,44 @@ export async function submitMikadoPurchase(ctx) {
       ascii: true,
     });
 
-    try {
-      const add = await addToMikadoBasket({
-        config,
-        zakazCode: offer.zakazCode,
-        stockId: offer.stockId,
-        quantity: orderQty,
-        notes,
-        deliveryType,
-        expressId,
-      });
-      if (add.ok) {
-        submittedLines.push({
-          productId: line.product_id,
-          sku,
-          basketItemId: add.basketItemId,
-          orderedQty: add.orderedQty,
-          warehouseName: offer.warehouseName,
+    for (const part of parts) {
+      try {
+        const add = await addToMikadoBasket({
+          config,
+          zakazCode: part.offer.zakazCode,
+          stockId: part.offer.stockId,
+          quantity: part.quantity,
+          notes,
+          deliveryType,
+          expressId,
         });
-      } else {
+        if (add.ok) {
+          submittedLines.push({
+            productId: line.product_id,
+            sku,
+            basketItemId: add.basketItemId,
+            orderedQty: add.orderedQty || part.quantity,
+            warehouseName: part.offer.warehouseName,
+          });
+        } else {
+          failedLines.push({
+            productId: line.product_id,
+            sku,
+            reason: 'basket_rejected',
+            message: add.message,
+          });
+        }
+      } catch (e) {
+        const message = e?.message || String(e);
+        const ambiguous = isAmbiguousMikadoNetworkError(message);
         failedLines.push({
           productId: line.product_id,
           sku,
-          reason: 'basket_rejected',
-          message: add.message,
+          reason: ambiguous ? 'basket_timeout' : 'basket_error',
+          ambiguous,
+          message,
         });
       }
-    } catch (e) {
-      const message = e?.message || String(e);
-      const ambiguous = isAmbiguousMikadoNetworkError(message);
-      failedLines.push({
-        productId: line.product_id,
-        sku,
-        reason: ambiguous ? 'basket_timeout' : 'basket_error',
-        ambiguous,
-        message,
-      });
     }
   }
 

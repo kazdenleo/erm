@@ -439,7 +439,7 @@ async function loadPurchaseSubmitContext(purchaseId, supplierId, profileId) {
   const prof = profileId != null ? Number(profileId) : null;
   const purchaseRes = await query(
     `SELECT pu.id, pu.supplier_id, pu.profile_id, pu.note, pu.supplier_warehouse_name,
-            pu.supplier_submitted_at, pu.supplier_order_ref,
+            pu.planned_delivery_date, pu.supplier_submitted_at, pu.supplier_order_ref,
             s.id AS supplier_id, s.name AS supplier_name, s.code AS supplier_code, s.api_config
      FROM purchases pu
      INNER JOIN suppliers s ON s.id = pu.supplier_id
@@ -475,6 +475,7 @@ async function loadPurchaseSubmitContext(purchaseId, supplierId, profileId) {
       profile_id: row.profile_id,
       note: row.note,
       supplier_warehouse_name: row.supplier_warehouse_name,
+      planned_delivery_date: row.planned_delivery_date,
       supplier_submitted_at: row.supplier_submitted_at,
       supplier_order_ref: row.supplier_order_ref,
     },

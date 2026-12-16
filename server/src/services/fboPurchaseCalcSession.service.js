@@ -4,9 +4,13 @@
 
 import crypto from 'crypto';
 import { query, transaction } from '../config/database.js';
+import repositoryFactory from '../config/repository-factory.js';
 import fboSuppliesPurchaseCalcService from './fboSuppliesPurchaseCalc.service.js';
 import purchasesService from './purchases.service.js';
 import fboSupplyReserveService from './fboSupplyReserve.service.js';
+import { isProfileSupplierSyncEnabled } from '../utils/profileSupplierSync.js';
+import { parseMaxWaitDays, planFboLeadPurchaseGroups } from './fboSupplierLeadPurchase.service.js';
+import { trySubmitPurchaseToSupplier } from './supplierOrderPlacement.service.js';
 
 function normalizeProfileId(v) {
   if (v == null || v === '') return null;
@@ -473,12 +477,254 @@ class FboPurchaseCalcSessionService {
   }
 
   /**
+   * FBO + API поставщика: закупки по складам в пределах срока, сразу отправка.
+   * Неотправленная закупка удаляется, в сессии остаётся только принятое количество.
+   */
+  async _createLeadPurchases({
+    sid,
+    pid,
+    supId,
+    organizationId,
+    warehouseId,
+    userId,
+    maxWaitDays,
+    supplyLabel,
+    linkItems,
+    reserveLines,
+  }) {
+    const byProduct = new Map();
+    for (const li of linkItems) {
+      const prev = byProduct.get(li.productId);
+      if (prev) prev.quantity += li.quantity;
+      else {
+        byProduct.set(li.productId, {
+          productId: li.productId,
+          quantity: li.quantity,
+          sku: li.sku || '',
+        });
+      }
+    }
+
+    const plan = await planFboLeadPurchaseGroups({
+      supplierId: supId,
+      profileId: pid,
+      warehouseId,
+      needs: [...byProduct.values()],
+      maxWaitDays,
+    });
+
+    if (!plan.groups.length) {
+      const detail = plan.uncovered
+        .map((u) => `${u.sku || u.productId}: ${u.missing} шт.`)
+        .join(', ');
+      const err = new Error(
+        detail
+          ? `В срок ${maxWaitDays} дн. поставщик не закрывает позиции. Не хватило: ${detail}`
+          : `В срок ${maxWaitDays} дн. у поставщика нет нужного остатка`
+      );
+      err.statusCode = 400;
+      throw err;
+    }
+
+    const successful = [];
+    const failedNotes = [];
+    for (const group of plan.groups) {
+      let created;
+      try {
+        created = await purchasesService.create(
+        {
+          supplierId: supId,
+          organizationId: organizationId != null ? Number(organizationId) : null,
+          warehouseId: warehouseId != null ? Number(warehouseId) : null,
+          items: group.items,
+          note: `FBO расчёт №${sid}, поставки: ${supplyLabel}, ждать ${maxWaitDays} дн., склад ${group.warehouseName}`,
+          supplierWarehouseName: group.warehouseName,
+          shipDate: group.shipDate,
+          plannedDeliveryDate: group.plannedDeliveryDate,
+        },
+        { userId, profileId: pid, lightIncoming: true }
+        );
+      } catch (e) {
+        failedNotes.push(`${group.warehouseName}: ${e?.message || 'не удалось создать закупку'}`);
+        continue;
+      }
+      const purchaseId = created?.id;
+      let submit = { submitted: false, message: 'Поставщик не принял заказ' };
+      try {
+        submit = await trySubmitPurchaseToSupplier({
+          purchaseId,
+          supplierId: supId,
+          profileId: pid,
+        });
+      } catch (e) {
+        submit = { submitted: false, message: e?.message || String(e) };
+      }
+      const assumedSent =
+        submit?.ambiguousSuccess || submit?.reason === 'ambiguous_assumed_submitted';
+      if (!submit?.submitted && !assumedSent) {
+        if (purchaseId) {
+          await purchasesService.deletePurchase(purchaseId, { profileId: pid }).catch(() => {});
+        }
+        failedNotes.push(
+          `${group.warehouseName}: ${submit?.message || 'не отправлено'}`
+        );
+        continue;
+      }
+      successful.push({
+        purchaseId,
+        group,
+        message: submit?.message || null,
+      });
+    }
+
+    if (!successful.length) {
+      const err = new Error(
+        failedNotes[0] || 'Не удалось отправить заказ поставщику'
+      );
+      err.statusCode = 400;
+      throw err;
+    }
+
+    const remaining = linkItems.map((li, index) => ({
+      rowKey: li.rowKey,
+      productId: li.productId,
+      quantity: li.quantity,
+      sku: li.sku || '',
+      targets: reserveLines[index]?.targets || [],
+    }));
+    const purchases = [];
+
+    for (const ok of successful) {
+      const taken = [];
+      for (const item of ok.group.items) {
+        let need = item.quantity;
+        for (const row of remaining) {
+          if (need < 1) break;
+          if (row.productId !== item.productId || row.quantity < 1) continue;
+          const take = Math.min(row.quantity, need);
+          taken.push({
+            rowKey: row.rowKey,
+            productId: row.productId,
+            quantity: take,
+            targets: row.targets,
+          });
+          row.quantity -= take;
+          need -= take;
+        }
+      }
+      if (!taken.length || !ok.purchaseId) continue;
+
+      await transaction(async (client) => {
+        await assertSessionInProfile(client, sid, pid);
+        for (const li of taken) {
+          await client.query(
+            `INSERT INTO fbo_purchase_calc_row_state (session_id, row_key, product_id, purchased_qty)
+             VALUES ($1, $2, $3, $4)
+             ON CONFLICT (session_id, row_key)
+             DO UPDATE SET
+               product_id = EXCLUDED.product_id,
+               purchased_qty = fbo_purchase_calc_row_state.purchased_qty + EXCLUDED.purchased_qty,
+               updated_at = CURRENT_TIMESTAMP`,
+            [sid, li.rowKey, li.productId, li.quantity]
+          );
+        }
+        await client.query(
+          `INSERT INTO fbo_purchase_calc_purchase_links (session_id, purchase_id, supplier_id, items)
+           VALUES ($1, $2, $3, $4::jsonb)`,
+          [
+            sid,
+            ok.purchaseId,
+            supId,
+            JSON.stringify(
+              taken.map((li) => ({
+                rowKey: li.rowKey,
+                productId: li.productId,
+                quantity: li.quantity,
+              }))
+            ),
+          ]
+        );
+        await client.query(
+          `UPDATE fbo_purchase_calc_sessions SET updated_at = CURRENT_TIMESTAMP WHERE id = $1`,
+          [sid]
+        );
+      });
+
+      try {
+        await fboSupplyReserveService.reservePurchasedQtyForSupplies({
+          profileId: pid,
+          purchaseId: ok.purchaseId,
+          warehouseId: warehouseId != null ? Number(warehouseId) : null,
+          lines: taken.map((li) => ({
+            productId: li.productId,
+            quantity: li.quantity,
+            targets: li.targets,
+          })),
+        });
+      } catch (err) {
+        console.warn('[FBO purchase reserve]', err?.message || err);
+      }
+
+      purchases.push({
+        id: ok.purchaseId,
+        warehouseName: ok.group.warehouseName,
+        plannedDeliveryDate: ok.group.plannedDeliveryDate,
+        shipDate: ok.group.shipDate,
+        message: ok.message,
+      });
+    }
+
+    const boughtByProduct = new Map();
+    for (const ok of successful) {
+      for (const item of ok.group.items) {
+        boughtByProduct.set(
+          item.productId,
+          (boughtByProduct.get(item.productId) || 0) + item.quantity
+        );
+      }
+    }
+    const uncovered = [];
+    for (const need of byProduct.values()) {
+      const bought = boughtByProduct.get(need.productId) || 0;
+      if (bought >= need.quantity) continue;
+      uncovered.push({
+        productId: need.productId,
+        sku: need.sku || '',
+        requested: need.quantity,
+        bought,
+        missing: need.quantity - bought,
+      });
+    }
+
+    const after = await this.getSessionView(sid, { profileId: pid });
+    return {
+      purchaseId: purchases[0]?.id ?? null,
+      purchaseIds: purchases.map((p) => p.id),
+      purchases,
+      uncovered,
+      submitNotes: failedNotes,
+      session: after.session,
+      calc: after.calc,
+      purchaseLinks: after.purchaseLinks,
+    };
+  }
+
+  /**
    * Создать закупку по выбранным строкам сессии (разные поставщики — отдельные вызовы).
    * items: [{ rowKey, productId, quantity? }] — quantity из предпросмотра; по умолчанию remainingToPurchase
    */
   async createPurchaseFromSession(
     sessionId,
-    { supplierId, organizationId, warehouseId, items = [], note, userId, profileId } = {}
+    {
+      supplierId,
+      organizationId,
+      warehouseId,
+      items = [],
+      note,
+      userId,
+      profileId,
+      maxWaitDays: maxWaitDaysRaw,
+    } = {}
   ) {
     const pid = normalizeProfileId(profileId);
     if (!pid) {
@@ -547,7 +793,12 @@ class FboPurchaseCalcSessionService {
         throw err;
       }
       purchaseLines.push({ productId: purchaseProductId, quantity: qty });
-      linkItems.push({ rowKey, productId: purchaseProductId, quantity: qty });
+      linkItems.push({
+        rowKey,
+        productId: purchaseProductId,
+        quantity: qty,
+        sku: row.sku || '',
+      });
       reserveLines.push({
         productId: purchaseProductId,
         quantity: qty,
@@ -565,6 +816,29 @@ class FboPurchaseCalcSessionService {
     const purchaseNote =
       note ||
       `FBO расчёт №${sid}, поставки: ${supplyLabel}`;
+
+    const maxWaitDays = parseMaxWaitDays(maxWaitDaysRaw);
+    if (maxWaitDays != null) {
+      const profilesRepo = repositoryFactory.getProfilesRepository?.();
+      const profileRow =
+        profilesRepo && typeof profilesRepo.findById === 'function'
+          ? await profilesRepo.findById(pid)
+          : null;
+      if (isProfileSupplierSyncEnabled(profileRow)) {
+        return this._createLeadPurchases({
+          sid,
+          pid,
+          supId,
+          organizationId,
+          warehouseId,
+          userId,
+          maxWaitDays,
+          supplyLabel,
+          linkItems,
+          reserveLines,
+        });
+      }
+    }
 
     const created = await purchasesService.create(
       {

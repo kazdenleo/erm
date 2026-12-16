@@ -34,10 +34,25 @@ import { FboOpenCalcSessionsBanner } from './FboOpenCalcSessionsBanner.jsx';
 import { StockSectionHeader } from '../StockLevels/StockSectionHeader.jsx';
 import { STOCK_SECTION_HEADERS } from '../StockLevels/stockSectionHeaders.js';
 import { useAuth } from '../../context/AuthContext.jsx';
-import { isProfileProductSupplierBindingEnabled } from '../../utils/profileFlags.js';
+import {
+  isProfileProductSupplierBindingEnabled,
+  isProfileSupplierSyncEnabled,
+} from '../../utils/profileFlags.js';
 import './FboSupplies.css';
 
 import { appConfirm } from '../../utils/uiFeedback.js';
+
+function supplierSendsOrders(supplier) {
+  const code = String(supplier?.code || '').trim().toLowerCase();
+  return code === 'mikado' || code === 'микадо' || code === 'moskvorechie' || code === 'москворечье';
+}
+
+function formatPurchaseDate(ymd) {
+  const s = String(ymd || '').slice(0, 10);
+  const m = s.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return s || '—';
+  return `${m[3]}.${m[2]}.${m[1]}`;
+}
 
 function fmtMoney(n) {
   const v = Number(n);
@@ -140,6 +155,7 @@ export function FboPurchaseCalculation() {
   const [createSupplierId, setCreateSupplierId] = useState('');
   const [createOrganizationId, setCreateOrganizationId] = useState('');
   const [createWarehouseId, setCreateWarehouseId] = useState('');
+  const [maxWaitDays, setMaxWaitDays] = useState('');
   const [replaceCtx, setReplaceCtx] = useState(null);
   const [replaceSaving, setReplaceSaving] = useState(false);
   const [purchaseDraftQty, setPurchaseDraftQty] = useState({});
@@ -768,6 +784,20 @@ export function FboPurchaseCalculation() {
       setPurchaseModalErr('Выберите поставщика');
       return;
     }
+    const selectedSupplier = (suppliers || []).find(
+      (s) => String(s.id) === String(createSupplierId)
+    );
+    const orderSend =
+      isProfileSupplierSyncEnabled(profile) && supplierSendsOrders(selectedSupplier);
+    let waitDays = null;
+    if (orderSend) {
+      const n = parseInt(maxWaitDays, 10);
+      if (!Number.isFinite(n) || n < 0 || n > 60) {
+        setPurchaseModalErr('Укажите, сколько дней готовы ждать товар (0–60)');
+        return;
+      }
+      waitDays = n;
+    }
     setPurchaseSaving(true);
     setPurchaseModalErr(null);
     setErr(null);
@@ -778,6 +808,7 @@ export function FboPurchaseCalculation() {
         organizationId: Number(createOrganizationId),
         warehouseId: Number(createWarehouseId),
         items: selectedPurchaseItems,
+        ...(waitDays != null ? { maxWaitDays: waitDays } : {}),
       });
       setSession(res.session);
       setPurchaseLinks(res.purchaseLinks || []);
@@ -786,7 +817,20 @@ export function FboPurchaseCalculation() {
       setPurchaseOpen(false);
       const pid = res.purchaseId ?? res.purchase?.id;
       const pending = (res.calc?.rows || []).filter(isRowPendingPurchase).length;
-      if (res.session?.status === 'completed') {
+      if (Array.isArray(res.purchases) && res.purchases.length) {
+        const sent = res.purchases
+          .map((p) => `№${p.id} (${p.warehouseName || 'склад'}, приезд ${formatPurchaseDate(p.plannedDeliveryDate)})`)
+          .join('; ');
+        const short = (res.uncovered || [])
+          .filter((u) => u.missing > 0)
+          .map((u) => `${u.sku || u.productId} — ${u.missing} шт.`)
+          .join(', ');
+        setSuccessMsg(
+          short
+            ? `Отправлено поставщику: ${sent}. Не уложилось в срок: ${short}`
+            : `Отправлено поставщику: ${sent}.`
+        );
+      } else if (res.session?.status === 'completed') {
         setSuccessMsg(
           pid
             ? `Закупка №${pid} создана. Все позиции расчёта оформлены — сессия завершена.`
@@ -1286,6 +1330,17 @@ export function FboPurchaseCalculation() {
         onSupplierChange={setCreateSupplierId}
         onOrganizationChange={setCreateOrganizationId}
         onWarehouseChange={setCreateWarehouseId}
+        orderSend={
+          isProfileSupplierSyncEnabled(profile) &&
+          supplierSendsOrders(
+            (suppliers || []).find((s) => String(s.id) === String(createSupplierId))
+          )
+        }
+        maxWaitDays={maxWaitDays}
+        onMaxWaitDaysChange={(value) => {
+          setMaxWaitDays(value);
+          setPurchaseModalErr(null);
+        }}
         error={purchaseModalErr}
         onClose={() => !purchaseSaving && setPurchaseOpen(false)}
         onConfirm={handleCreatePurchase}

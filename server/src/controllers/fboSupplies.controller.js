@@ -912,6 +912,7 @@ class FboSuppliesController {
         warehouseId: body.warehouseId,
         items: body.items,
         note: body.note,
+        maxWaitDays: body.maxWaitDays,
         userId,
         profileId,
       });

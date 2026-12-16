@@ -43,6 +43,9 @@ export function FboPurchaseCreateModal({
   onSupplierChange,
   onOrganizationChange,
   onWarehouseChange,
+  orderSend = false,
+  maxWaitDays = '',
+  onMaxWaitDaysChange,
   error,
   onClose,
   onConfirm,
@@ -352,6 +355,26 @@ export function FboPurchaseCreateModal({
             ))}
           </select>
         </div>
+        {orderSend ? (
+          <div>
+            <label className="form-label">Готовы ждать, дней</label>
+            <input
+              type="number"
+              min={0}
+              max={60}
+              step={1}
+              className="form-control form-control-sm"
+              value={maxWaitDays}
+              disabled={saving}
+              placeholder="например, 2"
+              aria-label="Сколько дней готовы ждать товар"
+              onChange={(e) => onMaxWaitDaysChange?.(e.target.value)}
+            />
+            <div className="text-muted small">
+              0 — только сегодня. Берём любые склады поставщика, сначала самые быстрые.
+            </div>
+          </div>
+        ) : null}
       </div>
 
       <div className="d-flex justify-content-between align-items-center gap-2 flex-wrap">
@@ -364,7 +387,13 @@ export function FboPurchaseCreateModal({
             Отмена
           </Button>
           <Button variant="primary" onClick={onConfirm} disabled={saving || totals.lines === 0}>
-            {saving ? 'Создание…' : `Создать закупку (${totals.toPurchase} шт.)`}
+            {saving
+              ? orderSend
+                ? 'Отправка…'
+                : 'Создание…'
+              : orderSend
+                ? `Отправить поставщику (${totals.toPurchase} шт.)`
+                : `Создать закупку (${totals.toPurchase} шт.)`}
           </Button>
         </div>
       </div>
