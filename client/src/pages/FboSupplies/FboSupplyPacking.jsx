@@ -1527,7 +1527,6 @@ export function FboSupplyPacking({
           <div className="fbo-packing-scan">
             <BarcodeScanField
               id="fbo-packing-barcode"
-              label="Штрихкод"
               className="form-control"
               formClassName="fbo-packing-scan-row warehouse-ops-scan-form warehouse-ops-scan-form--no-btn"
               placeholder={
