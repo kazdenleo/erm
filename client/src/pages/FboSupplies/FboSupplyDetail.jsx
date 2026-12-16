@@ -895,13 +895,8 @@ export function FboSupplyDetail() {
     );
   };
 
-  const handleSelectAllForPrint = () => {
-    setSelectedItemIds(new Set(printableItems.map((it) => String(it.id))));
-    setPrintMsg(null);
-  };
-
-  const handleClearSelection = () => {
-    setSelectedItemIds(new Set());
+  const handleToggleAllForPrint = () => {
+    toggleSelectAllPrintable();
     setPrintMsg(null);
   };
 
@@ -1573,17 +1568,9 @@ export function FboSupplyDetail() {
           variant="secondary"
           size="small"
           disabled={!printableItems.length}
-          onClick={handleSelectAllForPrint}
+          onClick={handleToggleAllForPrint}
         >
-          Выбрать все
-        </Button>
-        <Button
-          variant="secondary"
-          size="small"
-          disabled={!selectedItemIds.size}
-          onClick={handleClearSelection}
-        >
-          Снять выделение
+          {allPrintableSelected ? 'Снять выделение' : 'Выбрать все'}
         </Button>
         <span className="muted-hint" aria-live="polite">
           {itemSearchActive ? (
