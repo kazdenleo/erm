@@ -557,19 +557,29 @@ export function Purchases() {
   const sortedDetailItems = useMemo(() => {
     const items = detail?.items;
     if (!Array.isArray(items) || items.length === 0) return [];
-    if (detailExpectedQtySort == null) return items;
-    const dir = detailExpectedQtySort === 'asc' ? 1 : -1;
+    const dir = detailExpectedQtySort === 'asc' ? 1 : detailExpectedQtySort === 'desc' ? -1 : 0;
     const qty = (it) => {
       const n = Number(it.expected_quantity);
       return Number.isFinite(n) ? n : 0;
     };
-    return [...items].sort((a, b) => {
-      const d = qty(a) - qty(b);
-      if (d !== 0) return d * dir;
-      const sa = String(a.product_sku || a.id || '');
-      const sb = String(b.product_sku || b.id || '');
-      return sa.localeCompare(sb, 'ru', { numeric: true });
-    });
+    const stillOpen = (it) => {
+      const expected = Math.max(0, Math.floor(qty(it)));
+      const received = Math.max(0, Math.floor(Number(it.received_quantity) || 0));
+      return received < expected;
+    };
+    return [...items]
+      .map((it, idx) => ({ it, idx }))
+      .sort((a, b) => {
+        const ao = stillOpen(a.it);
+        const bo = stillOpen(b.it);
+        if (ao !== bo) return ao ? -1 : 1;
+        if (dir) {
+          const d = qty(a.it) - qty(b.it);
+          if (d !== 0) return d * dir;
+        }
+        return a.idx - b.idx;
+      })
+      .map(({ it }) => it);
   }, [detail?.items, detailExpectedQtySort]);
 
   const detailItemSearchActive = Boolean(normalizeProductSearchQuery(detailItemSearch));
@@ -600,8 +610,20 @@ export function Purchases() {
 
   const filteredEditItemRows = useMemo(() => {
     const rows = (editItems || []).map((it, idx) => ({ it, idx }));
-    if (!detailItemSearchActive) return rows;
-    return rows.filter(({ it }) => purchaseLineMatchesDetailSearch(it));
+    const visible = detailItemSearchActive
+      ? rows.filter(({ it }) => purchaseLineMatchesDetailSearch(it))
+      : rows;
+    const stillOpen = (it) => {
+      const expected = Math.max(0, Math.floor(Number(it.quantity) || 0));
+      const received = Math.max(0, Math.floor(Number(it.receivedQuantity) || 0));
+      return received < expected;
+    };
+    return [...visible].sort((a, b) => {
+      const ao = stillOpen(a.it);
+      const bo = stillOpen(b.it);
+      if (ao !== bo) return ao ? -1 : 1;
+      return a.idx - b.idx;
+    });
   }, [editItems, detailItemSearchActive, purchaseLineMatchesDetailSearch]);
 
   const receiptAddressProductIds = useMemo(
