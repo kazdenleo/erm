@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  allocateFboReserveTopUp,
   allocateFboUnreserveSplit,
   pickFboReserveDonors,
   planFboWarehouseReserve,
@@ -124,6 +125,34 @@ test('splitPurchaseLockRelease: сначала снимает закреплён
     freeOnHand: 4,
     freeIncoming: 0,
   });
+});
+
+test('allocateFboReserveTopUp: чужой резерв не трогает, свободное отдаёт ранней дырке', () => {
+  const adds = allocateFboReserveTopUp(
+    [
+      { supply_item_id: 191, quantity: 4, held: 4 },
+      { supply_item_id: 193, quantity: 6, held: 0 },
+    ],
+    { freeOnHand: 2, freeIncoming: 0 }
+  );
+  assert.deepEqual(adds, [
+    { supplyItemId: '191', addOnHand: 0, addIncoming: 0 },
+    { supplyItemId: '193', addOnHand: 2, addIncoming: 0 },
+  ]);
+});
+
+test('allocateFboReserveTopUp: свободное сначала закрывает самую раннюю недопоставку', () => {
+  const adds = allocateFboReserveTopUp(
+    [
+      { supply_item_id: 191, quantity: 10, held: 6 },
+      { supply_item_id: 193, quantity: 10, held: 0 },
+    ],
+    { freeOnHand: 3, freeIncoming: 1 }
+  );
+  assert.deepEqual(adds, [
+    { supplyItemId: '191', addOnHand: 3, addIncoming: 1 },
+    { supplyItemId: '193', addOnHand: 0, addIncoming: 0 },
+  ]);
 });
 
 test('allocateFboUnreserveSplit: сначала снимает путь', () => {
