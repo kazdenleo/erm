@@ -6,6 +6,7 @@ import { findAll as findAllMarketplaceCabinets } from '../repositories/marketpla
 import { ozonListTotal } from '../utils/ozonSellerApi.js';
 import { appendOzonAnalyticsStockLines } from '../utils/ozonAnalyticsStocks.js';
 import { getYandexHttpsAgent } from '../utils/yandex-https-agent.js';
+import { OZON_RETURN_NOT_INBOUND_SYS, ozonVisualSysKey } from '../utils/ozonReturnVisualStatus.js';
 
 /**
  * Ежедневный импорт:
@@ -205,6 +206,7 @@ async function appendOzonFbsReturnLines({ clientId, apiKey, lines }) {
       for (const ret of rows) {
         const schema = String(ret?.schema || '').trim().toLowerCase();
         if (schema && schema !== 'fbs' && schema !== 'rfbs') continue;
+        if (OZON_RETURN_NOT_INBOUND_SYS.has(ozonVisualSysKey(ret?.visual?.status?.sys_name))) continue;
         if (ret?.logistic?.final_moment) continue;
         const products = Array.isArray(ret?.products) && ret.products.length
           ? ret.products

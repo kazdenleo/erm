@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   aggregateFullstats,
   aggregateFullstatsV4,
+  isWbFullstatsStatus,
 } from '../src/services/ads/wbAds.adapter.js';
 
 test('aggregateFullstatsV4 sums direct spend and ignores non-direct costs', () => {
@@ -38,6 +39,14 @@ test('aggregateFullstatsV4 sums direct spend and ignores non-direct costs', () =
   assert.equal(agg.views, 60);
   assert.equal(agg.orders, 3);
   assert.equal(agg.daily.get('2026-11-20').spend, 100);
+});
+
+test('v4 fullstats принимает только статусы 7, 9 и 11', () => {
+  assert.equal(isWbFullstatsStatus(7), true);
+  assert.equal(isWbFullstatsStatus(9), true);
+  assert.equal(isWbFullstatsStatus(11), true);
+  assert.equal(isWbFullstatsStatus(4), false);
+  assert.equal(isWbFullstatsStatus(8), false);
 });
 
 test('aggregateFullstats keeps nested v3 shape', () => {

@@ -1587,18 +1587,31 @@ export function OrderSummaryFromList({ orders, marketplace, onReserveChange }) {
   );
 }
 
-/** Даты Я.Маркета в ответе v2: «DD-MM-YYYY HH:mm:ss» */
+/** Даты Я.Маркета: «ДД-ММ-ГГГГ», «ДД-ММ-ГГГГ ЧЧ:ММ:СС» или ISO. */
 function formatYandexApiDate(value) {
   if (value == null || value === '') return '—';
-  const s = String(value);
-  const m = s.match(/^(\d{2})-(\d{2})-(\d{4})\s+(\d{2}):(\d{2}):(\d{2})/);
+  const s = String(value).trim();
+  const m = s.match(/^(\d{2})-(\d{2})-(\d{4})(?:[ T](\d{2}):(\d{2})(?::(\d{2}))?)?/);
   if (m) {
     const [, dd, mm, yyyy, hh, mi, ss] = m;
-    const d = new Date(`${yyyy}-${mm}-${dd}T${hh}:${mi}:${ss}`);
-    return Number.isNaN(d.getTime()) ? s : d.toLocaleString('ru-RU');
+    if (hh == null) return `${dd}.${mm}.${yyyy}`;
+    const d = new Date(`${yyyy}-${mm}-${dd}T${hh}:${mi}:${ss || '00'}`);
+    return Number.isNaN(d.getTime()) ? `${dd}.${mm}.${yyyy}` : d.toLocaleString('ru-RU');
   }
   const d = new Date(s);
   return Number.isNaN(d.getTime()) ? s : d.toLocaleString('ru-RU');
+}
+
+/** delivery.dates может отсутствовать. Если есть — показываем fromDate, без toDate это тот же день. */
+function formatYandexDeliveryDates(delivery) {
+  const dates = delivery?.dates;
+  if (dates == null || typeof dates !== 'object') return '—';
+  const from = dates.fromDate;
+  if (from == null || String(from).trim() === '') return '—';
+  const to = dates.toDate;
+  const fromLabel = formatYandexApiDate(from);
+  if (to == null || String(to).trim() === '' || String(to).trim() === String(from).trim()) return fromLabel;
+  return `${fromLabel} — ${formatYandexApiDate(to)}`;
 }
 
 export function YandexDetail({ detail, localLines }) {
@@ -1640,6 +1653,8 @@ export function YandexDetail({ detail, localLines }) {
                 detail.shipment_date
             )}
           </dd>
+          <dt>Дата доставки</dt>
+          <dd>{formatYandexDeliveryDates(detail.delivery)}</dd>
           <dt>Обновлён</dt>
           <dd>{formatYandexApiDate(detail.updatedAt)}</dd>
           {detail.currency && (

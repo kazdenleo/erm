@@ -39,6 +39,23 @@ describe('isOzonReturnWaitingPickup', () => {
     ).toBe(false);
   });
 
+  test('новые статусы с 08.12.2026 не ждут забора, даже если в тексте есть пункт выдачи', () => {
+    const display = 'Поиск товара в пункте выдачи';
+    for (const sys_name of [
+      'DisputeClosed',
+      'NotAccepted',
+      'PotentiallyLost',
+      'WriteOff',
+      'CheckAtPickupPoint',
+    ]) {
+      expect(
+        isOzonReturnWaitingPickup({
+          visual: { status: { sys_name, display_name: display } },
+        })
+      ).toBe(false);
+    }
+  });
+
   test('completed when seller received', () => {
     expect(
       isOzonReturnWaitingPickup({

@@ -11,6 +11,7 @@ import { getYandexBusinessAndCampaigns, normalizeYandexApiKey } from './orders.s
 import { getYandexHttpsAgent } from '../utils/yandex-https-agent.js';
 import { decryptConfigSecrets } from '../utils/secretsCrypto.js';
 import logger from '../utils/logger.js';
+import { ozonReturnVisualIsClosed, ozonVisualStatusLabel } from '../utils/ozonReturnVisualStatus.js';
 
 /** FBS/FBO заявки, по которым продавец должен ответить в кабинете Ozon. */
 const OZON_WAITING_SELLER_SYS = new Set([
@@ -1044,13 +1045,16 @@ function mapOzonClaim(raw, profileId, detail = null, extraMeta = {}) {
 
   const sys = ozonVisualSys(src);
   const groupState = ozonGroupState(src);
-  const waitingSeller = OZON_WAITING_SELLER_SYS.has(sys) || ozonIsOpenRfbs(src);
+  const closedVisual = ozonReturnVisualIsClosed(sys);
+  const waitingSeller = !closedVisual && (OZON_WAITING_SELLER_SYS.has(sys) || ozonIsOpenRfbs(src));
   if (actions.length === 0 && waitingSeller) {
     actions = ozonFbsWaitingActions(sys);
   }
+  if (closedVisual) actions = [];
 
   const status =
     src.visual?.status?.display_name ??
+    ozonVisualStatusLabel(sys) ??
     src.state?.state_name ??
     src.status?.display_name ??
     src.status?.name ??
@@ -1081,7 +1085,7 @@ function mapOzonClaim(raw, profileId, detail = null, extraMeta = {}) {
     marketplace: 'ozon',
     external_id: extId,
     status: status != null ? String(status) : null,
-    needs_decision: waitingSeller || actions.length > 0,
+    needs_decision: !closedVisual && (waitingSeller || actions.length > 0),
     buyer_comment: src.client_name ?? src.comment ?? src.customer_comment ?? null,
     seller_comment: null,
     reason: src.return_reason_name ?? src.return_reason ?? first?.return_reason ?? null,

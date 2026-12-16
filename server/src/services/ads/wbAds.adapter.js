@@ -86,6 +86,12 @@ function isActiveStatus(status) {
   return String(status || '').toUpperCase() === 'RUNNING' || Number(status) === 9;
 }
 
+/** GET /api/advert/v4/fullstats принимает только статусы 7, 9 и 11. */
+export function isWbFullstatsStatus(raw) {
+  const n = Number(raw);
+  return n === 7 || n === 9 || n === 11;
+}
+
 /**
  * GET /api/advert/v3/adverts — все кампании через limit/next.
  * (v2/adverts отключают 10.01.2027; v1/promotion/* оставляем как fallback.)
@@ -337,55 +343,39 @@ export function aggregateFullstats(fullstats) {
 }
 
 /**
- * Статистика кампаний: v4 (плоский) → fallback GET v3.
- * POST /adv/v2/fullstats отключён; GET /adv/v3/fullstats ещё жив, но WB добавил v4.
+ * Статистика кампаний: GET /api/advert/v4/fullstats.
+ * GET /adv/v3/fullstats отключают 8 февраля. До 50 id, период уже ограничен 31 днём.
+ * Лимит WB: 3 запроса в минуту, пауза 20 с.
  */
 async function fetchFullstats(token, campaignIds, dateFrom, dateTo) {
   const ids = (campaignIds || []).map(Number).filter((n) => Number.isFinite(n) && n > 0);
-  if (!ids.length) return { format: 'v4', rows: [] };
+  if (!ids.length) return [];
 
   const chunks = [];
   for (let i = 0; i < ids.length; i += 50) chunks.push(ids.slice(i, i + 50));
 
-  // v4: GET /api/advert/v4/fullstats
-  try {
-    const allRows = [];
-    for (let i = 0; i < chunks.length; i += 1) {
-      const chunk = chunks[i];
-      const q = new URLSearchParams();
-      q.set('advertIds', chunk.join(','));
-      q.set('beginDate', dateFrom);
-      q.set('endDate', dateTo);
+  const allRows = [];
+  const errors = [];
+  for (let i = 0; i < chunks.length; i += 1) {
+    if (i > 0) await sleep(21000);
+    const q = new URLSearchParams();
+    q.set('advertIds', chunks[i].join(','));
+    q.set('beginDate', dateFrom);
+    q.set('endDate', dateTo);
+    try {
       const res = await wbFetch(token, `/api/advert/v4/fullstats?${q.toString()}`);
       const rows = Array.isArray(res?.rows) ? res.rows : Array.isArray(res) ? res : [];
       allRows.push(...rows);
-      if (i + 1 < chunks.length) await sleep(1200);
+    } catch (e) {
+      const message = e?.message || String(e);
+      errors.push(message);
+      logger.warn('[Ads WB] v4/fullstats chunk failed', { message });
     }
-    return { format: 'v4', rows: allRows };
-  } catch (e) {
-    logger.warn('[Ads WB] v4/fullstats failed, fallback v3', { message: e?.message || String(e) });
   }
-
-  // v3: GET /adv/v3/fullstats?ids=&beginDate=&endDate=
-  try {
-    const nested = [];
-    for (let i = 0; i < chunks.length; i += 1) {
-      const chunk = chunks[i];
-      const q = new URLSearchParams({
-        ids: chunk.join(','),
-        beginDate: dateFrom,
-        endDate: dateTo,
-      });
-      const res = await wbFetch(token, `/adv/v3/fullstats?${q.toString()}`);
-      const list = Array.isArray(res) ? res : Array.isArray(res?.adverts) ? res.adverts : [];
-      nested.push(...list);
-      if (i + 1 < chunks.length) await sleep(1200);
-    }
-    return { format: 'v3', rows: nested };
-  } catch (e) {
-    logger.warn('[Ads WB] v3/fullstats failed', { message: e?.message || String(e) });
-    return { format: 'v4', rows: [] };
+  if (!allRows.length && errors.length) {
+    throw new Error(errors[0]);
   }
+  return allRows;
 }
 
 export async function testConnection(scope = {}) {
@@ -422,12 +412,16 @@ export async function syncStats(scope = {}, { days = 14 } = {}) {
 
     const adverts = await listAdverts(token);
     const campaignIds = [];
+    const statsIds = [];
     const activeNm = new Set();
 
     for (const adv of adverts) {
       const externalId = String(adv.advertId ?? adv.advert_id ?? adv.id ?? '').trim();
       if (!externalId) continue;
       campaignIds.push(Number(externalId));
+      if (isWbFullstatsStatus(adv.status ?? adv.advertStatus)) {
+        statsIds.push(Number(externalId));
+      }
       const status = mapStatus(adv.status ?? adv.advertStatus);
       const campDbId = await upsertCampaign(scope, MARKETPLACE, {
         externalId,
@@ -461,16 +455,8 @@ export async function syncStats(scope = {}, { days = 14 } = {}) {
     const dateFrom = formatYmd(from);
     const dateTo = formatYmd(to);
 
-    const fullstats = await fetchFullstats(
-      token,
-      campaignIds.filter((n) => Number.isFinite(n)),
-      dateFrom,
-      dateTo
-    );
-    const byNm =
-      fullstats.format === 'v4'
-        ? aggregateFullstatsV4(fullstats.rows)
-        : aggregateFullstats(fullstats.rows);
+    const fullstatsRows = await fetchFullstats(token, statsIds, dateFrom, dateTo);
+    const byNm = aggregateFullstatsV4(fullstatsRows);
     let upserted = 0;
     const dailyRows = [];
     for (const [nm, agg] of byNm.entries()) {

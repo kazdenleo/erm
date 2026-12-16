@@ -58,6 +58,10 @@ export function mergeLines(lines) {
     const total = prev.quantity + l.quantity;
     prev.price = total > 0 ? (prev.price * prev.quantity + l.price * l.quantity) / total : l.price;
     prev.quantity = total;
+    if (prev.order_type !== l.order_type) {
+      prev.order_type = prev.order_type && l.order_type ? null : (prev.order_type || l.order_type || null);
+    }
+    if (!prev.replaces_line_key && l.replaces_line_key) prev.replaces_line_key = l.replaces_line_key;
   }
   return [...map.values()];
 }
@@ -119,6 +123,13 @@ export function mapWbOrders(rows) {
   return [...byId.values()];
 }
 
+/** Тип позиции из POST /v2/campaigns/{id}/stats/orders: PERSON, BUSINESS, EXTERNAL_*, EXPROPRIATION. */
+export function ymOrderType(item) {
+  const raw = str(item?.orderType, 32);
+  if (!raw || !/^[A-Za-z0-9_]+$/.test(raw)) return null;
+  return raw.toUpperCase();
+}
+
 /** Цена позиции Яндекса до скидок: то, что платит покупатель, + компенсация Маркета. */
 export function ymItemUnitPrice(item) {
   const prices = Array.isArray(item?.prices) ? item.prices : [];
@@ -127,7 +138,12 @@ export function ymItemUnitPrice(item) {
     .reduce((s, p) => s + num(p.costPerItem), 0);
 }
 
-/** Яндекс /v2/campaigns/{id}/stats/orders → строки. creationDate — дата по МСК без времени. */
+/**
+ * Яндекс /v2/campaigns/{id}/stats/orders → строки. creationDate — дата по МСК без времени.
+ * orderType пишется в order_type. Если у одного артикула в заказе несколько типов,
+ * ключ строки становится «артикул#ТИП», а старый ключ без типа помечается на удаление,
+ * чтобы позиции не затирали друг друга и не двоились в продажах.
+ */
 export function mapYmOrders(orders) {
   const lines = [];
   for (const o of orders || []) {
@@ -136,10 +152,13 @@ export function mapYmOrders(orders) {
     if (!orderId || !day) continue;
     const status = str(o.status, 64);
     const cancelled = /^CANCELLED/i.test(status || '') || status === 'REJECTED';
+    const drafts = [];
     (o.items || []).forEach((it, i) => {
-      lines.push({
+      const base = str(it?.shopSku ?? it?.marketSku ?? i, 128);
+      if (!base) return;
+      drafts.push({
         order_id: orderId,
-        line_key: str(it?.shopSku ?? it?.marketSku ?? i, 128),
+        base,
         offer_id: str(it?.shopSku),
         sku: str(it?.marketSku, 64),
         product_name: str(it?.offerName, 2000),
@@ -149,8 +168,38 @@ export function mapYmOrders(orders) {
         is_cancelled: cancelled,
         ordered_at: `${day}T12:00:00+03:00`,
         warehouse_name: str(it?.warehouse?.name),
+        order_type: ymOrderType(it),
       });
     });
+    const byBase = new Map();
+    for (const d of drafts) {
+      const group = byBase.get(d.base) || [];
+      group.push(d);
+      byBase.set(d.base, group);
+    }
+    for (const [base, group] of byBase) {
+      const types = new Set(group.map((g) => g.order_type || ''));
+      const split = types.size > 1;
+      const keptBare = group.some((g) => !g.order_type);
+      for (const g of group) {
+        const lineKey = split && g.order_type ? `${base}#${g.order_type}`.slice(0, 128) : base;
+        lines.push({
+          order_id: g.order_id,
+          line_key: lineKey,
+          offer_id: g.offer_id,
+          sku: g.sku,
+          product_name: g.product_name,
+          quantity: g.quantity,
+          price: g.price,
+          status: g.status,
+          is_cancelled: g.is_cancelled,
+          ordered_at: g.ordered_at,
+          warehouse_name: g.warehouse_name,
+          order_type: g.order_type,
+          replaces_line_key: split && !keptBare && lineKey !== base ? base : null,
+        });
+      }
+    }
   }
   return mergeLines(lines);
 }

@@ -5,6 +5,7 @@ import {
   mergeLines,
   ymdChunks,
   ymItemUnitPrice,
+  ymOrderType,
 } from '../src/utils/marketplaceFboOrdersMap.js';
 
 describe('marketplaceFboOrdersMap', () => {
@@ -87,6 +88,7 @@ describe('marketplaceFboOrdersMap', () => {
       offerName: 'Наконечник',
       marketSku: 103610100393,
       shopSku: 'DTSN2170-71RL',
+      orderType: 'PERSON',
       count: 1,
       prices: [
         { type: 'MARKETPLACE', costPerItem: 981, total: 981 },
@@ -103,10 +105,54 @@ describe('marketplaceFboOrdersMap', () => {
       order_id: '62757152321',
       line_key: 'DTSN2170-71RL',
       price: 2674,
+      order_type: 'PERSON',
+      replaces_line_key: null,
       is_cancelled: false,
       ordered_at: '2026-10-06T12:00:00+03:00',
     });
     expect(lines[1].is_cancelled).toBe(true);
+    expect(ymOrderType({ orderType: 'business' })).toBe('BUSINESS');
+    expect(ymOrderType({ orderType: 'не тип' })).toBeNull();
+  });
+
+  test('Яндекс: один артикул с разными orderType не схлопывается', () => {
+    const base = {
+      offerName: 'Наконечник',
+      marketSku: 1,
+      shopSku: 'DTSN2170-71RL',
+      count: 1,
+      prices: [{ type: 'BUYER', costPerItem: 100, total: 100 }],
+    };
+    const lines = mapYmOrders([
+      {
+        id: 10,
+        creationDate: '2026-12-01',
+        status: 'DELIVERED',
+        items: [
+          { ...base, orderType: 'PERSON', count: 1 },
+          { ...base, orderType: 'EXPROPRIATION', count: 2, prices: [{ type: 'BUYER', costPerItem: 50, total: 100 }] },
+        ],
+      },
+    ]);
+    expect(lines).toHaveLength(2);
+    expect(lines.map((l) => l.line_key).sort()).toEqual([
+      'DTSN2170-71RL#EXPROPRIATION',
+      'DTSN2170-71RL#PERSON',
+    ]);
+    expect(lines.every((l) => l.replaces_line_key === 'DTSN2170-71RL')).toBe(true);
+    const businessOnly = mapYmOrders([
+      {
+        id: 11,
+        creationDate: '2026-12-02',
+        status: 'DELIVERED',
+        items: [{ ...base, orderType: 'BUSINESS' }],
+      },
+    ]);
+    expect(businessOnly[0]).toMatchObject({
+      line_key: 'DTSN2170-71RL',
+      order_type: 'BUSINESS',
+      replaces_line_key: null,
+    });
   });
 
   test('повтор позиции в заказе схлопывается со средневзвешенной ценой', () => {

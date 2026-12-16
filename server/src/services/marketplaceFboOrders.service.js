@@ -193,14 +193,15 @@ async function upsertLines(profileId, organizationId, marketplace, lines) {
         l.is_cancelled,
         l.ordered_at,
         l.warehouse_name,
-        l.g_number ?? null
+        l.g_number ?? null,
+        l.order_type ?? null
       );
-      return `(${Array.from({ length: 15 }, (_, k) => `$${base + k + 1}`).join(', ')})`;
+      return `(${Array.from({ length: 16 }, (_, k) => `$${base + k + 1}`).join(', ')})`;
     });
     await query(
       `INSERT INTO marketplace_fbo_orders
          (profile_id, organization_id, marketplace, order_id, line_key, offer_id, sku, product_name,
-          quantity, price, status, is_cancelled, ordered_at, warehouse_name, g_number)
+          quantity, price, status, is_cancelled, ordered_at, warehouse_name, g_number, order_type)
        VALUES ${values.join(', ')}
        ON CONFLICT (profile_id, marketplace, order_id, line_key) DO UPDATE SET
          organization_id = EXCLUDED.organization_id,
@@ -214,7 +215,39 @@ async function upsertLines(profileId, organizationId, marketplace, lines) {
          ordered_at = EXCLUDED.ordered_at,
          warehouse_name = EXCLUDED.warehouse_name,
          g_number = COALESCE(EXCLUDED.g_number, marketplace_fbo_orders.g_number),
+         order_type = EXCLUDED.order_type,
          updated_at = CURRENT_TIMESTAMP`,
+      params
+    );
+  }
+  await deleteReplacedLineKeys(profileId, marketplace, lines);
+}
+
+/** У позиции Яндекса с несколькими orderType старый ключ без типа больше не нужен. */
+async function deleteReplacedLineKeys(profileId, marketplace, lines) {
+  const live = new Set(lines.map((l) => `${l.order_id}\u0001${l.line_key}`));
+  const stale = [];
+  const seen = new Set();
+  for (const l of lines) {
+    const oldKey = l.replaces_line_key;
+    if (!oldKey || oldKey === l.line_key) continue;
+    const id = `${l.order_id}\u0001${oldKey}`;
+    if (live.has(id) || seen.has(id)) continue;
+    seen.add(id);
+    stale.push({ order_id: l.order_id, line_key: oldKey });
+  }
+  for (let i = 0; i < stale.length; i += UPSERT_BATCH) {
+    const batch = stale.slice(i, i + UPSERT_BATCH);
+    const params = [profileId, marketplace];
+    const tuples = batch.map((l) => {
+      params.push(l.order_id, l.line_key);
+      const n = params.length;
+      return `($${n - 1}, $${n})`;
+    });
+    await query(
+      `DELETE FROM marketplace_fbo_orders
+        WHERE profile_id = $1 AND marketplace = $2
+          AND (order_id, line_key) IN (${tuples.join(', ')})`,
       params
     );
   }

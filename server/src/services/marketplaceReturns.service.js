@@ -6,9 +6,14 @@ import integrationsService from './integrations.service.js';
 import { listWbGoodsReturns } from './wbReturns.service.js';
 import { getYandexBusinessAndCampaigns, normalizeYandexApiKey } from './orders.sync.service.js';
 import { getYandexHttpsAgent } from '../utils/yandex-https-agent.js';
+import {
+  OZON_RETURN_NOT_PICKUP_SYS,
+  ozonVisualStatusLabel,
+  ozonVisualSysKey,
+} from '../utils/ozonReturnVisualStatus.js';
 
 const CACHE_TTL_MS = 3 * 60 * 1000;
-const CACHE_LOGIC_VERSION = 'pickup-ready-v4-courier';
+const CACHE_LOGIC_VERSION = 'pickup-ready-v5-visual-status';
 const DEFAULT_DAYS = 31;
 
 /** @type {Map<string, { at: number, rows: object[] }>} */
@@ -152,9 +157,10 @@ export function normalizeOzonCourierDelivery(raw) {
 export function isOzonReturnWaitingPickup(raw) {
   const r = raw && typeof raw === 'object' ? raw : {};
   if (r.logistic?.final_moment) return false;
-  const sys = String(r.visual?.status?.sys_name || '').trim().toLowerCase();
+  const sys = ozonVisualSysKey(r.visual?.status?.sys_name);
   const display = String(r.visual?.status?.display_name || '').trim().toLowerCase();
 
+  if (OZON_RETURN_NOT_PICKUP_SYS.has(sys)) return false;
   if (OZON_PICKUP_SYS_NAMES.has(sys)) return true;
   if (OZON_COURIER_RETURN_SYS_NAMES.has(sys)) return true;
   if (/пункт\s*выдачи|в\s*пункте\s*выдачи|прибыл.*пункт|на\s*пвз/.test(display)) return true;
@@ -202,7 +208,7 @@ function mapOzonRow(raw) {
   const schema = r.schema ?? null;
   const type = r.type ?? null;
   const courier = normalizeOzonCourierDelivery(r);
-  const sys = String(visual.sys_name || '').trim().toLowerCase();
+  const sys = ozonVisualSysKey(visual.sys_name);
   const viaCourier = Boolean(courier) || OZON_COURIER_RETURN_SYS_NAMES.has(sys);
   const detailParts = [schema, type];
   if (viaCourier) detailParts.push('Курьер');
@@ -210,7 +216,7 @@ function mapOzonRow(raw) {
   return {
     marketplace: 'ozon',
     id: String(r.id ?? `${r.order_number}-${product.offer_id}`),
-    status: visual.display_name ?? r.status ?? null,
+    status: visual.display_name || ozonVisualStatusLabel(sys) || r.status || null,
     statusDetail: detailParts.filter(Boolean).join(' · ') || null,
     waitingPickup,
     sku: product.offer_id != null ? String(product.offer_id) : (product.sku != null ? String(product.sku) : null),

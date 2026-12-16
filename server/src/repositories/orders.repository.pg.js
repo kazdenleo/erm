@@ -1007,7 +1007,11 @@ class OrdersRepositoryPG {
         END,
         customer_name = EXCLUDED.customer_name,
         customer_phone = EXCLUDED.customer_phone,
-        delivery_address = EXCLUDED.delivery_address,
+        delivery_address = CASE
+          WHEN EXCLUDED.marketplace = 'ym' AND NULLIF(BTRIM(EXCLUDED.delivery_address), '') IS NULL
+            THEN orders.delivery_address
+          ELSE EXCLUDED.delivery_address
+        END,
         warehouse_id = COALESCE(EXCLUDED.warehouse_id, orders.warehouse_id),
         created_at = COALESCE(EXCLUDED.created_at, orders.created_at),
         in_process_at = COALESCE(EXCLUDED.in_process_at, orders.in_process_at),
@@ -1067,7 +1071,11 @@ class OrdersRepositoryPG {
         END,
         customer_name = EXCLUDED.customer_name,
         customer_phone = EXCLUDED.customer_phone,
-        delivery_address = EXCLUDED.delivery_address,
+        delivery_address = CASE
+          WHEN EXCLUDED.marketplace = 'ym' AND NULLIF(BTRIM(EXCLUDED.delivery_address), '') IS NULL
+            THEN orders.delivery_address
+          ELSE EXCLUDED.delivery_address
+        END,
         warehouse_id = COALESCE(EXCLUDED.warehouse_id, orders.warehouse_id),
         created_at = COALESCE(EXCLUDED.created_at, orders.created_at),
         in_process_at = COALESCE(EXCLUDED.in_process_at, orders.in_process_at),

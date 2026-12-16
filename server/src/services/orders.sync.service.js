@@ -3849,8 +3849,8 @@ async function fetchYandexFBSOrders(config, options = {}) {
     const fbySet = new Set(fbyIds.map((n) => Number(n)));
     const mapped = dedupedRaw
       .filter((order) => {
-        const cid = Number(order?.campaignId ?? order?.campaign_id ?? order?.shopId ?? order?.shop_id);
-        if (fbySet.size > 0 && Number.isFinite(cid) && fbySet.has(cid)) return false;
+        const cid = Number(yandexOrderCampaignId(order));
+        if (fbySet.size > 0 && Number.isFinite(cid) && cid >= 1 && fbySet.has(cid)) return false;
         return true;
       })
       .flatMap((order) => mapYandexBusinessOrderToInternal(order));
@@ -3896,6 +3896,18 @@ async function fetchYandexFBSOrders(config, options = {}) {
       : `Error: ${error.message}`;
     return { orders: [], reason, fbyCampaignIds: [] };
   }
+}
+
+/**
+ * campaignId в POST v1/businesses/{id}/orders может отсутствовать:
+ * магазин удалён и кампанию определить нельзя. 0 и пустая строка — не кампания.
+ */
+export function yandexOrderCampaignId(order) {
+  const raw = order?.campaignId ?? order?.campaign_id ?? order?.shopId ?? order?.shop_id;
+  if (raw == null || String(raw).trim() === '') return null;
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n < 1) return null;
+  return String(Math.trunc(n));
 }
 
 /** Идентификатор заказа в ответе v1/businesses/.../orders (поле обычно orderId, реже id). */
@@ -3995,6 +4007,52 @@ function yandexExtractLinePriceRub(item, order, rawItemsList) {
   return 0;
 }
 
+/**
+ * Дата Яндекса: «ДД-ММ-ГГГГ», «ДД-ММ-ГГГГ ЧЧ:ММ:СС» или ISO.
+ * Пустое и неразборчивое значение → null, заказ из-за этого не отбрасывается.
+ */
+export function parseYandexMarketDate(value) {
+  if (value == null || value === '') return null;
+  const s = String(value).trim();
+  if (!s) return null;
+  const dmy = s.match(/^(\d{2})-(\d{2})-(\d{4})(?:[ T](\d{2}):(\d{2})(?::(\d{2}))?)?$/);
+  if (dmy) {
+    const dd = dmy[1];
+    const mm = dmy[2];
+    const yyyy = dmy[3];
+    const hh = dmy[4] ?? '12';
+    const mi = dmy[5] ?? '00';
+    const ss = dmy[6] ?? '00';
+    const iso = `${yyyy}-${mm}-${dd}T${hh}:${mi}:${ss}+03:00`;
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return null;
+    const day = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Europe/Moscow',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit'
+    }).format(d);
+    if (day !== `${yyyy}-${mm}-${dd}`) return null;
+    return iso;
+  }
+  const d = new Date(s);
+  return Number.isNaN(d.getTime()) ? null : s;
+}
+
+/**
+ * delivery.dates больше не обязателен: если дат доставки нет, объекта может не быть.
+ * Если dates передан, fromDate обязателен; без toDate конец интервала совпадает с fromDate.
+ */
+export function yandexDeliveryDates(delivery) {
+  const dates = delivery?.dates;
+  if (dates == null || typeof dates !== 'object' || Array.isArray(dates)) {
+    return { from: null, to: null };
+  }
+  const from = parseYandexMarketDate(dates.fromDate);
+  if (!from) return { from: null, to: null };
+  return { from, to: parseYandexMarketDate(dates.toDate) || from };
+}
+
 /** Маппинг заказа из формата BusinessOrderDTO (v1) в внутренний формат.
  * YM может возвращать несколько items в одном заказе — разворачиваем в несколько строк
  * с одинаковым orderGroupId (order.orderId), чтобы UI показывал все товары.
@@ -4002,13 +4060,8 @@ function yandexExtractLinePriceRub(item, order, rawItemsList) {
 function mapYandexBusinessOrderToInternal(order) {
   const rawOrderId = yandexBusinessOrderRawId(order) || '';
   const items = Array.isArray(order.items) ? order.items : [];
-  // Для сопоставления складов: используем campaignId как идентификатор "склада" YM (обычно один склад на кампанию).
-  const campaignIdRaw = order.campaignId ?? order.campaign_id ?? order.shopId ?? order.shop_id ?? null;
-  const ymWarehouseKey = campaignIdRaw != null && String(campaignIdRaw).trim() !== '' ? String(campaignIdRaw).trim() : '';
-  const address = order.delivery?.courier?.address ?? order.delivery?.pickup?.address;
-  const deliveryAddressHuman = address
-    ? [address.postcode, address.city, address.street, address.house].filter(Boolean).join(', ')
-    : (address?.postcode || '');
+  // campaignId — ключ склада. Если магазин удалён и поля нет, адрес покупателя ключом не подставляем.
+  const ymWarehouseKey = yandexOrderCampaignId(order) || '';
 
   if (!rawOrderId) return [];
 
@@ -4035,14 +4088,13 @@ function mapYandexBusinessOrderToInternal(order) {
       quantity,
       price: Number(priceValue) || 0,
       status: mapYMOrderStatus(order.status, order.substatus),
-      createdAt: order.creationDate || '',
-      inProcessAt: order.updateDate || order.creationDate || '',
-      shipmentDate: order.delivery?.shipment?.shipmentDate || '',
+      createdAt: parseYandexMarketDate(order.creationDate) || '',
+      inProcessAt: parseYandexMarketDate(order.updateDate || order.creationDate) || '',
+      shipmentDate: parseYandexMarketDate(order.delivery?.shipment?.shipmentDate) || '',
       customerName: '',
       customerPhone: '',
-      // Для резервирования важнее "ключ склада", чем адрес покупателя.
-      // Если есть campaignId — пишем его, чтобы warehouse_mappings мог сопоставить YM→фактический склад.
-      deliveryAddress: ymWarehouseKey || deliveryAddressHuman,
+      // Нет campaignId — не затираем уже сохранённый ключ склада (см. upsert).
+      deliveryAddress: ymWarehouseKey || null,
       salesScheme: detectSalesSchemeFromOrderPayload('ym', order) || 'fbs',
     };
   });
