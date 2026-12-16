@@ -119,7 +119,7 @@ export function FboSupplyItemGeneralQty({
   };
 
   return (
-    <div className="fbo-supply-qty-with-reserve">
+    <div className="fbo-supply-qty-with-reserve fbo-supply-qty-with-reserve--side">
       <div
         className={`fbo-supply-qty-main fbo-supply-qty-cell fbo-packed-${cls}${
           editing ? ' fbo-supply-qty-cell--editing' : ''

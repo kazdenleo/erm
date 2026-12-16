@@ -44,7 +44,6 @@ import {
   sortSupplyItemsForPacking,
 } from './fboSupplyPackingSort.js';
 import { filterSupplyItemsByQuery, normalizeProductSearchQuery } from '../../utils/productSearch';
-import { ozonPlacementZoneLabel } from '../../constants/ozonPlacementZones';
 import { fmtVolumeL, fmtWeightG } from './fboPackingFormat.js';
 import './FboSupplies.css';
 
@@ -1632,8 +1631,7 @@ export function FboSupplyDetail() {
               <th>Название</th>
               <th>Артикул</th>
               <th>Штрихкод</th>
-              {isOzonSupply ? <th>Размещение</th> : null}
-              <th title="План / зарезервировано. Ниже — с наличия и с пути">
+              <th title="План / зарезервировано. Справа — с наличия, с пути и без резерва">
                 Количество
               </th>
               <th style={{ width: 88 }}>Действия</th>
@@ -1643,7 +1641,7 @@ export function FboSupplyDetail() {
           <tbody>
             {filteredGeneralItems.length === 0 ? (
               <tr>
-                <td colSpan={isOzonSupply ? 9 : 8} className="text-muted text-center py-3">
+                <td colSpan={8} className="text-muted text-center py-3">
                   {itemSearchActive ? 'Ничего не найдено' : 'Нет строк'}
                 </td>
               </tr>
@@ -1685,21 +1683,6 @@ export function FboSupplyDetail() {
                   </td>
                   <td>{it.sku || '—'}</td>
                   <td>{it.barcode || '—'}</td>
-                  {isOzonSupply ? (
-                    <td>
-                      <span
-                        className={`badge ${
-                          ozonPlacementZoneLabel(it.placementZone, it.ozonTags) === 'Сорт.'
-                            ? 'bg-info text-dark'
-                            : ozonPlacementZoneLabel(it.placementZone, it.ozonTags) === 'Несорт'
-                              ? 'bg-secondary'
-                              : 'bg-light text-dark border'
-                        }`}
-                      >
-                        {ozonPlacementZoneLabel(it.placementZone, it.ozonTags)}
-                      </span>
-                    </td>
-                  ) : null}
                   <td>
                     <FboSupplyItemGeneralQty
                       item={it}
