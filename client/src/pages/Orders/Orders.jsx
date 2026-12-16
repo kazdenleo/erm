@@ -120,19 +120,17 @@ function OrderQuantityWithReserve({
     return <span className="orders-qty-value">{displayQty}</span>;
   }
   return (
-    <span className="orders-qty-with-reserve">
-      <span
-        className={reserveBadgeClassName(coverageKind, { reservedQty: r, needQty: n })}
-        title={formatOrderReserveBadgeTitle({
-          reservedQty: r,
-          needQty: n,
-          orders: groupOrders,
-          isGroup,
-          coverageKind,
-        })}
-      >
-        {displayQty}
-      </span>
+    <span
+      className={`orders-qty-value ${reserveBadgeClassName(coverageKind, { reservedQty: r, needQty: n })}`}
+      title={formatOrderReserveBadgeTitle({
+        reservedQty: r,
+        needQty: n,
+        orders: groupOrders,
+        isGroup,
+        coverageKind,
+      })}
+    >
+      {displayQty}
     </span>
   );
 }
@@ -2122,10 +2120,17 @@ export function Orders() {
       const orderMarketplace = normalizeMarketplaceForUI(o.marketplace);
       const byMarketplace =
         marketplaceFilter === 'all' || orderMarketplace === marketplaceFilter;
-      const q = String(orderSearchQuery || '').trim();
-      const orderIdStr = String(o.orderId || '');
-      const groupIdStr = String(o.orderGroupId || o.order_group_id || '');
-      const bySearch = !q || orderIdStr.includes(q) || groupIdStr.includes(q);
+      const q = String(orderSearchQuery || '').trim().toLowerCase();
+      const includesQuery = (value) => String(value ?? '').toLowerCase().includes(q);
+      const bySearch =
+        !q ||
+        includesQuery(o.orderId) ||
+        includesQuery(o.orderGroupId || o.order_group_id) ||
+        includesQuery(o.productName || o.product_name) ||
+        includesQuery(o.productSku || o.product_sku) ||
+        includesQuery(o.offerId || o.offer_id) ||
+        includesQuery(o.marketplaceSku || o.marketplace_sku) ||
+        includesQuery(o.sku);
       const mpLower = String(o.marketplace || '').toLowerCase();
       const isWb = mpLower === 'wb' || mpLower === 'wildberries';
       const stNorm = isWb ? normalizeWbNewLikeStatus(o.status) : String(o.status ?? '');
@@ -2283,16 +2288,40 @@ export function Orders() {
     const idSuffix = placement === 'top' ? 'top' : 'bottom';
     return (
       <div
-        className={`orders-list-pager orders-list-pager--${placement} d-flex justify-content-between align-items-center flex-wrap gap-2`}
+        className={`orders-list-pager orders-list-pager--${placement} d-flex justify-content-between align-items-center flex-nowrap gap-3`}
       >
-        <div className="d-flex flex-wrap align-items-center gap-3 text-muted small">
-          <span>
+        <div className="orders-list-pager__side d-flex align-items-center flex-nowrap gap-3 text-muted small">
+          <span className="text-nowrap">
             Показано: {sortedGroupedDisplayRows.length} из {totalOrders}
           </span>
-          <span>
+          {placement === 'top' ? (
+            <div className="erp-filter-search-wrap orders-list-search">
+              <input
+                type="text"
+                value={orderSearchQuery}
+                onChange={(e) => setOrderSearchQuery(e.target.value)}
+                placeholder="Номер, название или артикул"
+                className="form-control form-control-sm"
+                aria-label="Поиск по номеру, названию или артикулу"
+              />
+              {orderSearchQuery.trim() ? (
+                <Button
+                  variant="secondary"
+                  size="small"
+                  onClick={() => setOrderSearchQuery('')}
+                  title="Очистить поиск"
+                >
+                  ✕
+                </Button>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+        <div className="orders-list-pager__side d-flex align-items-center justify-content-end flex-nowrap gap-3 text-muted small">
+          <span className="text-nowrap">
             Страница <strong>{currentPage}</strong> из <strong>{totalPages}</strong>
           </span>
-          <label className="d-inline-flex align-items-center gap-2 mb-0" htmlFor={`orders-list-page-size-${idSuffix}`}>
+          <label className="d-inline-flex align-items-center gap-2 mb-0 text-nowrap" htmlFor={`orders-list-page-size-${idSuffix}`}>
             <span>На странице</span>
             <select
               id={`orders-list-page-size-${idSuffix}`}
@@ -2309,8 +2338,7 @@ export function Orders() {
               ))}
             </select>
           </label>
-        </div>
-        <div className="d-flex align-items-center gap-2">
+          <div className="d-flex align-items-center flex-nowrap gap-2">
           <Button
             variant="secondary"
             size="small"
@@ -2327,6 +2355,7 @@ export function Orders() {
           >
             Вперёд
           </Button>
+          </div>
         </div>
       </div>
     );
@@ -3555,7 +3584,7 @@ export function Orders() {
       )}
 
       <div className="orders-page-filters">
-        <div className="erp-filter-row erp-filter-row--search" role="group" aria-label="Фильтр по маркетплейсу">
+        <div className="erp-filter-row" role="group" aria-label="Фильтр по маркетплейсу">
           <button
             type="button"
             className={`erp-filter-btn${marketplaceFilter === 'all' ? ' erp-filter-btn--active' : ''}`}
@@ -3581,27 +3610,6 @@ export function Orders() {
               <span className="erp-filter-btn__count">{countsByMarketplace[mp.code] ?? 0}</span>
             </button>
           ))}
-
-          <div className="erp-filter-search-wrap">
-            <input
-              type="text"
-              value={orderSearchQuery}
-              onChange={(e) => setOrderSearchQuery(e.target.value)}
-              placeholder="Поиск по номеру заказа..."
-              className="form-control"
-              style={{ maxWidth: 420, width: '100%' }}
-            />
-            {orderSearchQuery.trim() && (
-              <Button
-                variant="secondary"
-                size="small"
-                onClick={() => setOrderSearchQuery('')}
-                title="Очистить поиск"
-              >
-                ✕
-              </Button>
-            )}
-          </div>
         </div>
 
         <div className="erp-filter-row" role="group" aria-label="Фильтр по статусу заказа">

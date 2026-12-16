@@ -262,7 +262,20 @@ class OrdersRepositoryPG {
       params.push(productId);
     }
     if (search) {
-      whereSql += ` AND ( o.order_id ILIKE $${paramIndex} OR o.product_name ILIKE $${paramIndex} OR o.customer_name ILIKE $${paramIndex} OR o.customer_phone ILIKE $${paramIndex} )`;
+      whereSql += ` AND (
+        o.order_id ILIKE $${paramIndex}
+        OR o.order_group_id ILIKE $${paramIndex}
+        OR o.product_name ILIKE $${paramIndex}
+        OR o.offer_id ILIKE $${paramIndex}
+        OR o.marketplace_sku::text ILIKE $${paramIndex}
+        OR o.customer_name ILIKE $${paramIndex}
+        OR o.customer_phone ILIKE $${paramIndex}
+        OR EXISTS (
+          SELECT 1 FROM products p_search
+          WHERE p_search.id = o.product_id
+            AND (p_search.name ILIKE $${paramIndex} OR p_search.sku ILIKE $${paramIndex})
+        )
+      )`;
       params.push(`%${search}%`);
       paramIndex++;
     }
@@ -400,7 +413,19 @@ class OrdersRepositoryPG {
           paramsSimple.push(productId);
         }
         if (search) {
-          sqlSimple += ` AND ( o.order_id ILIKE $${pi} OR o.product_name ILIKE $${pi} OR o.customer_name ILIKE $${pi} )`;
+          sqlSimple += ` AND (
+            o.order_id ILIKE $${pi}
+            OR o.order_group_id ILIKE $${pi}
+            OR o.product_name ILIKE $${pi}
+            OR o.offer_id ILIKE $${pi}
+            OR o.marketplace_sku::text ILIKE $${pi}
+            OR o.customer_name ILIKE $${pi}
+            OR EXISTS (
+              SELECT 1 FROM products p_search
+              WHERE p_search.id = o.product_id
+                AND (p_search.name ILIKE $${pi} OR p_search.sku ILIKE $${pi})
+            )
+          )`;
           paramsSimple.push(`%${search}%`);
           pi++;
         }

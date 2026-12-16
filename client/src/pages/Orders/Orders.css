@@ -74,6 +74,12 @@
   padding: 10px 8px;
 }
 
+/* Общее .orders-table td { vertical-align: top } перебивает колонки.
+   Однострочные ячейки должны стоять по центру высоты строки. */
+.orders-page .orders-table tbody td {
+  vertical-align: middle;
+}
+
 /* Sticky на thead + overflow-x на обёртке сдвигает шапку относительно строк. */
 .orders-page .orders-table > thead,
 .orders-page .orders-table > thead > tr > th {
@@ -147,10 +153,35 @@
 
 .orders-page .orders-list-pager {
   padding: 0 2px;
+  flex-wrap: nowrap;
+  min-width: 0;
+}
+
+.orders-page .orders-list-pager__side {
+  flex-wrap: nowrap;
+  min-width: 0;
+}
+
+.orders-page .orders-list-pager__side:last-child {
+  flex-shrink: 0;
 }
 
 .orders-page .orders-list-pager--top {
   margin: 0 0 8px;
+}
+
+.orders-page .orders-list-search {
+  margin-left: 0;
+  flex: 0 0 280px;
+  justify-content: flex-start;
+  min-width: 220px;
+}
+
+.orders-page .orders-list-search .form-control {
+  width: 100%;
+  max-width: 280px;
+  min-height: 31px;
+  padding: 4px 10px;
 }
 
 .orders-page .orders-list-pager--bottom {
@@ -307,12 +338,48 @@
 
 .orders-reserve-badge {
   display: inline-block;
-  padding: 2px 8px;
-  border-radius: 999px;
-  font-size: 12px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 11px;
   font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  line-height: 1.35;
+  letter-spacing: 0.01em;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+/* В списке резерв — квадрат вокруг количества. С наличия — зелёный, с пути — только рамка. */
+.orders-page .orders-qty-value.orders-reserve-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-width: 1.65em;
+  height: 1.65em;
+  padding: 0 3px;
+  border-radius: 4px;
+  background: transparent;
+  font-size: inherit;
+  font-weight: 700;
+  line-height: 1;
+  text-align: center;
+}
+
+.orders-page .orders-qty-value.orders-reserve-badge--on-hand {
+  color: #0f6b3c;
+  background: rgba(21, 115, 71, 0.2);
+  border: none;
+}
+
+.orders-page .orders-qty-value.orders-reserve-badge--incoming {
+  color: inherit;
+  background: transparent;
+  border: 1px solid #6b7280;
+}
+
+.orders-page .orders-qty-value.orders-reserve-badge--uncovered {
+  color: inherit;
+  background: transparent;
+  border: 1px solid #6b7280;
 }
 
 /* Резерв покрыт со склада (в наличии) */
@@ -456,7 +523,7 @@ a.orders-product-cell-text.order-detail-product-link:hover {
   white-space: normal;
   align-items: center;
 }
-.orders-row-multi td {
+.orders-page .orders-table tbody tr.orders-row-multi > td {
   vertical-align: top;
 }
 
