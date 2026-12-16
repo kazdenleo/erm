@@ -12,8 +12,6 @@ import {
   accountSettingsFromProfile,
   isProfileBoolFlag,
   parseClientEmployeeMetricsSettings,
-  FBO_SUPPLY_PROGRESS_MODE_RECEIPT_COLLECT_PACK,
-  FBO_SUPPLY_PROGRESS_MODE_COLLECT_PACK,
 } from '../../utils/profileFlags.js';
 import { EXTRA_SALES_SCHEME_FLAGS } from '../../constants/marketplaceSalesSchemes.js';
 import {
@@ -1079,36 +1077,6 @@ export function Settings() {
                       </option>
                     ))}
                   </select>
-                </label>
-                <label className="settings-account-label" style={{ marginTop: 12, marginLeft: 28 }}>
-                  Прогресс поставки FBO
-                  <select
-                    className="login-input"
-                    style={{ maxWidth: 420, marginTop: 8 }}
-                    value={
-                      form.employee_metrics_settings?.fboSupplyProgressMode ||
-                      FBO_SUPPLY_PROGRESS_MODE_RECEIPT_COLLECT_PACK
-                    }
-                    onChange={(e) =>
-                      setForm((f) => ({
-                        ...f,
-                        employee_metrics_settings: {
-                          ...f.employee_metrics_settings,
-                          fboSupplyProgressMode: e.target.value,
-                        },
-                      }))
-                    }
-                  >
-                    <option value={FBO_SUPPLY_PROGRESS_MODE_RECEIPT_COLLECT_PACK}>
-                      Приёмка — сборка — упаковка
-                    </option>
-                    <option value={FBO_SUPPLY_PROGRESS_MODE_COLLECT_PACK}>
-                      Сборка — упаковка
-                    </option>
-                  </select>
-                  <span className="text-muted small" style={{ display: 'block', marginTop: 6 }}>
-                    Какие этапы учитывать в колонке «Прогресс» списка поставок FBO.
-                  </span>
                 </label>
                 </>
               )}

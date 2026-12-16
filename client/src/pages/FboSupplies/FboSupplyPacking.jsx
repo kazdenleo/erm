@@ -48,7 +48,11 @@ import { useToastMessage } from '../../context/UiFeedbackContext.jsx';
 import { useProductAddresses } from '../../hooks/useProductAddresses';
 import { CollectItemDetails } from './FboSupplyCollect.jsx';
 import '../Assembly/Assembly.css';
-import { FBO_SUPPLY_PROGRESS_MODE_COLLECT_PACK } from '../../utils/profileFlags.js';
+import {
+  FBO_SUPPLY_PROGRESS_MODE_COLLECT_PACK,
+  FBO_SUPPLY_PROGRESS_MODE_RECEIPT_COLLECT_PACK,
+  parseClientFboSupplyProgressMode,
+} from '../../utils/profileFlags.js';
 
 /** Лимит сервера на одно создание грузомест в Ozon. */
 const OZON_CARGO_CREATE_MAX = 30;
@@ -70,6 +74,10 @@ const EMPTY_EXPRESS_FOCUS_ITEM = {
 
 function expressPurchaseStorageKey(supplyId) {
   return `fbo-express-purchase:${supplyId}`;
+}
+
+function expressModeStorageKey(supplyId) {
+  return `fbo-express-mode:${supplyId}`;
 }
 
 function formatExpressPurchaseOption(p) {
@@ -469,8 +477,21 @@ export function FboSupplyPacking({
   }, [cargoUnits, itemSearchActive, itemSearchQuery]);
 
   useEffect(() => {
-    if (!isExpress) {
+    if (!isExpress || !supplyId) {
       setExpressProgressMode(null);
+      return undefined;
+    }
+    let stored = '';
+    try {
+      stored = String(sessionStorage.getItem(expressModeStorageKey(supplyId)) || '');
+    } catch {
+      stored = '';
+    }
+    if (
+      stored === FBO_SUPPLY_PROGRESS_MODE_COLLECT_PACK ||
+      stored === FBO_SUPPLY_PROGRESS_MODE_RECEIPT_COLLECT_PACK
+    ) {
+      setExpressProgressMode(stored);
       return undefined;
     }
     let cancelled = false;
@@ -478,20 +499,15 @@ export function FboSupplyPacking({
       .getProgressNorms()
       .then((data) => {
         if (cancelled) return;
-        const modeName = String(data?.fboSupplyProgressMode || '').toLowerCase();
-        setExpressProgressMode(
-          modeName === FBO_SUPPLY_PROGRESS_MODE_COLLECT_PACK || modeName === 'assembly_pack'
-            ? FBO_SUPPLY_PROGRESS_MODE_COLLECT_PACK
-            : 'receipt_collect_pack'
-        );
+        setExpressProgressMode(parseClientFboSupplyProgressMode(data?.fboSupplyProgressMode));
       })
       .catch(() => {
-        if (!cancelled) setExpressProgressMode('receipt_collect_pack');
+        if (!cancelled) setExpressProgressMode(FBO_SUPPLY_PROGRESS_MODE_RECEIPT_COLLECT_PACK);
       });
     return () => {
       cancelled = true;
     };
-  }, [isExpress]);
+  }, [isExpress, supplyId]);
 
   useEffect(() => {
     if (!isExpress || !supplyId || !expressNeedsPurchase) {
@@ -709,6 +725,7 @@ export function FboSupplyPacking({
           ...(isExpress && expressPurchaseId && Number(expressPurchaseId) > 0
             ? { purchaseId: Number(expressPurchaseId) }
             : {}),
+          ...(isExpress && expressProgressMode ? { expressMode: expressProgressMode } : {}),
         };
         const data = isExpress
           ? await fboSuppliesApi.expressScan(supplyId, scanPayload)
@@ -757,6 +774,7 @@ export function FboSupplyPacking({
       applyScanResult,
       isExpress,
       expressPurchaseId,
+      expressProgressMode,
       setPrintHookError,
     ]
   );
@@ -774,6 +792,7 @@ export function FboSupplyPacking({
         ...(isExpress && expressPurchaseId && Number(expressPurchaseId) > 0
           ? { purchaseId: Number(expressPurchaseId) }
           : {}),
+        ...(isExpress && expressProgressMode ? { expressMode: expressProgressMode } : {}),
       };
       const data = isExpress
         ? await fboSuppliesApi.expressScan(supplyId, scanPayload)
@@ -1029,11 +1048,40 @@ export function FboSupplyPacking({
 
   return (
     <div className={`fbo-packing${isExpress ? ' fbo-packing--express' : ''}`}>
-      {isExpress && expressCollectPackOnly ? (
-        <p className="fbo-packing-hint" style={{ marginBottom: 12 }}>
-          Экспресс: отсканируйте грузоместо, затем товар — сборка, упаковка в активное ГМ и печать
-          этикетки. Приёмка уже выполнена отдельно, закупку выбирать не нужно.
-        </p>
+      {isExpress ? (
+        <div className="fbo-express-mode">
+          <label className="fbo-collect-category-filter">
+            Режим экспресса
+            <select
+              className="form-select form-select-sm"
+              value={expressProgressMode || FBO_SUPPLY_PROGRESS_MODE_RECEIPT_COLLECT_PACK}
+              disabled={!expressProgressMode}
+              aria-label="Режим экспресса"
+              onChange={(e) => {
+                const next =
+                  e.target.value === FBO_SUPPLY_PROGRESS_MODE_COLLECT_PACK
+                    ? FBO_SUPPLY_PROGRESS_MODE_COLLECT_PACK
+                    : FBO_SUPPLY_PROGRESS_MODE_RECEIPT_COLLECT_PACK;
+                setExpressProgressMode(next);
+                try {
+                  sessionStorage.setItem(expressModeStorageKey(supplyId), next);
+                } catch {
+                  /* режим останется до обновления страницы */
+                }
+              }}
+            >
+              <option value={FBO_SUPPLY_PROGRESS_MODE_RECEIPT_COLLECT_PACK}>
+                Приёмка — сборка — упаковка
+              </option>
+              <option value={FBO_SUPPLY_PROGRESS_MODE_COLLECT_PACK}>Сборка — упаковка</option>
+            </select>
+          </label>
+          <p className="fbo-packing-hint">
+            {expressCollectPackOnly
+              ? 'Скан: грузоместо, затем товар — сборка, упаковка и этикетка. Закупку выбирать не нужно.'
+              : 'Скан: грузоместо, затем товар. Если штуки нет на складе, она принимается из выбранной закупки, затем сборка, упаковка и этикетка.'}
+          </p>
+        </div>
       ) : null}
       {isExpress && expressNeedsPurchase ? (
         <div className="fbo-express-filters">

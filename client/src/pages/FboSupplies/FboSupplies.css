@@ -851,6 +851,24 @@
   color: #92400e;
 }
 
+.fbo-express-mode {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px 20px;
+  margin-bottom: 12px;
+}
+
+.fbo-express-mode .fbo-collect-category-filter {
+  flex: 0 1 320px;
+  margin: 0;
+}
+
+.fbo-express-mode .fbo-packing-hint {
+  flex: 1 1 280px;
+  margin: 0 0 6px;
+}
+
 .fbo-packing-hint {
   font-size: 13px;
   color: #64748b;

@@ -46,6 +46,14 @@ async function loadSupply(supplyId, profileId) {
   return row;
 }
 
+/** Режим с вкладки «Экспресс». Пустое значение — взять сохранённый режим профиля. */
+function resolveRequestedExpressMode(raw) {
+  const v = String(raw || '').trim().toLowerCase();
+  if (v === 'collect_pack' || v === 'assembly_pack') return 'collect_pack';
+  if (v === 'receipt_collect_pack') return 'receipt_collect_pack';
+  return null;
+}
+
 /** «Сборка — упаковка»: экспресс не принимает из закупки. */
 async function loadExpressProgressMode(profileId) {
   const pid = normalizeProfileId(profileId);
@@ -113,7 +121,7 @@ async function resolveExpressPackBarcode(collectResult, resolved, scannedCode) {
 class FboSuppliesExpressService {
   /**
    * @param {number|string} supplyId
-   * @param {{ barcode: string, activeCargoUnitId?: number|null, scanMode?: string, allowOverage?: boolean, allowReceive?: boolean, purchaseId?: number|null }} body
+   * @param {{ barcode: string, activeCargoUnitId?: number|null, scanMode?: string, allowOverage?: boolean, allowReceive?: boolean, purchaseId?: number|null, expressMode?: string|null }} body
    * @param {{ profileId?: number|null, userId?: number|null, userName?: string|null }} ctx
    */
   async scan(
@@ -125,6 +133,7 @@ class FboSuppliesExpressService {
       allowOverage = false,
       allowReceive = true,
       purchaseId: purchaseIdRaw = null,
+      expressMode: expressModeRaw = null,
     } = {},
     { profileId, userId, userName } = {}
   ) {
@@ -280,7 +289,9 @@ class FboSuppliesExpressService {
       Number.isFinite(selectedPurchaseId) && selectedPurchaseId > 0;
 
     if (supply.deduct_stock === true && receiveProductId && allowReceive !== false) {
-      const progressMode = await loadExpressProgressMode(supply.profile_id ?? profileId);
+      const progressMode =
+        resolveRequestedExpressMode(expressModeRaw) ||
+        (await loadExpressProgressMode(supply.profile_id ?? profileId));
       const enriched = await fboSupplyReserveService.enrichItemsWithReserved(
         [{ id: itemId, productId, quantity: planned }],
         {

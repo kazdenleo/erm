@@ -1,6 +1,7 @@
 /**
- * Прогресс поставки FBO: % выполнения (приёмка / сборка / упаковка).
+ * Прогресс поставки FBO: принятый, собранный и упакованный товар.
  * Общий % — по нормам сек/шт, если есть; иначе среднее трёх этапов.
+ * Режим экспресса на эту шкалу не влияет.
  */
 
 import React, { useMemo } from 'react';
@@ -59,9 +60,9 @@ export function FboSupplyProgress({ row, norms, reserveLoading = false }) {
   const model = useMemo(() => {
     const qty = Math.max(Number(row?.itemCount) || 0, 0);
     const reserveOn = row?.deductStock !== false;
-    const mode = String(norms?.fboSupplyProgressMode || '').toLowerCase();
-    const includeReceipt = mode !== 'collect_pack' && reserveOn;
-    // Приёмка = уже на складе (нал). «В пути» — ещё не принято, в % не входит.
+    // Шкала поставки, не режим экспресса: принятый (нал), собранный, упакованный.
+    // «В пути» в приёмку не входит.
+    const includeReceipt = true;
     const stock = Number(row?.reservedFromStockTotal ?? row?.reserved_from_stock_total) || 0;
     const received = reserveOn ? Math.min(stock, qty) : qty;
     const collected = Math.min(Math.max(Number(row?.collectedTotal) || 0, 0), qty || Infinity);
