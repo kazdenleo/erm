@@ -1373,7 +1373,6 @@ export function FboSupplyPacking({
                               onPackingChange={handlePackingChange}
                               onClick={(e) => e.stopPropagation()}
                             />
-                            {isActive ? <span className="badge bg-primary">активно</span> : null}
                           </div>
                           <div className="fbo-express-cargo-total">
                             <span className="fbo-express-cargo-total__label">Итого</span>
@@ -1568,6 +1567,17 @@ export function FboSupplyPacking({
                 )
               }
             >
+              <div className="fbo-packing-scan-actions">
+                <Button
+                  type="button"
+                  variant={newCargoMode ? 'primary' : 'secondary'}
+                  disabled={scanLoading || creatingOnOzon}
+                  onClick={handleNewCargoMode}
+                  title="Добавить или переключить грузоместо по скану коробки"
+                >
+                  {newCargoMode ? 'Отмена' : 'Новое грузоместо'}
+                </Button>
+              </div>
               <CargoActionsMenu
                 isOzon={isOzon}
                 isWb={isWb}
@@ -1586,17 +1596,6 @@ export function FboSupplyPacking({
                 onPrintLabels={handlePrintAllCargoLabels}
                 onPrintYmLabels={handlePrintYmLabels}
               />
-              <div className="fbo-packing-scan-actions">
-                <Button
-                  type="button"
-                  variant={newCargoMode ? 'primary' : 'secondary'}
-                  disabled={scanLoading || creatingOnOzon}
-                  onClick={handleNewCargoMode}
-                  title="Добавить или переключить грузоместо по скану коробки"
-                >
-                  {newCargoMode ? 'Отмена' : 'Новое грузоместо'}
-                </Button>
-              </div>
             </BarcodeScanField>
           </div>
           {marketplace === 'wb' ? (
@@ -1643,7 +1642,6 @@ export function FboSupplyPacking({
                     >
                       <div className="fbo-cargo-card__title">
                         <strong title={cargo.barcode}>{formatCargoBarcodeLabel(cargo.barcode)}</strong>
-                        {isActive ? <span className="badge bg-primary ms-2">активно</span> : null}
                         {cargo.transportCargoBarcode ? (
                           <span className="badge bg-secondary ms-2" title="Привязан к транспортному грузоместу">
                             ТГМ {cargo.transportCargoBarcode}

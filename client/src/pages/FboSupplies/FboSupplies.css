@@ -682,10 +682,11 @@
 }
 
 .fbo-packing-scan-actions {
-  flex: 1 0 100%;
+  flex: 0 0 auto;
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+  align-self: flex-end;
 }
 
 .fbo-cargo-menu {
