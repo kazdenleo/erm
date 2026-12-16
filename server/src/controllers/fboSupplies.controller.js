@@ -1285,7 +1285,12 @@ class FboSuppliesController {
         .split(/[,;\s]+/)
         .map((s) => s.trim())
         .filter(Boolean);
-      const supply = await fboSuppliesService.getById(id, { profileId: tid });
+      const supply = await fboSuppliesService.getById(id, {
+        profileId: tid,
+        skipReserveEnrichment: true,
+        skipPackingEval: true,
+        skipTerminalReserveRelease: true,
+      });
       const mp = String(supply?.marketplace || '').toLowerCase();
       const isWb = mp === 'wb' || mp === 'wildberries';
       delete req.headers['if-none-match'];
@@ -1345,7 +1350,12 @@ class FboSuppliesController {
         .split(/[,;\s]+/)
         .map((s) => s.trim())
         .filter(Boolean);
-      const supply = await fboSuppliesService.getById(id, { profileId: tid });
+      const supply = await fboSuppliesService.getById(id, {
+        profileId: tid,
+        skipReserveEnrichment: true,
+        skipPackingEval: true,
+        skipTerminalReserveRelease: true,
+      });
       const mp = String(supply?.marketplace || '').toLowerCase();
       const isWb = mp === 'wb' || mp === 'wildberries';
       const { buffer } = isWb
