@@ -1002,6 +1002,11 @@ export function FboSupplyDetail() {
             Поставка FBO № {supply.id}
             {supply.externalShipmentNumber ? ` · ${supply.externalShipmentNumber}` : ''}
           </span>
+          {supply.placementCluster ? (
+            <span className="fbo-supply-header__cluster" title="Кластер размещения">
+              {supply.placementCluster}
+            </span>
+          ) : null}
           <FboSupplyStatusSelect
             status={supply.status}
             lastCollectAt={supply.lastCollectAt ?? supply.last_collect_at}

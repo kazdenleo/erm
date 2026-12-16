@@ -167,6 +167,12 @@
   margin-bottom: 16px;
 }
 
+.fbo-supply-header__cluster {
+  font-size: 0.72em;
+  font-weight: 600;
+  color: #64748b;
+}
+
 .fbo-supplies-toolbar__spacer {
   flex: 1;
   min-width: 8px;
