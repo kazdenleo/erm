@@ -31,6 +31,26 @@ test('allocateShownFboReserve: наличие закрывает журнал, �
   );
 });
 
+test('allocateShownFboReserve: чужой резерв в пути не занимает полку', () => {
+  const pools = new Map([[1, { onHand: 16, reserved: 16 }]]);
+  assert.deepEqual(
+    allocateShownFboReserve(
+      [{ supplyItemId: 12356, warehouseId: 1, net: 17, onHandNet: 16 }],
+      pools,
+      2
+    ),
+    [{ supplyItemId: '12356', onHand: 16, incoming: 1 }]
+  );
+});
+
+test('allocateShownFboReserve: чужой резерв с полки остаётся занятым', () => {
+  const pools = new Map([[1, { onHand: 10, reserved: 5 }]]);
+  assert.deepEqual(
+    allocateShownFboReserve([{ supplyItemId: 1, warehouseId: 1, net: 8, onHandNet: 2 }], pools, 0),
+    [{ supplyItemId: '1', onHand: 7, incoming: 0 }]
+  );
+});
+
 test('allocateShownFboReserve: открытая закупка добивает хвост, чужой резерв не трогаем', () => {
   const pools = new Map([[1, { onHand: 4, reserved: 6 }]]);
   assert.deepEqual(

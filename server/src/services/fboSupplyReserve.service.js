@@ -159,22 +159,26 @@ export function splitFboReserveNet(net, metaOnHand, metaIncoming) {
 
 /**
  * Уже записанный резерв строк раскладываем по текущему складу и открытым закупкам.
- * Чужой резерв на складе не отдаём этим строкам. Хвост журнала без наличия и без закупки
- * в метку не входит. rows идут в порядке очереди.
+ * pool.reserved — только резерв с полки. Чужой резерв «в пути» полку не занимает.
+ * onHandNet — часть журнала строки с наличия; без него берём весь net.
+ * Хвост журнала без наличия и без закупки в метку не входит. rows идут в порядке очереди.
  */
 export function allocateShownFboReserve(rows, poolsByWarehouse, incoming = 0) {
   const list = rows || [];
-  const queueNetByWh = new Map();
+  const queueOnHandByWh = new Map();
   for (const row of list) {
     const wh = row?.warehouseId ?? null;
-    const net = Math.max(0, Math.floor(Number(row?.net) || 0));
-    queueNetByWh.set(wh, (queueNetByWh.get(wh) || 0) + net);
+    const onHandNet =
+      row?.onHandNet != null
+        ? Math.max(0, Math.floor(Number(row.onHandNet) || 0))
+        : Math.max(0, Math.floor(Number(row?.net) || 0));
+    queueOnHandByWh.set(wh, (queueOnHandByWh.get(wh) || 0) + onHandNet);
   }
   const freeOh = new Map();
   for (const [wh, pool] of poolsByWarehouse || []) {
     const physical = Math.max(0, Math.floor(Number(pool?.onHand) || 0));
     const reserved = Math.max(0, Math.floor(Number(pool?.reserved) || 0));
-    const others = Math.max(0, reserved - (queueNetByWh.get(wh) || 0));
+    const others = Math.max(0, reserved - (queueOnHandByWh.get(wh) || 0));
     freeOh.set(wh, Math.max(0, physical - others));
   }
   let freeInc = Math.max(0, Math.floor(Number(incoming) || 0));
@@ -513,6 +517,51 @@ async function batchGetWarehouseOnHand(productIds, warehouseIds) {
     const wid = normalizeWarehouseId(row.warehouse_id);
     if (!result.has(pid)) result.set(pid, new Map());
     result.get(pid).set(wid, Number(row.on_hand) || 0);
+  }
+  return result;
+}
+
+/**
+ * Резерв с полки: нетто склада минус «в пути», которое реально сидит в плюсовых
+ * корзинах (заказ или поставка). Чужой резерв закупки полку не занимает.
+ */
+async function batchGetOnHandReservedOnWarehouses(productIds, warehouseIds) {
+  const pids = [...new Set((productIds || []).map((id) => Number(id)).filter((id) => id > 0))];
+  const whs = normalizeWarehouseIdList(warehouseIds);
+  const result = new Map();
+  if (!pids.length || !whs.length) return result;
+
+  const r = await query(
+    `SELECT product_id, warehouse_id,
+            GREATEST(
+              0,
+              SUM(net) - SUM(LEAST(GREATEST(net, 0), GREATEST(inc_meta, 0)))
+            )::int AS on_hand
+     FROM (
+       SELECT product_id,
+              warehouse_id,
+              COALESCE(SUM(${NET_RESERVED_MOVEMENT_ROW_CASE_SQL}), 0)::int AS net,
+              COALESCE(SUM(CASE
+                WHEN type = 'reserve' THEN COALESCE(NULLIF(TRIM(meta->>'reserve_from_incoming'), '')::int, 0)
+                WHEN type = 'unreserve' THEN -COALESCE(NULLIF(TRIM(meta->>'reserve_from_incoming'), '')::int, 0)
+                ELSE 0
+              END), 0)::int AS inc_meta
+       FROM stock_movements
+       WHERE product_id = ANY($1::bigint[])
+         AND warehouse_id = ANY($2::bigint[])
+         AND type IN ('reserve', 'unreserve')
+       GROUP BY product_id, warehouse_id,
+                COALESCE(meta->>'fbo_supply_id', ''),
+                COALESCE(meta->>'order_id', '')
+     ) buckets
+     GROUP BY product_id, warehouse_id`,
+    [pids, whs]
+  );
+  for (const row of r.rows || []) {
+    const pid = Number(row.product_id);
+    const wid = normalizeWarehouseId(row.warehouse_id);
+    if (!result.has(pid)) result.set(pid, new Map());
+    result.get(pid).set(wid, parseInt(row.on_hand ?? 0, 10) || 0);
   }
   return result;
 }
@@ -2211,10 +2260,16 @@ class FboSupplyReserveService {
       }
     }
     const labelWhList = [...labelWarehouses];
-    const [labelOnHandByProductWh, labelReservedByProductWh] = await Promise.all([
-      batchGetWarehouseOnHand(uniquePids, labelWhList),
-      batchGetNetReservedOnWarehouses(uniquePids, labelWhList),
-    ]);
+    const labelItemIds = [];
+    for (const queue of queuesByProduct.values()) {
+      for (const row of queue) labelItemIds.push(row.supply_item_id);
+    }
+    const [labelOnHandByProductWh, labelOnHandReservedByProductWh, labelJournalSplits] =
+      await Promise.all([
+        batchGetWarehouseOnHand(uniquePids, labelWhList),
+        batchGetOnHandReservedOnWarehouses(uniquePids, labelWhList),
+        batchGetFboItemReserveSplits(labelItemIds),
+      ]);
 
     /** Прямые закупки самого SKU (не комплектующих) — по каждому product_id. */
     const directIncomingPools = new Map();
@@ -2229,13 +2284,16 @@ class FboSupplyReserveService {
       const shownByItem = new Map();
       if (!isKit && queue.length) {
         const onHandByWh = labelOnHandByProductWh.get(productId) || new Map();
-        const reservedByWh = labelReservedByProductWh.get(productId) || new Map();
+        const reservedByWh = labelOnHandReservedByProductWh.get(productId) || new Map();
         const pools = new Map();
         const allocRows = queue.map((row) => {
           const wh = resolveFboDeductionWarehouseIdForRow(
             profileDeductionWh,
             row.deduction_warehouse_id
           );
+          const itemId = String(row.supply_item_id);
+          const net = netReservedByItem.get(itemId) || 0;
+          const split = labelJournalSplits.get(itemId);
           if (wh != null && !pools.has(wh)) {
             pools.set(wh, {
               onHand: onHandByWh.get(wh) || 0,
@@ -2245,7 +2303,8 @@ class FboSupplyReserveService {
           return {
             supplyItemId: row.supply_item_id,
             warehouseId: wh,
-            net: netReservedByItem.get(String(row.supply_item_id)) || 0,
+            net,
+            onHandNet: split ? split.onHand : net,
           };
         });
         for (const cell of allocateShownFboReserve(
