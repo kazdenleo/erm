@@ -1373,6 +1373,19 @@ export function FboSupplyPacking({
                               onPackingChange={handlePackingChange}
                               onClick={(e) => e.stopPropagation()}
                             />
+                            {(isOzon || isWb) && cargo.barcode ? (
+                              <Button
+                                variant="secondary"
+                                size="small"
+                                className="fbo-cargo-label-btn"
+                                disabled={printingLabels}
+                                onClick={(e) => handlePrintCargoLabels([cargo.barcode], e)}
+                                title="Печать этикетки грузоместа"
+                                aria-label="Печать этикетки грузоместа"
+                              >
+                                <OrderLabelIcon size={16} title="Этикетка грузоместа" />
+                              </Button>
+                            ) : null}
                           </div>
                           <div className="fbo-express-cargo-total">
                             <span className="fbo-express-cargo-total__label">Итого</span>
@@ -1395,19 +1408,6 @@ export function FboSupplyPacking({
                                   cargo={cargo}
                                   onPackingChange={handlePackingChange}
                                 />
-                              ) : null}
-                              {(isOzon || isWb) && cargo.barcode ? (
-                                <Button
-                                  variant="secondary"
-                                  size="small"
-                                  className="fbo-cargo-label-btn"
-                                  disabled={printingLabels}
-                                  onClick={(e) => handlePrintCargoLabels([cargo.barcode], e)}
-                                  title="Печать этикетки грузоместа"
-                                  aria-label="Печать этикетки грузоместа"
-                                >
-                                  <OrderLabelIcon size={16} title="Этикетка грузоместа" />
-                                </Button>
                               ) : null}
                               {isActive ? (
                                 <Button

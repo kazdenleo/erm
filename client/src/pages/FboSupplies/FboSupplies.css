@@ -2476,8 +2476,8 @@
 
 .fbo-express-columns {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 16px;
+  grid-template-columns: minmax(0, 0.85fr) minmax(360px, 1.15fr);
+  gap: 16px 20px;
   align-items: stretch;
   margin-top: 4px;
 }
@@ -2491,11 +2491,11 @@
 }
 
 .fbo-express-columns > .fbo-express-side:first-child {
-  order: 1;
+  order: 2;
 }
 
 .fbo-express-columns > .fbo-express-side:last-child {
-  order: 2;
+  order: 1;
 }
 
 .fbo-express-cargo-scan {
