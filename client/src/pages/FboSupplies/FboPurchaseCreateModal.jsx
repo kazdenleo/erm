@@ -52,14 +52,20 @@ export function FboPurchaseCreateModal({
 }) {
   const [search, setSearch] = useState('');
   const [copiedSkuKey, setCopiedSkuKey] = useState(null);
+  const [pendingMode, setPendingMode] = useState(null);
   const copiedSkuTimerRef = useRef(null);
 
   useEffect(() => {
     if (isOpen) {
       setSearch('');
       setCopiedSkuKey(null);
+      setPendingMode(null);
     }
   }, [isOpen]);
+
+  useEffect(() => {
+    if (!saving) setPendingMode(null);
+  }, [saving]);
 
   useEffect(
     () => () => {
@@ -104,9 +110,11 @@ export function FboPurchaseCreateModal({
       size="xl"
     >
       <p className="text-muted small" style={{ marginTop: 0 }}>
-        Проверьте количества перед созданием закупки. Одинаковые товары схлопнуты в одну строку;
-        позиции с 0 к закупке — внизу. «Итого к закупке» можно изменить — в документ попадут только
-        строки с количеством больше нуля.
+        Проверьте количества. Одинаковые товары схлопнуты в одну строку; позиции с 0 к закупке —
+        внизу. В документ попадут только строки с количеством больше нуля.
+        {orderSend
+          ? ' «Создать закупку» не отправляет заказ поставщику. «Отправить поставщику» создаёт закупку и сразу передаёт её в API.'
+          : ''}
       </p>
 
       <ToastOnly message={error} />
@@ -371,7 +379,7 @@ export function FboPurchaseCreateModal({
               onChange={(e) => onMaxWaitDaysChange?.(e.target.value)}
             />
             <div className="text-muted small">
-              0 — только сегодня. Берём любые склады поставщика, сначала самые быстрые.
+              Только для отправки поставщику. 0 — только сегодня. Берём любые склады, сначала самые быстрые.
             </div>
           </div>
         ) : null}
@@ -382,19 +390,36 @@ export function FboPurchaseCreateModal({
           Позиций: {totals.lines} · Всего: <strong>{totals.toPurchase}</strong> шт.
           {totals.costSum > 0 ? <> · {fmtMoney(totals.costSum)}</> : null}
         </div>
-        <div className="d-flex gap-2">
+        <div className="d-flex gap-2 flex-wrap">
           <Button variant="secondary" onClick={onClose} disabled={saving}>
             Отмена
           </Button>
-          <Button variant="primary" onClick={onConfirm} disabled={saving || totals.lines === 0}>
-            {saving
-              ? orderSend
-                ? 'Отправка…'
-                : 'Создание…'
-              : orderSend
-                ? `Отправить поставщику (${totals.toPurchase} шт.)`
-                : `Создать закупку (${totals.toPurchase} шт.)`}
+          <Button
+            variant={orderSend ? 'secondary' : 'primary'}
+            onClick={() => {
+              setPendingMode('create');
+              onConfirm('create');
+            }}
+            disabled={saving || totals.lines === 0}
+          >
+            {saving && pendingMode === 'create'
+              ? 'Создание…'
+              : `Создать закупку (${totals.toPurchase} шт.)`}
           </Button>
+          {orderSend ? (
+            <Button
+              variant="primary"
+              onClick={() => {
+                setPendingMode('send');
+                onConfirm('send');
+              }}
+              disabled={saving || totals.lines === 0}
+            >
+              {saving && pendingMode === 'send'
+                ? 'Отправка…'
+                : `Отправить поставщику (${totals.toPurchase} шт.)`}
+            </Button>
+          ) : null}
         </div>
       </div>
     </Modal>

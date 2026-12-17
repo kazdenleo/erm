@@ -773,7 +773,7 @@ export function FboPurchaseCalculation() {
     }
   };
 
-  const handleCreatePurchase = async () => {
+  const handleCreatePurchase = async (mode = 'create') => {
     const sid = session?.id ?? sessionIdFromUrl;
     if (!sid) {
       setPurchaseModalErr('Сессия расчёта не найдена');
@@ -791,7 +791,9 @@ export function FboPurchaseCalculation() {
       (s) => String(s.id) === String(createSupplierId)
     );
     const orderSend =
-      isProfileSupplierSyncEnabled(profile) && supplierSendsOrders(selectedSupplier);
+      mode === 'send' &&
+      isProfileSupplierSyncEnabled(profile) &&
+      supplierSendsOrders(selectedSupplier);
     let waitDays = null;
     if (orderSend) {
       const n = parseInt(maxWaitDays, 10);
