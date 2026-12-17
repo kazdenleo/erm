@@ -1490,6 +1490,18 @@ async function resolveYmSupplyCampaignIds(apiKey, preferredCampaignId = null) {
   return ids;
 }
 
+/**
+ * Дата готовности: когда товар нужно сдать на Маркет.
+ * У мультипоставки это слот транзитного склада, иначе дата склада хранения.
+ * updatedAt — момент правки заявки, его в дату готовности не берём.
+ */
+function ymSupplyReadyAt(req) {
+  const transit = req?.transitLocation?.requestedDate;
+  const target =
+    req?.targetLocation?.requestedDate ?? req?.targetWarehouse?.requestedDate ?? null;
+  return parseDateOnly(transit ?? target ?? null);
+}
+
 /** Дата заявки для локального фильтра (API date-фильтр смотрит на requestedDate и часто пуст у VDC). */
 function ymSupplyRequestActivityAt(req) {
   const raw =
@@ -3378,7 +3390,7 @@ class FboSuppliesImportService {
           importKey: `ym:${extNum}`,
           marketplace: 'ym',
           name: null,
-          readyAt: parseDateOnly(req.updatedAt ?? req.plannedDate ?? req.createdAt),
+          readyAt: ymSupplyReadyAt(req),
           marketplaceWarehouseName: target.name ?? target.warehouseName ?? null,
           marketplaceWarehouseId: target.id != null ? String(target.id) : null,
           shippingCluster: resolveYmPlacementCluster(req, target),

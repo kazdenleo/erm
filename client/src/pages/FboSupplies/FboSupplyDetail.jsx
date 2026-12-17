@@ -52,9 +52,17 @@ import { useToastMessage } from '../../context/UiFeedbackContext.jsx';
 
 function fmtDate(v) {
   if (!v) return '';
+  const s = String(v).trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
   const d = new Date(v);
-  if (Number.isNaN(d.getTime())) return String(v);
-  return d.toISOString().slice(0, 10);
+  if (Number.isNaN(d.getTime())) return s.slice(0, 10);
+  // Полночь по Москве в UTC приходится на предыдущий день — для поля даты нужен календарный день МСК.
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Europe/Moscow',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(d);
 }
 
 function fmtDt(iso) {
