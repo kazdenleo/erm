@@ -1023,7 +1023,42 @@ async function relockHeldAsPurchase({
   return qty;
 }
 
-/** Сплиты резерва по складам: item_id → { net, metaOh, metaInc }. Пустой item_id — не FBO. */
+/** Нетто «в пути» заказов на складе. Корзина — заказ, не общая куча без item_id. */
+async function orderIncomingReservedOnWarehouses(productId, warehouseIds) {
+  const pid = Number(productId);
+  const whs = normalizeWarehouseIdList(warehouseIds);
+  const result = new Map();
+  if (!Number.isFinite(pid) || pid < 1 || !whs.length) return result;
+  const r = await query(
+    `SELECT warehouse_id,
+            COALESCE(SUM(LEAST(GREATEST(net, 0), GREATEST(inc_meta, 0))), 0)::int AS inc
+     FROM (
+       SELECT warehouse_id,
+              COALESCE(SUM(${NET_RESERVED_MOVEMENT_ROW_CASE_SQL}), 0)::int AS net,
+              COALESCE(SUM(CASE
+                WHEN type = 'reserve' THEN COALESCE(NULLIF(TRIM(meta->>'reserve_from_incoming'), '')::int, 0)
+                WHEN type = 'unreserve' THEN -COALESCE(NULLIF(TRIM(meta->>'reserve_from_incoming'), '')::int, 0)
+                ELSE 0
+              END), 0)::int AS inc_meta
+       FROM stock_movements
+       WHERE product_id = $1
+         AND warehouse_id = ANY($2::bigint[])
+         AND type IN ('reserve', 'unreserve')
+         AND COALESCE(meta->>'order_id', '') <> ''
+         AND COALESCE(meta->>'fbo_supply_id', '') = ''
+       GROUP BY warehouse_id, COALESCE(meta->>'order_id', '')
+     ) buckets
+     GROUP BY warehouse_id`,
+    [pid, whs]
+  );
+  for (const row of r.rows || []) {
+    const wh = normalizeWarehouseId(row.warehouse_id);
+    if (wh == null) continue;
+    result.set(wh, Math.max(0, Number(row.inc) || 0));
+  }
+  return result;
+}
+
 async function loadWarehouseReserveSplits(productId, warehouseIds) {
   const pid = Number(productId);
   const whs = normalizeWarehouseIdList(warehouseIds);
@@ -1087,9 +1122,10 @@ async function planNonKitFboQueue(productId, queue, profileDeductionWh) {
     return { byItem, freeByWarehouse, matches: false };
   }
 
-  const [splitsByWh, purchaseLocks] = await Promise.all([
+  const [splitsByWh, purchaseLocks, orderIncomingByWh] = await Promise.all([
     loadWarehouseReserveSplits(productId, whIds),
     loadFboPurchaseLocksByItems(rows.map((row) => row.supply_item_id)),
+    orderIncomingReservedOnWarehouses(productId, whIds),
   ]);
   const snaps = await Promise.all(
     whIds.map(async (wh) => {
@@ -1145,10 +1181,13 @@ async function planNonKitFboQueue(productId, queue, profileDeductionWh) {
     }
     let othersIncoming = 0;
     for (const [itemId, cell] of bucket) {
-      if (queueIds.has(itemId)) continue;
+      // Пустой item_id — это заказы и безымянные движения, не строка поставки.
+      // Их «в пути» считаем отдельно по заказу, иначе грязная meta съедает метку.
+      if (!itemId || queueIds.has(itemId)) continue;
       const parts = splitFboReserveNet(cell.net, cell.metaOh, cell.metaInc);
       othersIncoming += parts.incoming;
     }
+    othersIncoming += orderIncomingByWh.get(wh) || 0;
     const othersNet = Math.max(0, (Number(snap.reserved) || 0) - queueNet);
     othersIncoming = Math.min(othersIncoming, othersNet);
     const othersOnHand = Math.max(0, othersNet - othersIncoming);

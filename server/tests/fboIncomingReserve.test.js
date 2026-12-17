@@ -90,6 +90,15 @@ test('planFboWarehouseReserve: сначала наличие, остаток с 
   assert.deepEqual(plan, [{ supplyItemId: '7', onHand: 10, incoming: 15, total: 25 }]);
 });
 
+test('planFboWarehouseReserve: резерв заказа с пути не отдаём поставке', () => {
+  const plan = planFboWarehouseReserve([{ supply_item_id: 9, quantity: 17 }], {
+    onHand: 16,
+    incoming: 1,
+    othersIncoming: 1,
+  });
+  assert.deepEqual(plan, [{ supplyItemId: '9', onHand: 16, incoming: 0, total: 16 }]);
+});
+
 test('planFboWarehouseReserve: чужой резерв с пути не занимаем повторно', () => {
   const plan = planFboWarehouseReserve([{ supply_item_id: 3, quantity: 20 }], {
     onHand: 0,
