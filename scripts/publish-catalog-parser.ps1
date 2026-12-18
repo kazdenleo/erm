@@ -21,17 +21,20 @@ if ($size -lt 1000000) {
   throw "File too small ($size), not a valid installer"
 }
 
+$md5 = (Get-FileHash -Path $SetupPath -Algorithm MD5).Hash.ToLowerInvariant()
 $metaObj = [ordered]@{
   version = $Version
   updatedAt = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ss.fffZ")
   fileName = "SborshikKatalogov-setup.exe"
+  sizeBytes = $size
+  md5 = $md5
 }
 $meta = ($metaObj | ConvertTo-Json -Compress)
 $metaFile = Join-Path $env:TEMP "erm-catalog-parser-meta.json"
 # Без BOM — иначе Node JSON.parse падает на сервере.
 [System.IO.File]::WriteAllText($metaFile, $meta + "`n")
 
-Write-Host ("Installer: {0:N1} MB  {1}" -f ($size / 1MB), $SetupPath)
+Write-Host ("Installer: {0:N1} MB  md5={1}  {2}" -f ($size / 1MB), $md5, $SetupPath)
 
 if ($Remote) {
   Write-Host "Uploading to ${RemoteHost}:${RemoteDataDir} ..."

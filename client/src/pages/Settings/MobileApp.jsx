@@ -78,13 +78,45 @@ export function MobileApp() {
     setParserDownloading(true);
     setParserError('');
     try {
-      const res = await api.get('/catalog-parser/download', { responseType: 'blob', timeout: 300000 });
-      const blob = res?.data instanceof Blob ? res.data : new Blob([res?.data]);
-      const ctype = String(res?.headers?.['content-type'] || blob.type || '');
-      if (ctype.includes('application/json') || blob.type === 'application/json') {
-        const text = await blob.text();
+      const expectedSize = Number(parserInfo?.sizeBytes) || 0;
+      const expectedMd5 = String(parserInfo?.md5 || '').toLowerCase();
+      const fileName = parserInfo?.fileName || 'SborshikKatalogov-setup.exe';
+      const token = localStorage.getItem('token') || '';
+      // Нативная загрузка браузера (как APK): не через axios blob — меньше риска обрезанного exe.
+      if (token) {
+        const base = resolveApiBaseUrl().replace(/\/+$/, '');
+        const href = `${base}/catalog-parser/download?access_token=${encodeURIComponent(token)}`;
+        const a = document.createElement('a');
+        a.href = href;
+        a.rel = 'noopener';
+        a.download = fileName;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        if (expectedSize > 0) {
+          setParserError('');
+          // Подсказка: после скачивания сверить размер/md5 (Inno «corrupted» = файл обрезан)
+          console.info(
+            `[catalog-parser] ожидаемый размер ${expectedSize} байт` +
+              (expectedMd5 ? `, md5 ${expectedMd5}` : '')
+          );
+        }
+        return;
+      }
+      // Fallback: axios + жёсткая проверка размера
+      const res = await api.get('/catalog-parser/download', {
+        responseType: 'arraybuffer',
+        timeout: 600000,
+        maxContentLength: Infinity,
+        maxBodyLength: Infinity,
+      });
+      const buf = res?.data;
+      const bytes = buf instanceof ArrayBuffer ? buf.byteLength : 0;
+      const ctype = String(res?.headers?.['content-type'] || '');
+      if (ctype.includes('application/json') || bytes < 1024) {
         let msg = 'Не удалось скачать установщик';
         try {
+          const text = new TextDecoder().decode(buf);
           const parsed = JSON.parse(text);
           if (parsed?.message) msg = parsed.message;
         } catch {
@@ -92,10 +124,14 @@ export function MobileApp() {
         }
         throw new Error(msg);
       }
-      if (!blob.size || blob.size < 1024) {
-        throw new Error('Файл установщика пустой или повреждён');
+      const headerSize = Number(res?.headers?.['x-file-size'] || res?.headers?.['content-length'] || 0);
+      const want = expectedSize || headerSize;
+      if (want > 0 && bytes !== want) {
+        throw new Error(
+          `Файл обрезан при скачивании: получено ${bytes} байт, ожидалось ${want}. Скачайте ещё раз (лучше с mysell.su).`
+        );
       }
-      const fileName = parserInfo?.fileName || 'SborshikKatalogov-setup.exe';
+      const blob = new Blob([buf], { type: 'application/octet-stream' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
@@ -109,7 +145,7 @@ export function MobileApp() {
     } finally {
       setParserDownloading(false);
     }
-  }, [parserInfo?.fileName]);
+  }, [parserInfo?.fileName, parserInfo?.sizeBytes, parserInfo?.md5]);
 
   const apiBase = resolveApiBaseUrl().replace(/\/+$/, '');
   const qrSrc = `${apiBase}/mobile-app/qr.png?t=${qrBust}`;
@@ -221,7 +257,18 @@ export function MobileApp() {
                 {parserSizeLabel ? (
                   <div className="settings-mobile-row">
                     <span className="settings-mobile-label">Размер</span>
-                    <span>{parserSizeLabel}</span>
+                    <span>
+                      {parserSizeLabel}
+                      {parserInfo?.sizeBytes ? ` (${parserInfo.sizeBytes} байт)` : ''}
+                    </span>
+                  </div>
+                ) : null}
+                {parserInfo?.md5 ? (
+                  <div className="settings-mobile-row">
+                    <span className="settings-mobile-label">MD5</span>
+                    <span style={{ fontFamily: 'ui-monospace, Consolas, monospace', fontSize: 12 }}>
+                      {parserInfo.md5}
+                    </span>
                   </div>
                 ) : null}
                 <div className="settings-mobile-actions">
@@ -238,8 +285,10 @@ export function MobileApp() {
                   </Button>
                 </div>
                 <p className="settings-mobile-hint">
-                  Файл: {parserInfo?.fileName || 'SborshikKatalogov-setup.exe'}. После установки откройте
-                  программу и укажите каталог для сбора.
+                  Файл: {parserInfo?.fileName || 'SborshikKatalogov-setup.exe'}. Скачивайте с mysell.su и
+                  дождитесь полного файла (~{parserSizeLabel || '15 МБ'}). Если Windows пишет «setup files
+                  are corrupted» — файл обрезан: сравните размер/MD5 со значениями выше и скачайте снова.
+                  После установки откройте программу и укажите каталог для сбора.
                 </p>
               </div>
             </div>
