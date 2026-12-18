@@ -45,7 +45,6 @@ export function FboCargoUnitKind({ supplyId, cargo, onPackingChange, onClick }) 
 
   return (
     <div className="fbo-cargo-kind" onClick={onClick}>
-      <span className="fbo-cargo-kind__label">Тип:</span>
       <div className="btn-group btn-group-sm" role="group" aria-label="Тип грузоместа">
         <button
           type="button"

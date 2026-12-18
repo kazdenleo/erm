@@ -16,6 +16,7 @@ function BarcodeScanFieldInner({
   className = 'warehouse-ops-scan-input',
   formClassName = 'warehouse-ops-scan-form warehouse-ops-scan-form--no-btn',
   hint,
+  leading = null,
   enableGlobalCapture = false,
   autoFocus = true,
   debounceMs,
@@ -40,6 +41,7 @@ function BarcodeScanFieldInner({
         </label>
       ) : null}
       <form onSubmit={handleSubmit} className={formClassName}>
+        {leading}
         <FastScanInput
           id={id}
           className={className}

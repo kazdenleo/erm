@@ -810,18 +810,26 @@
 .fbo-packing-scan-row {
   display: flex;
   gap: 8px;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  align-items: center;
 }
 
 .fbo-packing-scan-row.warehouse-ops-scan-form {
-  align-items: flex-end;
+  align-items: center;
+}
+
+.fbo-packing-scan-title {
+  margin: 0;
+  flex: 0 0 auto;
+  align-self: center;
+  white-space: nowrap;
 }
 
 .fbo-packing-scan-row > .form-control {
-  flex: 1 1 360px;
-  width: 100%;
-  min-width: 200px;
-  max-width: 420px;
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 0;
+  max-width: none;
   height: auto;
 }
 
@@ -1077,6 +1085,17 @@
   margin: 0;
 }
 
+.fbo-express-mode .fbo-express-purchase {
+  flex: 1 1 360px;
+  max-width: 520px;
+  min-width: 240px;
+}
+
+.fbo-express-purchase-error {
+  flex: 1 0 100%;
+  margin: 0;
+}
+
 .fbo-express-mode .fbo-packing-hint {
   flex: 1 1 280px;
   margin: 0 0 6px;
@@ -1095,6 +1114,12 @@
   margin: 16px 0 10px;
 }
 
+.fbo-packing-scan-row .fbo-packing-scan-title {
+  margin: 0;
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
 .fbo-packing-items-head {
   display: flex;
   align-items: center;
@@ -1104,6 +1129,41 @@
 }
 
 .fbo-packing-items-head .fbo-packing-section-title {
+  margin: 0;
+}
+
+.fbo-packing-cargo-head {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  column-gap: 12px;
+  row-gap: 4px;
+  margin: 0 0 10px;
+}
+
+.fbo-packing-cargo-head > .fbo-packing-section-title {
+  grid-column: 1;
+  grid-row: 1;
+  margin: 0;
+  white-space: nowrap;
+}
+
+.fbo-packing-cargo-head > .fbo-packing-scan,
+.fbo-packing-cargo-head .barcode-scan-field {
+  display: contents;
+}
+
+.fbo-packing-cargo-head .fbo-packing-scan-row {
+  grid-column: 2;
+  grid-row: 1;
+  min-width: 0;
+  margin: 0;
+}
+
+.fbo-packing-cargo-head .warehouse-ops-hint,
+.fbo-packing-cargo-head .fbo-packing-hint {
+  grid-column: 1 / -1;
+  grid-row: 2;
   margin: 0;
 }
 
@@ -1757,9 +1817,38 @@
 .fbo-packing-work {
   display: grid;
   grid-template-columns: minmax(0, 0.85fr) minmax(360px, 1.15fr);
-  gap: 16px 20px;
+  grid-template-rows: auto auto;
+  column-gap: 20px;
+  row-gap: 10px;
   align-items: start;
   margin-top: 4px;
+}
+
+.fbo-packing-work__cargo,
+.fbo-packing-work__items {
+  display: grid;
+  grid-template-rows: subgrid;
+  grid-row: 1 / span 2;
+  align-items: start;
+}
+
+.fbo-packing-work__items > .fbo-packing-items-head {
+  margin: 0;
+}
+
+.fbo-packing-work__cargo .barcode-scan-field,
+.fbo-packing-work__cargo .warehouse-ops-scan-form {
+  margin: 0;
+}
+
+.fbo-packing-work__items .fbo-packing-items-category .form-select,
+.fbo-packing-work__items .fbo-packing-items-search {
+  height: 38px;
+  min-height: 38px;
+}
+
+.fbo-packing-work__items > .table-responsive > .table {
+  margin-top: 0;
 }
 
 .fbo-packing-work__cargo,
@@ -1770,6 +1859,22 @@
 @media (max-width: 1100px) {
   .fbo-packing-work {
     grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: none;
+    row-gap: 16px;
+  }
+
+  .fbo-packing-work__cargo,
+  .fbo-packing-work__items {
+    display: block;
+    grid-row: auto;
+  }
+
+  .fbo-packing-work__cargo-body {
+    margin-top: 10px;
+  }
+
+  .fbo-packing-work__items > .fbo-packing-items-head {
+    margin-bottom: 10px;
   }
 }
 
@@ -1823,10 +1928,25 @@
 .fbo-cargo-card__title {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 8px;
-  flex: 1;
-  min-width: 120px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.fbo-cargo-card__title > strong {
+  flex: 0 0 17ch;
+  width: 17ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.fbo-cargo-card__head--open .fbo-cargo-card__title > strong {
+  flex: 0 0 auto;
+  width: auto;
+  max-width: 17ch;
 }
 
 .fbo-cargo-card__summary {
@@ -1835,6 +1955,97 @@
   gap: 14px;
   white-space: nowrap;
   color: #0f172a;
+}
+
+.fbo-cargo-card__summary:has(.fbo-cargo-card__stat) {
+  display: grid;
+  grid-template-columns: 5.2ch 6.6ch 6.8ch;
+  column-gap: 12px;
+  justify-items: end;
+  flex: 0 0 auto;
+}
+
+.fbo-cargo-card__date {
+  flex: 0 0 11ch;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.fbo-cargo-card__head--open {
+  column-gap: 8px;
+}
+
+.fbo-cargo-card__head--open .fbo-cargo-card__title {
+  flex: 0 0 auto;
+}
+
+.fbo-cargo-card__head--open .fbo-cargo-kind {
+  margin-left: auto;
+}
+
+.fbo-cargo-card__head--open .fbo-cargo-card__scan {
+  flex: 0 0 260px;
+  width: 260px;
+  min-width: 0;
+  max-width: 260px;
+  margin-left: -2px;
+}
+
+.fbo-cargo-card__scan {
+  flex: 0 0 260px;
+  width: 260px;
+  min-width: 0;
+  max-width: 260px;
+}
+
+.fbo-cargo-card__scan .barcode-scan-field,
+.fbo-cargo-card__scan .fbo-cargo-card__scan-form.warehouse-ops-scan-form {
+  margin: 0;
+  width: 100%;
+}
+
+.fbo-cargo-card__scan-form {
+  display: flex;
+  align-items: center;
+}
+
+.fbo-cargo-card__scan .form-control {
+  width: 100%;
+  min-width: 0;
+  max-width: none;
+  height: 32px;
+}
+
+.fbo-cargo-card__total {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin: 8px -12px -8px;
+  padding: 8px 12px;
+  background: var(--primary-50, #e8f8f0);
+  border-top: 1px solid color-mix(in srgb, var(--brand, #1faa6e) 25%, transparent);
+  border-radius: 0 0 7px 7px;
+}
+
+.fbo-cargo-card__total .fbo-cargo-card__date {
+  flex: 0 0 auto;
+  width: auto;
+  text-align: center;
+}
+
+.fbo-cargo-card__total-measure {
+  display: inline-flex;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: 16px;
+  font-variant-numeric: tabular-nums;
+}
+
+.fbo-cargo-card__total-label {
+  font-weight: 700;
+  font-size: 13px;
 }
 
 .fbo-cargo-card__stat {
@@ -1860,7 +2071,7 @@
 }
 
 .fbo-cargo-card__body {
-  padding: 8px 12px 12px;
+  padding: 8px 12px 8px;
 }
 
 .fbo-cargo-card__select {
@@ -1879,14 +2090,82 @@
   font-size: 13px;
 }
 
-.fbo-cargo-items-table {
+.fbo-cargo-card__body .fbo-cargo-items-table {
   font-size: 13px;
+  margin: 0;
+  width: 100%;
+  table-layout: fixed;
+}
+
+.fbo-cargo-items-table__col-sku { width: 10rem; }
+.fbo-cargo-items-table__col-qty { width: 5.4rem; }
+.fbo-cargo-items-table__col-place { width: 12.5rem; }
+.fbo-cargo-items-table__col-expiry { width: 9.6rem; }
+.fbo-cargo-items-table__col-measure { width: 5.5rem; }
+
+.fbo-cargo-card__body .fbo-cargo-items-table th,
+.fbo-cargo-card__body .fbo-cargo-items-table td {
+  padding-left: 6px;
+  padding-right: 6px;
+}
+
+.fbo-cargo-qty-align {
+  display: inline-flex;
+  align-items: baseline;
+  justify-content: center;
+  min-width: 100%;
+  font-variant-numeric: tabular-nums;
+}
+
+.fbo-cargo-items-table__qty-unit {
+  display: inline-block;
+  width: 1.7em;
+  margin-left: 0.3em;
+  text-align: left;
+  font-size: 12px;
+  font-weight: 600;
+  color: #64748b;
+}
+
+.fbo-cargo-items-table__qty-unit--ghost {
+  visibility: hidden;
+}
+
+.fbo-cargo-items-table__total td {
+  background: var(--primary-50, #e8f8f0);
+  border-bottom: none;
+  font-weight: 600;
+}
+
+.fbo-cargo-items-table__total-when {
+  text-align: center;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.fbo-cargo-card--active .fbo-cargo-items-table tbody tr.fbo-cargo-items-table__match > td {
+  background: #fff4cc;
+}
+
+.fbo-cargo-card--active .fbo-cargo-items-table tbody tr.fbo-cargo-items-table__match:hover > td {
+  background: #ffe8a3;
 }
 
 .fbo-cargo-items-table__name {
-  max-width: 12rem;
+  width: auto;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fbo-cargo-items-table__sku {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fbo-cargo-items-table th:not(.fbo-cargo-items-table__name),
+.fbo-cargo-items-table td:not(.fbo-cargo-items-table__name) {
   white-space: nowrap;
 }
 
@@ -1897,8 +2176,24 @@
   white-space: nowrap;
 }
 
+.fbo-cargo-items-table__expiry {
+  line-height: 1.15;
+  text-align: center;
+  white-space: normal;
+}
+
+.fbo-cargo-items-table__expiry-cell {
+  overflow: hidden;
+  padding-left: 4px;
+  padding-right: 4px;
+}
+
+.fbo-cargo-items-table__expiry-cell .fbo-cargo-line-meta--inline {
+  width: 100%;
+  max-width: 100%;
+}
+
 .fbo-cargo-items-table__measure {
-  width: 1%;
   white-space: nowrap;
   vertical-align: middle;
 }
@@ -1909,20 +2204,46 @@
   line-height: 1.3;
 }
 
+.fbo-cargo-items-table__measure--row span {
+  display: inline;
+}
+
+.fbo-cargo-items-table__measure--row span + span {
+  margin-left: 0.75em;
+}
+
+.fbo-cargo-items-table__total .fbo-cargo-items-table__measure--row {
+  position: relative;
+  overflow: visible;
+}
+
+.fbo-cargo-items-table__total-values {
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  white-space: nowrap;
+}
+
 .fbo-cargo-items-table__meta {
-  width: 1%;
   white-space: nowrap;
   vertical-align: middle;
 }
 
 .fbo-cargo-items-table__meta .fbo-cargo-line-meta--inline {
   margin: 0;
-  width: max-content;
+  width: auto;
 }
 
-.fbo-cargo-items-table__meta > .badge + .fbo-cargo-line-meta--inline,
-.fbo-placement-kind + .fbo-cargo-line-meta--inline {
-  margin-top: 4px;
+.fbo-placement-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.fbo-placement-row .fbo-cargo-line-meta--inline {
+  margin: 0;
+  width: auto;
 }
 
 .fbo-packed-cell {
@@ -2075,6 +2396,10 @@
 }
 
 .fbo-supply-qty-cell__packed-part {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.25em;
   padding: 0;
   font-weight: 600;
   cursor: default;
@@ -2169,17 +2494,22 @@
 }
 
 .fbo-cargo-line-meta--inline input[type='text'] {
-  width: 6.75rem;
-  max-width: 6.75rem;
+  flex: 0 0 auto;
+  box-sizing: border-box;
+  width: 8.05ch;
   min-width: 0;
+  max-width: 8.05ch;
+  padding-left: 0.28rem;
+  padding-right: 0.28rem;
 }
 
 .fbo-cargo-line-meta--inline input[type='date'] {
-  width: 7.35rem;
-  min-width: 7.35rem;
-  max-width: 7.35rem;
-  padding-left: 0.3rem;
-  padding-right: 0.15rem;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  padding-left: 0.35rem;
+  padding-right: 0.2rem;
 }
 
 .fbo-cargo-line-meta--inline input[type='date']::-webkit-datetime-edit,
@@ -2189,7 +2519,7 @@
 }
 
 .fbo-cargo-line-meta--inline input[type='date']::-webkit-calendar-picker-indicator {
-  margin: 0;
+  margin: 0 0.05rem 0 0.1rem;
   padding: 0;
 }
 
@@ -2537,11 +2867,6 @@
   padding: 0;
 }
 
-.fbo-cargo-kind__label {
-  font-size: 13px;
-  color: #64748b;
-}
-
 .fbo-cargo-kind__tare {
   display: flex;
   align-items: center;
@@ -2682,7 +3007,7 @@
 
 .fbo-express-columns {
   display: grid;
-  grid-template-columns: minmax(0, 1.35fr) minmax(280px, 0.75fr);
+  grid-template-columns: minmax(0, 1fr) minmax(360px, 1.2fr);
   gap: 16px 20px;
   align-items: start;
   margin-top: 4px;

@@ -57,6 +57,7 @@ export function FboCargoContentMeta({
             className="form-control form-control-sm"
             value={zone}
             disabled={saving}
+            size={8}
             placeholder="Код зоны"
             title="Код зоны для выгрузки Ozon"
             onChange={(e) => setZone(e.target.value)}

@@ -1130,6 +1130,14 @@ export function FboSupplyDetail() {
           Упаковка
           {packing?.cargoUnits?.length ? ` (${packing.cargoUnits.length})` : ''}
         </button>
+        <button
+          type="button"
+          role="tab"
+          className={`fbo-detail-tab${activeTab === 'express' ? ' active' : ''}`}
+          onClick={() => setActiveTab('express')}
+        >
+          Экспресс
+        </button>
         {['shipped', 'closed', 'return', 'packing', 'ready_for_supply'].includes(
           supply?.status
         ) ? (
@@ -1142,14 +1150,6 @@ export function FboSupplyDetail() {
             Возврат
           </button>
         ) : null}
-        <button
-          type="button"
-          role="tab"
-          className={`fbo-detail-tab${activeTab === 'express' ? ' active' : ''}`}
-          onClick={() => setActiveTab('express')}
-        >
-          Экспресс
-        </button>
       </div>
 
       {activeTab === 'collect' ? (
