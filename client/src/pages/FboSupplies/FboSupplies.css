@@ -236,6 +236,12 @@
   border-bottom: none;
 }
 
+.fbo-supply-head-meta {
+  font-size: 0.82em;
+  font-weight: 500;
+  color: #64748b;
+}
+
 .fbo-supplies-toolbar {
   display: flex;
   flex-wrap: wrap;

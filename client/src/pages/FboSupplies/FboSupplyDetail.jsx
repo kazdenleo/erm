@@ -915,7 +915,16 @@ export function FboSupplyDetail() {
             {supply.externalShipmentNumber
               ? `Поставка FBO · ${supply.externalShipmentNumber}`
               : `Поставка FBO № ${supply.id}`}
-            {supply.placementCluster ? ` · ${supply.placementCluster}` : ''}
+            {String(supply.marketplaceWarehouseName || '').trim() ? (
+              <span className="fbo-supply-head-meta" title="Склад маркетплейса">
+                {` · ${String(supply.marketplaceWarehouseName).trim()}`}
+              </span>
+            ) : null}
+            {String(supply.placementCluster || '').trim() ? (
+              <span className="fbo-supply-head-meta" title="Кластер размещения">
+                {` · ${String(supply.placementCluster).trim()}`}
+              </span>
+            ) : null}
           </span>
           <FboSupplyStatusSelect
             status={supply.status}

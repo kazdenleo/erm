@@ -163,8 +163,8 @@ export function FboSupplyProgress({ row, norms, reserveLoading = false, part = '
         model.receiptPending
           ? 'Считаем наличие на складе…'
           : model.showReceipt
-            ? `Выполнено ${model.overallPct}% (приёмка = нал. / сборка / упаковка)`
-            : `Выполнено ${model.overallPct}% (сборка / упаковка)`
+            ? `Выполнено ${model.overallPct}% (принято = нал. / собрано / упаковано)`
+            : `Выполнено ${model.overallPct}% (собрано / упаковано)`
       }
     >
       {showOverall ? (
@@ -200,7 +200,7 @@ export function FboSupplyProgress({ row, norms, reserveLoading = false, part = '
       ) : null}
       {showStages && model.showReceipt ? (
         <StageRow
-          label="Приёмка"
+          label="Принято"
           pct={model.receiptPct}
           done={model.received}
           total={model.qty}
@@ -208,10 +208,10 @@ export function FboSupplyProgress({ row, norms, reserveLoading = false, part = '
         />
       ) : null}
       {showStages ? (
-        <StageRow label="Сборка" pct={model.collectPct} done={model.collected} total={model.qty} />
+        <StageRow label="Собрано" pct={model.collectPct} done={model.collected} total={model.qty} />
       ) : null}
       {showStages ? (
-        <StageRow label="Упаковка" pct={model.packPct} done={model.packed} total={model.qty} />
+        <StageRow label="Упаковано" pct={model.packPct} done={model.packed} total={model.qty} />
       ) : null}
     </div>
   );
