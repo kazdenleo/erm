@@ -201,6 +201,73 @@ function ozonSubjectHasProductName(subject, skuOrOffer) {
   return Boolean(sku ? subjectStr.toLowerCase() !== sku.toLowerCase() : subjectStr.length > 3);
 }
 
+async function lookupCatalogNamesBySkus(skus) {
+  const keys = [...new Set((skus || []).map((s) => String(s || '').trim()).filter(Boolean))];
+  if (!keys.length) return new Map();
+  const upper = keys.map((s) => s.toUpperCase());
+  try {
+    const result = await query(
+      `SELECT key, name
+       FROM (
+         SELECT UPPER(TRIM(p.sku)) AS key, p.name, p.updated_at, p.id
+         FROM products p
+         WHERE UPPER(TRIM(p.sku)) = ANY($1::text[])
+         UNION ALL
+         SELECT UPPER(TRIM(ps.sku)) AS key, p.name, p.updated_at, p.id
+         FROM product_skus ps
+         JOIN products p ON p.id = ps.product_id
+         WHERE UPPER(TRIM(ps.sku)) = ANY($1::text[])
+       ) t
+       ORDER BY key, updated_at DESC NULLS LAST, id DESC`,
+      [upper]
+    );
+    const map = new Map();
+    for (const row of result.rows || []) {
+      const key = String(row.key || '').trim();
+      if (!key || map.has(key)) continue;
+      const name = row.name != null ? String(row.name).trim() : '';
+      if (name) map.set(key, name);
+    }
+    return map;
+  } catch (e) {
+    logger.warn('[MarketplaceQuestions] catalog name lookup failed', { error: e?.message || String(e) });
+    return new Map();
+  }
+}
+
+function yandexQuestionOffer(row) {
+  return String(row?.sku_or_offer ?? row?.skuOrOffer ?? '').trim();
+}
+
+function yandexSubjectNeedsCatalogName(row) {
+  const offer = yandexQuestionOffer(row);
+  if (!offer) return false;
+  const subject = String(row?.subject ?? '').trim();
+  if (!subject) return true;
+  return subject.toLowerCase() === offer.toLowerCase();
+}
+
+function applyYandexCatalogName(row, nameBySku) {
+  if (!row) return row;
+  const mp = String(row.marketplace || '').toLowerCase();
+  if (mp !== 'yandex' && mp !== 'ym') return row;
+  if (!yandexSubjectNeedsCatalogName(row)) return row;
+  const offer = yandexQuestionOffer(row);
+  const rawName = nameBySku.get(offer.toUpperCase());
+  if (!rawName) return row;
+  const clean = stripLeadingArticleFromName(offer, rawName);
+  if (!clean || clean.toLowerCase() === offer.toLowerCase()) return row;
+  row.subject = `${offer} — ${clean}`;
+  return row;
+}
+
+async function enrichYandexQuestionFromCatalog(row) {
+  if (!row || String(row.marketplace || '').toLowerCase() !== 'yandex') return row;
+  if (!yandexSubjectNeedsCatalogName(row)) return row;
+  const names = await lookupCatalogNamesBySkus([yandexQuestionOffer(row)]);
+  return applyYandexCatalogName(row, names);
+}
+
 function buildOzonQuestionSubject(offerId, name) {
   const art = offerId != null ? String(offerId).trim() : '';
   const cleanName = stripLeadingArticleFromName(art, name);
@@ -1011,7 +1078,7 @@ async function syncYandex(profileId, _organizationId = null) {
       for (const q of questions) {
         // Ответы подтягиваем при открытии ветки — иначе sync (6 окон × N вопросов × страницы)
         // легко уходит за nginx ~60s и рвёт авто-синк на странице «Вопросы».
-        const row = mapYandexQuestion(q, profileId);
+        const row = await enrichYandexQuestionFromCatalog(mapYandexQuestion(q, profileId));
         if (!row) continue;
         if (!rowNeedsSellerReply(row)) continue;
         externalIds.push(row.external_id);
@@ -1253,12 +1320,19 @@ export async function listMarketplaceQuestions(profileId, query = {}) {
   const marketplace = query.marketplace != null ? String(query.marketplace).trim() : null;
   const limit = query.limit != null ? Number(query.limit) : 200;
   const offset = query.offset != null ? Number(query.offset) : 0;
-  return await marketplaceQuestionsRepo.findByProfile(profileId, {
+  const rows = await marketplaceQuestionsRepo.findByProfile(profileId, {
     marketplace: marketplace && marketplace !== 'all' ? marketplace : null,
     limit: Number.isFinite(limit) ? limit : 200,
     offset: Number.isFinite(offset) ? offset : 0,
     answered: parseAnsweredFilter(query),
   });
+  const offers = rows
+    .filter((row) => String(row?.marketplace || '').toLowerCase() === 'yandex' && yandexSubjectNeedsCatalogName(row))
+    .map((row) => yandexQuestionOffer(row));
+  if (!offers.length) return rows;
+  const names = await lookupCatalogNamesBySkus(offers);
+  for (const row of rows) applyYandexCatalogName(row, names);
+  return rows;
 }
 
 async function fetchWbQuestionPayload(profileId, externalId, _organizationId = null) {
@@ -1314,7 +1388,7 @@ async function refreshQuestionRowFromMarketplace(profileId, row, organizationId 
     const questionId = Number(String(qid).trim());
     if (!Number.isFinite(questionId) || questionId < 1) return null;
     const enrichedRaw = await enrichYandexQuestionWithAnswers(profileId, raw, questionId);
-    return mapYandexQuestion(enrichedRaw, profileId);
+    return enrichYandexQuestionFromCatalog(mapYandexQuestion(enrichedRaw, profileId));
   }
   if (mp === 'ozon') {
     const raw = row.raw_payload && typeof row.raw_payload === 'object' ? row.raw_payload : {};
@@ -1894,7 +1968,79 @@ async function submitAnswerYandex(profileId, row, text, _organizationId = null) 
   } catch {
     json = {};
   }
+  if (String(json?.status || '').toUpperCase() === 'ERROR') {
+    const msg = json?.errors?.[0]?.message || 'Яндекс.Маркет отклонил ответ';
+    const err = new Error(msg);
+    err.statusCode = 400;
+    throw err;
+  }
+  if (body.operationType === 'CREATE') {
+    await assertYandexAnswerPublished({
+      apiKey,
+      businessId,
+      agent,
+      questionId,
+      entityId: json?.result?.entity?.id,
+      text,
+    });
+  }
   return json;
+}
+
+async function fetchYandexQuestionAnswers(apiKey, businessId, agent, questionId) {
+  const qs = new URLSearchParams();
+  qs.set('limit', '50');
+  const url = `https://api.partner.market.yandex.ru/v1/businesses/${businessId}/goods-questions/answers?${qs.toString()}`;
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: {
+      'Api-Key': apiKey,
+      Accept: 'application/json',
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ questionId: Number(questionId) }),
+    signal: AbortSignal.timeout(12000),
+    ...(agent && { agent }),
+  });
+  const text = await response.text();
+  if (!response.ok) return [];
+  try {
+    const json = JSON.parse(text);
+    const answers = json?.result?.answers ?? json?.answers ?? [];
+    return Array.isArray(answers) ? answers : [];
+  } catch {
+    return [];
+  }
+}
+
+async function assertYandexAnswerPublished({ apiKey, businessId, agent, questionId, entityId, text }) {
+  const wantId = entityId != null ? String(entityId) : '';
+  const wantText = String(text || '').trim();
+  const hidden = new Set(['BANNED', 'REJECTED', 'DELETED', 'BLOCKED', 'DECLINED', 'FAILED']);
+  for (let attempt = 0; attempt < 6; attempt += 1) {
+    if (attempt > 0) await sleep(1500);
+    const answers = await fetchYandexQuestionAnswers(apiKey, businessId, agent, questionId);
+    const hit = answers.find((answer) => {
+      const id = answer?.id != null ? String(answer.id) : '';
+      const body = String(answer?.text ?? answer?.body ?? '').trim();
+      return (wantId && id === wantId) || (wantText && body === wantText);
+    });
+    if (!hit) continue;
+    const status = String(hit.status || '').toUpperCase();
+    if (!status || status === 'PUBLISHED') return;
+    if (hidden.has(status)) {
+      const err = new Error(
+        `Яндекс Маркет не опубликовал ответ (${status}). Измените текст и отправьте снова.`
+      );
+      err.statusCode = 400;
+      throw err;
+    }
+  }
+  const err = new Error(
+    'Яндекс Маркет принял ответ, но не показал его у вопроса. Вопрос останется в списке — ответьте в кабинете Маркета или отправьте другой текст.'
+  );
+  err.statusCode = 502;
+  throw err;
 }
 
 /**

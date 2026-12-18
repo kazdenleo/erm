@@ -8,6 +8,8 @@ const OZON_CARGO_ERROR_REASON_RU = {
   SUPPLY_IS_NOT_EDITABLE:
     'Поставку в Ozon уже нельзя менять — грузоместа создавайте в личном кабинете.',
   CARGO_ALREADY_EXISTS: 'Такое грузоместо уже есть в Ozon.',
+  CARGOES_NOT_FOUND:
+    'Ozon не нашёл эти грузоместа для этикеток. Нажмите «Подтянуть из Ozon» и повторите печать.',
   SUPPLY_NOT_FOUND: 'Поставка не найдена в Ozon.',
   SUPPLY_DOES_NOT_BELONG_TO_THE_CONTRACTOR:
     'Заявка на поставку не принадлежит этой организации в Ozon.',

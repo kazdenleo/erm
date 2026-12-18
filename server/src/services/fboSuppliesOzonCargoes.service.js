@@ -686,7 +686,9 @@ class FboSuppliesOzonCargoesService {
       .map(String);
 
     let ozonAfter = ozonBefore;
-    if (newCargoIds.length < qty) {
+    const uniqueNewCargoIds = new Set(newCargoIds);
+    // Схлопнутые длинные cargo_id (или один cargo_id на все короба) — берём список из supplies/get.
+    if (newCargoIds.length < qty || uniqueNewCargoIds.size < qty) {
       invalidateOzonSuppliesGetCache(ozonSupplyId, ozonApiOpts);
       ozonAfter = await fetchOzonSupplyCargoes(ozonSupplyId, ozonApiOpts, {
         bypassCache: true,

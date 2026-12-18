@@ -17,7 +17,7 @@ import './LabelConstructor.css';
 
 const ELEMENT_TYPES = [
   { type: 'name', label: 'Название товара' },
-  { type: 'sku', label: 'SKU (артикул)' },
+  { type: 'sku', label: 'Артикул' },
   { type: 'barcode', label: 'Штрихкод' },
   { type: 'kit_components', label: 'Комплектующие (только комплект)' },
   { type: 'attribute', label: 'Атрибут карточки' },
@@ -26,7 +26,7 @@ const ELEMENT_TYPES = [
 
 const PACKAGING_ELEMENT_TYPES = [
   { type: 'name', label: 'Название товара' },
-  { type: 'sku', label: 'Артикул (SKU)' },
+  { type: 'sku', label: 'Артикул' },
   { type: 'barcode', label: 'ШК упаковки' },
   { type: 'units_per_box', label: 'Шт. в упаковке' },
 ];
@@ -37,7 +37,7 @@ const CELL_ELEMENT_TYPES = [
   { type: 'warehouse', label: 'Склад' },
   { type: 'barcode', label: 'Штрихкод ячейки' },
   { type: 'name', label: 'Название товара' },
-  { type: 'sku', label: 'SKU (артикул)' },
+  { type: 'sku', label: 'Артикул' },
 ];
 
 const CELL_ELEMENT_TYPE_SET = new Set(CELL_ELEMENT_TYPES.map((t) => t.type));
@@ -156,7 +156,6 @@ function defaultElements(form) {
   const innerW = innerLabelWidthMm(form);
   return [
     { id: 'name', type: 'name', enabled: true, fontSize: 11, bold: true },
-    { id: 'sku', type: 'sku', enabled: true, fontSize: 9 },
     {
       id: 'barcode',
       type: 'barcode',
@@ -166,6 +165,7 @@ function defaultElements(form) {
       showText: true,
       textFontSize: 8,
     },
+    { id: 'sku', type: 'sku', enabled: true, fontSize: 9 },
   ];
 }
 
@@ -248,11 +248,23 @@ function normalizeTemplate(data, { packaging = false, cell = false } = {}) {
   const rawElements = hasElementsList
     ? clampElementsForSave(d.elements, { packaging, cell })
     : fallback;
-  const elements = cell ? sanitizeCellElements(rawElements) : rawElements;
+  const elements = cell
+    ? sanitizeCellElements(rawElements)
+    : packaging
+      ? rawElements
+      : placeProductSkuLast(rawElements);
   return {
     ...base,
     elements: cell && elements.length === 0 ? fallback : elements,
   };
+}
+
+/** На товарной этикетке артикул всегда после остальных полей. */
+function placeProductSkuLast(elements) {
+  const list = elements || [];
+  const sku = list.filter((el) => el?.type === 'sku');
+  if (!sku.length) return list;
+  return [...list.filter((el) => el?.type !== 'sku'), ...sku];
 }
 
 function hasElementType(elements, type) {
@@ -872,10 +884,13 @@ export function LabelConstructor() {
   };
 
   const appendElement = (element) => {
-    setForm((prev) => ({
-      ...prev,
-      elements: [...(prev.elements || []), element],
-    }));
+    setForm((prev) => {
+      const elements = [...(prev.elements || []), element];
+      return {
+        ...prev,
+        elements: !isPackaging && !isCell ? placeProductSkuLast(elements) : elements,
+      };
+    });
   };
 
   const addNameElement = () => {
@@ -962,7 +977,10 @@ export function LabelConstructor() {
       }
       const [item] = elements.splice(fromIndex, 1);
       elements.splice(toIndex, 0, item);
-      return { ...prev, elements };
+      return {
+        ...prev,
+        elements: !isPackaging && !isCell ? placeProductSkuLast(elements) : elements,
+      };
     });
   };
 
@@ -1343,7 +1361,7 @@ export function LabelConstructor() {
               <p className="label-constructor-hint" style={{ marginTop: 8 }}>
                 {isCell
                   ? '«Между строками» — интервал между полями (адрес, расшифровка, склад, штрихкод) и внутри длинного текста.'
-                  : '«Между строками» — интервал внутри перенесённого текста (название, атрибуты) и отступ между полями (название, SKU, штрихкод). Для проверки переноса выберите товар с длинным названием или увеличьте шрифт названия.'}
+                  : '«Между строками» — интервал внутри перенесённого текста (название, атрибуты) и отступ между полями (название, штрихкод, артикул). Артикул печатается внизу этикетки, после остальных полей.'}
               </p>
             </fieldset>
 
@@ -1635,7 +1653,7 @@ export function LabelConstructor() {
                 ) : null}
                 {!hasElementType(form.elements, 'sku') ? (
                   <button type="button" className="btn btn-secondary btn-sm" onClick={addSkuElement}>
-                    + {isPackaging ? 'Артикул' : 'SKU'}
+                    + Артикул
                   </button>
                 ) : null}
                 {!hasElementType(form.elements, 'barcode') ? (

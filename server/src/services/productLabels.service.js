@@ -172,6 +172,8 @@ function tokenizeWrapUnits(text) {
 }
 
 const MAX_WORD_LEN_WITHOUT_CHAR_BREAK = 14;
+/** На товарной этикетке название не длиннее двух строк — остальное обрезается. */
+const PRODUCT_NAME_MAX_LINES = 2;
 
 function wrapTextLines(text, maxWidthPx, fontSize, bold = false) {
   const raw = String(text || '').trim();
@@ -283,7 +285,11 @@ function estimateElementMinHeight(el, ctx) {
     if (!name) return 0;
     const fs = resolveFontSizePx(el.fontSize, mmToPx, isCell ? 96 : isPackaging ? 48 : 24);
     const lines = wrapTextLines(name, innerW, fs, Boolean(el.bold));
-    return textBlockHeight(Math.max(1, lines.length), fs, lineGapPx) + gap;
+    const lineCount =
+      !isCell && !isPackaging
+        ? Math.min(PRODUCT_NAME_MAX_LINES, Math.max(1, lines.length))
+        : Math.max(1, lines.length);
+    return textBlockHeight(lineCount, fs, lineGapPx) + gap;
   }
 
   if (el.type === 'sku') {
@@ -381,6 +387,7 @@ function appendWrappedTextSvg(blocks, {
   maxY,
   lineGapPx = 0,
   textAnchor = 'start',
+  maxLines: maxLinesCap = null,
 }) {
   const bold = fontWeight === 'bold';
   const allLines = wrapTextLines(text, maxWidthPx, fontSize, bold);
@@ -398,7 +405,9 @@ function appendWrappedTextSvg(blocks, {
 
   if (firstBaseline > maxY) return y;
 
-  const maxLines = maxTextLinesForHeight(y, maxY, fontSize, lineGapPx);
+  const heightLines = maxTextLinesForHeight(y, maxY, fontSize, lineGapPx);
+  const maxLines =
+    maxLinesCap != null ? Math.min(heightLines, Math.max(1, maxLinesCap)) : heightLines;
   let lines = allLines.slice(0, maxLines);
   if (allLines.length > lines.length && lines.length > 0) {
     lines = [...lines.slice(0, -1), trimLineWithEllipsis(lines[lines.length - 1], maxWidthPx, fontSize, bold)];
@@ -450,8 +459,8 @@ function parseSize(template) {
 export function defaultLabelElements() {
   return [
     { id: 'name', type: 'name', enabled: true, fontSize: 11, bold: true },
-    { id: 'sku', type: 'sku', enabled: true, fontSize: 9 },
     { id: 'barcode', type: 'barcode', enabled: true, widthMm: 54, heightMm: 14, showText: true, textFontSize: 8 },
+    { id: 'sku', type: 'sku', enabled: true, fontSize: 9 },
   ];
 }
 
@@ -539,20 +548,39 @@ function normalizeElements(elements) {
 }
 
 /**
- * SKU и штрихкод рисуем раньше названия/состава — иначе длинное имя комплекта
- * съедает высоту 58×40 и ШК пропадает (в т.ч. TG-5101 / комплекты).
+ * Штрихкод раньше длинного текста, иначе имя комплекта съедает 58×40 и ШК пропадает.
+ * Артикул — всегда внизу, после остальных полей.
  */
 function orderElementsForLabelLayout(elements) {
   const list = normalizeElements(elements);
-  const sku = [];
   const barcode = [];
+  const sku = [];
   const rest = [];
   for (const el of list) {
-    if (el.type === 'sku') sku.push(el);
-    else if (el.type === 'barcode') barcode.push(el);
+    if (el.type === 'barcode') barcode.push(el);
+    else if (el.type === 'sku') sku.push(el);
     else rest.push(el);
   }
-  return [...sku, ...barcode, ...rest];
+  return [...barcode, ...rest, ...sku];
+}
+
+/** Длинный текст не должен забирать высоту у штрихкода и артикула под ним. */
+function isFlexibleLabelElement(el) {
+  return (
+    el?.type === 'name' ||
+    el?.type === 'kit_components' ||
+    el?.type === 'attribute' ||
+    el?.type === 'product_field'
+  );
+}
+
+function flexibleElementFloorPx(el, ctx) {
+  const fs = resolveFontSizePx(
+    el?.fontSize,
+    ctx.mmToPx,
+    ctx.isCell ? 96 : ctx.isPackaging ? 48 : el?.type === 'name' ? 24 : 20
+  );
+  return textBlockHeight(1, fs, ctx.lineGapPx) + ctx.blockGap;
 }
 
 async function loadAttributeNames(attributeIds) {
@@ -856,7 +884,9 @@ async function buildLabelSvg({
   const innerW = Math.max(10, widthPx - padL - padR);
   const elements = cell
     ? (Array.isArray(template.elements) ? template.elements : []).filter((el) => el && el.enabled !== false)
-    : orderElementsForLabelLayout(template.elements);
+    : packaging
+      ? normalizeElements(template.elements)
+      : orderElementsForLabelLayout(template.elements);
   const attrValues = product.attribute_values || product.attributeValues || {};
   const packagingBarcode = packaging?.barcode != null ? String(packaging.barcode).trim() : '';
   const packagingUnits = Math.floor(Number(packaging?.unitsPerBox ?? packaging?.units_per_box ?? 0));
@@ -896,7 +926,15 @@ async function buildLabelSvg({
     const el = elements[elIndex];
     if (y >= maxContentY) break;
 
-    const reservedBelow = reserveHeightBelow(elements, elIndex, layoutCtx);
+    // Длинное название оставляет место штрихкоду и артикулу, но само ужимается до одной строки,
+    // если ниже не хватает высоты.
+    const reservedRaw = reserveHeightBelow(elements, elIndex, layoutCtx);
+    const fullSelf = estimateElementMinHeight(el, layoutCtx);
+    const selfMin = isFlexibleLabelElement(el)
+      ? Math.min(fullSelf, flexibleElementFloorPx(el, layoutCtx))
+      : fullSelf;
+    const room = Math.max(0, maxContentY - y);
+    const reservedBelow = Math.min(reservedRaw, Math.max(0, room - selfMin));
     const slotMaxY = maxContentY - reservedBelow;
 
     if (cell && (el.type === 'code' || el.type === 'legend' || el.type === 'warehouse')) {
@@ -937,6 +975,9 @@ async function buildLabelSvg({
       const fs = resolveFontSizePx(el.fontSize, mmToPx, largeText ? 96 : 24);
       const name = String(product.name || product.mp_ozon_name || '').trim() || '—';
       const weight = el.bold ? 'bold' : 'normal';
+      const nameLineCap = largeText ? null : PRODUCT_NAME_MAX_LINES;
+      const nameMaxY =
+        nameLineCap != null ? y + textBlockHeight(nameLineCap, fs, lineGapPx) : Number.POSITIVE_INFINITY;
       y = appendWrappedTextSvg(blocks, {
         text: name,
         x: padL,
@@ -945,9 +986,10 @@ async function buildLabelSvg({
         fontWeight: weight,
         fill: '#000',
         maxWidthPx: innerW,
-        maxY: Math.max(y + fs, slotMaxY),
+        maxY: Math.min(Math.max(y + fs, slotMaxY), nameMaxY),
         lineGapPx,
         textAnchor: resolveTextAlign(el, 'left'),
+        maxLines: nameLineCap,
       });
       y += blockGap;
     } else if (el.type === 'sku') {
@@ -957,17 +999,17 @@ async function buildLabelSvg({
         (packaging ? String(product.name || '').trim() : '');
       if (sku && y < slotMaxY) {
         const weight = el.bold ? 'bold' : 'normal';
-        // Упаковка и ячейка — только значение; на товарной этикетке оставляем подпись «SKU:».
+        // Упаковка и ячейка — только значение; на товарной этикетке подпись «Артикул:».
         const plainSku = Boolean(packaging || cell);
         y = appendWrappedTextSvg(blocks, {
-          text: plainSku ? sku : `SKU: ${sku}`,
+          text: plainSku ? sku : `Артикул: ${sku}`,
           x: padL,
           y,
           fontSize: fs,
           fontWeight: weight,
           fill: plainSku ? '#000' : '#333',
           maxWidthPx: innerW,
-          maxY: slotMaxY,
+          maxY: Math.max(y + fs, slotMaxY),
           lineGapPx,
           textAnchor: resolveTextAlign(el, 'left'),
         });

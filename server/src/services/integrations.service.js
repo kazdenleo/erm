@@ -3880,7 +3880,8 @@ class IntegrationsService {
     const text = await response.text();
     if (!text) return {};
     try {
-      return JSON.parse(text);
+      const { parseOzonJson } = await import('../utils/ozonJsonId.js');
+      return parseOzonJson(text);
     } catch (_) {
       return { result: text };
     }

@@ -7,7 +7,7 @@ param(
   [string]$SetupPath = "C:\Users\kazde\catalog-scraper\dist\SborshikKatalogov-setup.exe",
   [string]$Version = "1.0.0",
   [switch]$Remote,
-  [string]$RemoteHost = "root@137.22.146.136",
+  [string]$RemoteHost = "mysell-new",
   [string]$RemoteDataDir = "/opt/erm/data/catalog-parser"
 )
 

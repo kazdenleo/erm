@@ -535,7 +535,7 @@ class FboSuppliesPackingService {
        JOIN fbo_supply_items i ON i.id = cc.fbo_supply_item_id
        LEFT JOIN products p ON p.id = i.product_id
        WHERE cu.fbo_supply_id = $1
-       ORDER BY cc.cargo_unit_id, cc.id`,
+       ORDER BY cc.cargo_unit_id, cc.updated_at DESC, cc.id DESC`,
       [supplyId]
     );
 

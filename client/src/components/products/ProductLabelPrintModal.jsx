@@ -54,7 +54,7 @@ export function ProductLabelPrintModal({
             <>
               <br />
               <span className="text-muted" style={{ fontSize: 13 }}>
-                SKU: {sku}
+                Артикул: {sku}
               </span>
             </>
           ) : null}

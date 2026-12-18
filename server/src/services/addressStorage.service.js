@@ -844,6 +844,73 @@ class AddressStorageService {
     }));
   }
 
+  /**
+   * Весь остаток товара на складе — только в закреплённой ячейке.
+   * Строки в других ячейках переносятся туда. Без закрепления ничего не делает.
+   */
+  async _consolidateToAssigned(db, warehouseId, productIds, { userId = null, note = null } = {}) {
+    const ids = [...new Set((Array.isArray(productIds) ? productIds : []).map(toPosInt).filter(Boolean))];
+    const wid = toPosInt(warehouseId);
+    if (!wid || !ids.length) return { products: 0, quantity: 0 };
+    const noteText = String(note || 'Сведение в закреплённую ячейку').slice(0, 300);
+    const r = await db.query(
+      `WITH stray AS (
+         SELECT pls.product_id, pls.location_id AS from_id, a.location_id AS to_id, pls.quantity
+         FROM product_location_stock pls
+         JOIN product_storage_assignments a
+           ON a.product_id = pls.product_id AND a.warehouse_id = pls.warehouse_id
+         WHERE pls.warehouse_id = $1
+           AND pls.product_id = ANY($2::bigint[])
+           AND pls.location_id <> a.location_id
+       ),
+       removed AS (
+         DELETE FROM product_location_stock pls
+         USING stray s
+         WHERE pls.product_id = s.product_id AND pls.location_id = s.from_id
+         RETURNING s.product_id, s.from_id, s.to_id, s.quantity
+       ),
+       added AS (
+         INSERT INTO product_location_stock (product_id, location_id, warehouse_id, quantity)
+         SELECT product_id, to_id, $1::bigint, SUM(quantity)::int
+         FROM removed
+         GROUP BY product_id, to_id
+         ON CONFLICT (product_id, location_id) DO UPDATE SET
+           quantity = product_location_stock.quantity + EXCLUDED.quantity,
+           updated_at = CURRENT_TIMESTAMP
+         RETURNING product_id
+       )
+       INSERT INTO storage_location_movements
+         (product_id, warehouse_id, from_location_id, to_location_id, quantity, kind, user_id, note)
+       SELECT product_id, $1::bigint, from_id, to_id, quantity, 'move', $3::bigint, $4
+       FROM removed
+       WHERE EXISTS (SELECT 1 FROM added)
+       RETURNING product_id, quantity`,
+      [wid, ids, userId, noteText]
+    );
+    const products = new Set(r.rows.map((row) => Number(row.product_id)));
+    return {
+      products: products.size,
+      quantity: r.rows.reduce((sum, row) => sum + (Number(row.quantity) || 0), 0),
+    };
+  }
+
+  async consolidateWarehouse(warehouseId, { userId = null } = {}) {
+    const wid = toPosInt(warehouseId);
+    if (!wid) return { products: 0, quantity: 0 };
+    const ids = await query(
+      `SELECT DISTINCT product_id FROM product_location_stock WHERE warehouse_id = $1`,
+      [wid]
+    );
+    const productIds = ids.rows.map((row) => Number(row.product_id));
+    if (!productIds.length) return { products: 0, quantity: 0 };
+    return transaction((client) =>
+      this._consolidateToAssigned(client, wid, productIds, {
+        userId,
+        note: 'Сведение в закреплённую ячейку',
+      })
+    );
+  }
+
   async assignProduct(warehouseId, productId, locationId, { profileId = null } = {}) {
     const p = await this.assertProductInProfile(productId, profileId);
     if (locationId == null || locationId === '') {
@@ -854,13 +921,18 @@ class AddressStorageService {
       return null;
     }
     const loc = await this.getLocation(warehouseId, locationId);
-    await query(
-      `INSERT INTO product_storage_assignments (product_id, warehouse_id, location_id, updated_at)
-       VALUES ($1, $2, $3, CURRENT_TIMESTAMP)
-       ON CONFLICT (product_id, warehouse_id) DO UPDATE SET
-         location_id = EXCLUDED.location_id, updated_at = CURRENT_TIMESTAMP`,
-      [productId, warehouseId, loc.id]
-    );
+    await transaction(async (client) => {
+      await client.query(
+        `INSERT INTO product_storage_assignments (product_id, warehouse_id, location_id, updated_at)
+         VALUES ($1, $2, $3, CURRENT_TIMESTAMP)
+         ON CONFLICT (product_id, warehouse_id) DO UPDATE SET
+           location_id = EXCLUDED.location_id, updated_at = CURRENT_TIMESTAMP`,
+        [productId, warehouseId, loc.id]
+      );
+      await this._consolidateToAssigned(client, warehouseId, [productId], {
+        note: 'Перенос в закреплённую ячейку',
+      });
+    });
     return loc;
   }
 
@@ -916,15 +988,20 @@ class AddressStorageService {
       }
     }
     if (pids.length) {
-      await query(
-        `INSERT INTO product_storage_assignments (product_id, warehouse_id, location_id, updated_at)
-         SELECT DISTINCT ON (t.pid) t.pid, $1::bigint, t.lid, CURRENT_TIMESTAMP
-         FROM unnest($2::bigint[], $3::bigint[]) WITH ORDINALITY AS t(pid, lid, ord)
-         ORDER BY t.pid, t.ord DESC
-         ON CONFLICT (product_id, warehouse_id) DO UPDATE SET
-           location_id = EXCLUDED.location_id, updated_at = CURRENT_TIMESTAMP`,
-        [warehouseId, pids, lids]
-      );
+      await transaction(async (client) => {
+        await client.query(
+          `INSERT INTO product_storage_assignments (product_id, warehouse_id, location_id, updated_at)
+           SELECT DISTINCT ON (t.pid) t.pid, $1::bigint, t.lid, CURRENT_TIMESTAMP
+           FROM unnest($2::bigint[], $3::bigint[]) WITH ORDINALITY AS t(pid, lid, ord)
+           ORDER BY t.pid, t.ord DESC
+           ON CONFLICT (product_id, warehouse_id) DO UPDATE SET
+             location_id = EXCLUDED.location_id, updated_at = CURRENT_TIMESTAMP`,
+          [warehouseId, pids, lids]
+        );
+        await this._consolidateToAssigned(client, warehouseId, pids, {
+          note: 'Перенос в закреплённую ячейку',
+        });
+      });
     }
     return { assigned: new Set(pids).size, errors: errors.slice(0, 200), errorsTotal: errors.length };
   }
@@ -1114,12 +1191,13 @@ class AddressStorageService {
       if (fromId && !locBy.has(fromId)) throw httpError('Ячейка «откуда» не найдена', 404);
       if (toId && !locBy.has(toId)) throw httpError('Ячейка «куда» не найдена', 404);
 
+      let have = 0;
       if (fromId) {
         const src = await client.query(
           `SELECT quantity FROM product_location_stock WHERE product_id = $1 AND location_id = $2 FOR UPDATE`,
           [productId, fromId]
         );
-        const have = Number(src.rows[0]?.quantity) || 0;
+        have = Number(src.rows[0]?.quantity) || 0;
         if (have < quantity) {
           throw httpError(`В ячейке ${locBy.get(fromId).code} только ${have} шт`, 409);
         }
@@ -1154,15 +1232,19 @@ class AddressStorageService {
       }
 
       if (fromId) {
-        await client.query(
-          `UPDATE product_location_stock SET quantity = quantity - $3, updated_at = CURRENT_TIMESTAMP
-           WHERE product_id = $1 AND location_id = $2`,
-          [productId, fromId, quantity]
-        );
-        await client.query(
-          `DELETE FROM product_location_stock WHERE product_id = $1 AND location_id = $2 AND quantity <= 0`,
-          [productId, fromId]
-        );
+        // quantity > 0: списание всей ячейки — удалить строку, а не обнулить.
+        if (have === quantity) {
+          await client.query(
+            `DELETE FROM product_location_stock WHERE product_id = $1 AND location_id = $2`,
+            [productId, fromId]
+          );
+        } else {
+          await client.query(
+            `UPDATE product_location_stock SET quantity = quantity - $3, updated_at = CURRENT_TIMESTAMP
+             WHERE product_id = $1 AND location_id = $2`,
+            [productId, fromId, quantity]
+          );
+        }
       }
       if (toId) {
         await client.query(
@@ -1187,6 +1269,19 @@ class AddressStorageService {
           body.note ? String(body.note).slice(0, 300) : null,
         ]
       );
+      if (toId) {
+        await client.query(
+          `INSERT INTO product_storage_assignments (product_id, warehouse_id, location_id, updated_at)
+           VALUES ($1, $2, $3, CURRENT_TIMESTAMP)
+           ON CONFLICT (product_id, warehouse_id) DO UPDATE SET
+             location_id = EXCLUDED.location_id, updated_at = CURRENT_TIMESTAMP`,
+          [productId, warehouseId, toId]
+        );
+        await this._consolidateToAssigned(client, warehouseId, [productId], {
+          userId,
+          note: 'Остаток в закреплённой ячейке',
+        });
+      }
       return {
         productId,
         quantity,
@@ -1225,6 +1320,10 @@ class AddressStorageService {
       if (!a.rows[0] || a.rows[0].is_active === false) return { placed: false, reason: 'no_assignment' };
       const locationId = Number(a.rows[0].location_id);
       const code = String(a.rows[0].code);
+      await this._consolidateToAssigned(db, wid, [pid], {
+        userId,
+        note: 'Сведение в закреплённую ячейку',
+      });
       const capacity = a.rows[0].capacity != null ? Number(a.rows[0].capacity) : null;
 
       const pws = await db.query(
@@ -1291,9 +1390,23 @@ class AddressStorageService {
       const settings = await this.getSettings(wid);
       if (!settings.enabled || !settings.trackQuantities) return { placed: false, reason: 'disabled' };
 
+      const asg = await db.query(
+        `SELECT location_id FROM product_storage_assignments WHERE product_id = $1 AND warehouse_id = $2`,
+        [pid, wid]
+      );
+      const targetId = asg.rows[0] ? Number(asg.rows[0].location_id) : lid;
+      if (!asg.rows[0]) {
+        await db.query(
+          `INSERT INTO product_storage_assignments (product_id, warehouse_id, location_id, updated_at)
+           VALUES ($1, $2, $3, CURRENT_TIMESTAMP)
+           ON CONFLICT (product_id, warehouse_id) DO NOTHING`,
+          [pid, wid, lid]
+        );
+      }
+
       const loc = await db.query(
         `SELECT id, code, capacity, is_active FROM storage_locations WHERE id = $1 AND warehouse_id = $2`,
-        [lid, wid]
+        [targetId, wid]
       );
       if (!loc.rows[0]) throw httpError('Ячейка назначения не найдена на складе', 404);
       if (loc.rows[0].is_active === false) throw httpError('Ячейка назначения неактивна', 400);
@@ -1318,7 +1431,7 @@ class AddressStorageService {
       if (capacity != null && !force) {
         const inCell = await db.query(
           `SELECT COALESCE(SUM(quantity), 0)::int AS s FROM product_location_stock WHERE location_id = $1`,
-          [lid]
+          [targetId]
         );
         if (Number(inCell.rows[0].s) + qty > capacity) {
           const e = httpError(
@@ -1335,7 +1448,7 @@ class AddressStorageService {
          VALUES ($1, $2, $3, $4)
          ON CONFLICT (product_id, location_id) DO UPDATE SET
            quantity = product_location_stock.quantity + EXCLUDED.quantity, updated_at = CURRENT_TIMESTAMP`,
-        [pid, lid, wid, qty]
+        [pid, targetId, wid, qty]
       );
       await db.query(
         `INSERT INTO storage_location_movements
@@ -1344,13 +1457,17 @@ class AddressStorageService {
         [
           pid,
           wid,
-          lid,
+          targetId,
           qty,
           userId,
-          note ? String(note).slice(0, 300) : 'Приход в ячейку при перемещении',
+          note ? String(note).slice(0, 300) : 'Приход в закреплённую ячейку',
         ]
       );
-      return { placed: true, code, locationId: lid };
+      await this._consolidateToAssigned(db, wid, [pid], {
+        userId,
+        note: 'Сведение в закреплённую ячейку',
+      });
+      return { placed: true, code, locationId: targetId };
     };
 
     if (client) return run(client);
