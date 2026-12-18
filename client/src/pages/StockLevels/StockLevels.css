@@ -491,7 +491,7 @@
 .stock-levels-history-table td {
   padding: 10px 12px;
   text-align: left;
-  vertical-align: top;
+  vertical-align: middle;
 }
 
 .stock-levels-history-table th:nth-child(3),

@@ -290,7 +290,7 @@
   padding: 8px 10px;
   border-bottom: 1px solid var(--border);
   text-align: left;
-  vertical-align: top;
+  vertical-align: middle;
 }
 
 .chestny-cis-table th {

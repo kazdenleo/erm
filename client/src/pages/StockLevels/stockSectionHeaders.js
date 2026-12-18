@@ -52,6 +52,7 @@ export const STOCK_SECTION_HEADERS = {
   fbo_supplies: {
     title: '📦 Поставки FBO',
     subtitle: 'Поставки товаров на склады маркетплейсов (FBO)',
+    inlineSubtitle: true,
   },
   fbo_forecasting: {
     title: '📊 Прогнозирование поставок',

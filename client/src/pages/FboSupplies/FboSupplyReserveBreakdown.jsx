@@ -41,8 +41,9 @@ export function FboSupplyReserveBreakdown({
   const parts = [];
   if (stock > 0) {
     parts.push(
-      <span key="stock" className="fbo-reserve-breakdown__part" title="С наличия на складе списания остатков">
-        нал: {stock}
+      <span key="stock" className="fbo-reserve-breakdown__part fbo-reserve-breakdown__part--stock" title="С наличия на складе списания остатков">
+        <span className="fbo-reserve-breakdown__label">нал</span>
+        <span className="fbo-reserve-breakdown__value">{stock}</span>
       </span>
     );
   } else if (showEmpty) {
@@ -51,8 +52,9 @@ export function FboSupplyReserveBreakdown({
         ? `На складе списания ${onHand} шт., но не покрывает эту строку (занято заказами или более ранними поставками)`
         : 'Нет свободного наличия на складе списания остатков';
     parts.push(
-      <span key="stock" className="fbo-reserve-breakdown__part fbo-reserve-breakdown__part--empty" title={hint}>
-        нал: 0
+      <span key="stock" className="fbo-reserve-breakdown__part fbo-reserve-breakdown__part--stock fbo-reserve-breakdown__part--empty" title={hint}>
+        <span className="fbo-reserve-breakdown__label">нал</span>
+        <span className="fbo-reserve-breakdown__value">0</span>
       </span>
     );
   }
@@ -61,10 +63,11 @@ export function FboSupplyReserveBreakdown({
     parts.push(
       <span
         key="incoming"
-        className="fbo-reserve-breakdown__part"
+        className="fbo-reserve-breakdown__part fbo-reserve-breakdown__part--incoming"
         title="Из открытых закупок на склад списания FBO"
       >
-        путь: {incoming}
+        <span className="fbo-reserve-breakdown__label">путь</span>
+        <span className="fbo-reserve-breakdown__value">{incoming}</span>
       </span>
     );
   } else if (showEmpty) {
@@ -75,10 +78,11 @@ export function FboSupplyReserveBreakdown({
     parts.push(
       <span
         key="incoming"
-        className="fbo-reserve-breakdown__part fbo-reserve-breakdown__part--empty"
+        className="fbo-reserve-breakdown__part fbo-reserve-breakdown__part--incoming fbo-reserve-breakdown__part--empty"
         title={hint}
       >
-        путь: 0
+        <span className="fbo-reserve-breakdown__label">путь</span>
+        <span className="fbo-reserve-breakdown__value">0</span>
       </span>
     );
   }
@@ -90,17 +94,19 @@ export function FboSupplyReserveBreakdown({
         className="fbo-reserve-breakdown__part fbo-reserve-breakdown__part--gap"
         title="Количество в поставке без покрытия резервом (нал + путь)"
       >
-        не рез: {gap}
+        <span className="fbo-reserve-breakdown__label">не рез</span>
+        <span className="fbo-reserve-breakdown__value">{gap}</span>
       </span>
     );
   } else if (showEmpty) {
     parts.push(
       <span
         key="gap"
-        className="fbo-reserve-breakdown__part fbo-reserve-breakdown__part--empty"
+        className="fbo-reserve-breakdown__part fbo-reserve-breakdown__part--gap fbo-reserve-breakdown__part--empty"
         title="Вся строка покрыта резервом с наличия или из пути"
       >
-        не рез: 0
+        <span className="fbo-reserve-breakdown__label">не рез</span>
+        <span className="fbo-reserve-breakdown__value">0</span>
       </span>
     );
   }

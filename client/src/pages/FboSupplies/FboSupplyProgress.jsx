@@ -56,7 +56,7 @@ function StageRow({ label, pct, done, total, pending = false }) {
  * @param {object|null} props.norms
  * @param {boolean} [props.reserveLoading]
  */
-export function FboSupplyProgress({ row, norms, reserveLoading = false }) {
+export function FboSupplyProgress({ row, norms, reserveLoading = false, part = 'all' }) {
   const model = useMemo(() => {
     const qty = Math.max(Number(row?.itemCount) || 0, 0);
     const reserveOn = row?.deductStock !== false;
@@ -119,6 +119,13 @@ export function FboSupplyProgress({ row, norms, reserveLoading = false }) {
     }
 
     const receiptPending = includeReceipt && reserveLoading;
+    const stagesComplete =
+      qty > 0 &&
+      !receiptPending &&
+      collectPct >= 1 &&
+      packPct >= 1 &&
+      (!includeReceipt || receiptPct >= 1);
+    const rounded = Math.round(overall * 100);
     return {
       qty,
       received: reserveOn ? received : qty,
@@ -129,20 +136,24 @@ export function FboSupplyProgress({ row, norms, reserveLoading = false }) {
       collectPct,
       packPct,
       overall,
-      overallPct: Math.round(overall * 100),
+      overallPct: stagesComplete ? 100 : Math.min(99, rounded),
       showReceipt: includeReceipt,
-      allDone: qty > 0 && overall >= 1,
+      allDone: stagesComplete,
     };
   }, [row, norms, reserveLoading]);
 
   if (!model.qty) {
-    return <span className="muted">—</span>;
+    return part === 'overall' ? null : <span className="muted">—</span>;
   }
+
+  const showOverall = part !== 'stages';
+  const showStages = part !== 'overall';
 
   return (
     <div
       className={[
         'fbo-supply-progress',
+        part === 'overall' ? 'fbo-supply-progress--overall' : '',
         model.allDone ? 'fbo-supply-progress--done' : '',
       ]
         .filter(Boolean)
@@ -156,6 +167,7 @@ export function FboSupplyProgress({ row, norms, reserveLoading = false }) {
             : `Выполнено ${model.overallPct}% (сборка / упаковка)`
       }
     >
+      {showOverall ? (
       <div className="fbo-supply-progress__overall">
         <span
           className={[
@@ -185,7 +197,8 @@ export function FboSupplyProgress({ row, norms, reserveLoading = false }) {
           />
         </div>
       </div>
-      {model.showReceipt ? (
+      ) : null}
+      {showStages && model.showReceipt ? (
         <StageRow
           label="Приёмка"
           pct={model.receiptPct}
@@ -194,8 +207,12 @@ export function FboSupplyProgress({ row, norms, reserveLoading = false }) {
           pending={model.receiptPending}
         />
       ) : null}
-      <StageRow label="Сборка" pct={model.collectPct} done={model.collected} total={model.qty} />
-      <StageRow label="Упаковка" pct={model.packPct} done={model.packed} total={model.qty} />
+      {showStages ? (
+        <StageRow label="Сборка" pct={model.collectPct} done={model.collected} total={model.qty} />
+      ) : null}
+      {showStages ? (
+        <StageRow label="Упаковка" pct={model.packPct} done={model.packed} total={model.qty} />
+      ) : null}
     </div>
   );
 }

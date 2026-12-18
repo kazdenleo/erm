@@ -58,7 +58,7 @@
   font-size: 14px;
   color: var(--text);
   border-bottom: 1px solid #f1f5f9;
-  vertical-align: top;
+  vertical-align: middle;
 }
 
 .table tbody tr,

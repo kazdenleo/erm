@@ -25,6 +25,18 @@
   margin: 0 0 8px;
 }
 
+.stock-levels-layout .stock-section-header__text--inline {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+}
+
+.stock-levels-layout .stock-section-header__text--inline .title,
+.stock-levels-layout .stock-section-header__text--inline .subtitle {
+  margin: 0;
+}
+
 .stock-levels-layout .stock-section-header .subtitle {
   margin: 0;
   padding-bottom: 0;

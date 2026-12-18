@@ -2,7 +2,7 @@
  * Список поставок FBO
  */
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { fboSuppliesApi } from '../../services/fboSupplies.api';
 import { ToastOnly } from '../../context/UiFeedbackContext.jsx';
@@ -23,7 +23,6 @@ import { FboSupplyStatusSelect } from '../../components/fbo/FboSupplyStatusSelec
 import { formatFboReserveHoverTitle } from './fboSupplyItemReserve.js';
 import { FboSupplyReserveBreakdown } from './FboSupplyReserveBreakdown.jsx';
 import { FboSupplyProgress } from './FboSupplyProgress.jsx';
-import { FboOpenCalcSessionsBanner } from './FboOpenCalcSessionsBanner.jsx';
 import { FboSuppliesSubNav } from './FboSuppliesSubNav.jsx';
 import { FboSupplyDeleteConfirmModal } from './FboSupplyDeleteConfirmModal.jsx';
 import '../../styles/erp-filter-bar.css';
@@ -64,7 +63,11 @@ export function FboSupplies() {
   const [templateLoading, setTemplateLoading] = useState(false);
   const [selectedIds, setSelectedIds] = useState(() => new Set());
   const [calcLoading, setCalcLoading] = useState(false);
+  const [calcMenuOpen, setCalcMenuOpen] = useState(false);
+  const [calcSessions, setCalcSessions] = useState([]);
+  const [calcSessionsLoading, setCalcSessionsLoading] = useState(false);
   const [calcWarehouseOpen, setCalcWarehouseOpen] = useState(false);
+  const calcMenuRef = useRef(null);
   const [stockWarehouseId, setStockWarehouseId] = useState('');
   const { warehouses } = useWarehouses();
   const stockWarehouses = useMemo(
@@ -139,6 +142,35 @@ export function FboSupplies() {
     setSelectedIds(new Set());
   }, [statusFilterList.join(',')]);
 
+  const loadCalcSessions = useCallback(async () => {
+    setCalcSessionsLoading(true);
+    try {
+      const data = await fboSuppliesApi.listPurchaseCalcSessions();
+      setCalcSessions(Array.isArray(data) ? data : []);
+    } catch {
+      setCalcSessions([]);
+    } finally {
+      setCalcSessionsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!calcMenuOpen) return undefined;
+    void loadCalcSessions();
+    const onPointer = (event) => {
+      if (!calcMenuRef.current?.contains(event.target)) setCalcMenuOpen(false);
+    };
+    const onKey = (event) => {
+      if (event.key === 'Escape') setCalcMenuOpen(false);
+    };
+    document.addEventListener('mousedown', onPointer);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onPointer);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [calcMenuOpen, loadCalcSessions]);
+
   const toggleStatusFilter = (status) => {
     setStatusFilter((prev) => {
       const next = new Set(prev);
@@ -203,11 +235,10 @@ export function FboSupplies() {
 
   return (
     <div className="fbo-supplies-page" data-tour="page-fbo">
+      <div className="fbo-supplies-page-head">
       <FboSuppliesSubNav />
-      <FboOpenCalcSessionsBanner />
 
       <div className="fbo-supplies-toolbar">
-        <div className="fbo-supplies-toolbar__spacer" />
         <Button
           variant="secondary"
           disabled={templateLoading}
@@ -256,17 +287,75 @@ export function FboSupplies() {
         <Button variant="secondary" onClick={() => setImportMode('api')}>
           Загрузить с маркетплейса
         </Button>
-        <Button
-          variant="secondary"
-          disabled={!selectedIds.size || calcLoading}
-          onClick={() => {
-            setStockWarehouseId('');
-            setErr(null);
-            setCalcWarehouseOpen(true);
-          }}
-        >
-          {calcLoading ? '…' : `Рассчитать закупку${selectedIds.size ? ` (${selectedIds.size})` : ''}`}
-        </Button>
+        <div className="fbo-cargo-menu" ref={calcMenuRef}>
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={calcLoading}
+            aria-haspopup="menu"
+            aria-expanded={calcMenuOpen}
+            className="fbo-cargo-menu__toggle"
+            onClick={() => setCalcMenuOpen((open) => !open)}
+          >
+            {calcLoading ? '…' : `Рассчитать закупку${selectedIds.size ? ` (${selectedIds.size})` : ''}`}
+            <span className="fbo-cargo-menu__caret" aria-hidden="true" />
+          </Button>
+          {calcMenuOpen ? (
+            <div className="fbo-cargo-menu__panel fbo-calc-menu__panel" role="menu">
+              <div className="fbo-calc-menu__label">Готовые расчёты</div>
+              {calcSessionsLoading ? (
+                <div className="fbo-calc-menu__empty">Загрузка…</div>
+              ) : calcSessions.length ? (
+                calcSessions.map((s) => {
+                  const supplyCount = Array.isArray(s.supplyIds) ? s.supplyIds.length : 0;
+                  const purchased = Number(s.purchasedQty) || 0;
+                  const extra =
+                    s.pendingPositions != null
+                      ? `, осталось ${s.pendingPositions} поз.`
+                      : purchased > 0
+                        ? `, закуплено ${purchased} шт.`
+                        : s.hasPurchaseProgress
+                          ? ', в работе'
+                          : '';
+                  return (
+                    <button
+                      key={s.id}
+                      type="button"
+                      className="fbo-cargo-menu__item"
+                      role="menuitem"
+                      onClick={() => {
+                        setCalcMenuOpen(false);
+                        navigate(`/stock-levels/fbo-supplies/purchase-calc?session=${s.id}`);
+                      }}
+                    >
+                      Расчёт №{s.id} ({supplyCount} поставок{extra})
+                    </button>
+                  );
+                })
+              ) : (
+                <div className="fbo-calc-menu__empty">Нет незавершённых расчётов</div>
+              )}
+              <div className="fbo-cargo-menu__sep" />
+              <button
+                type="button"
+                className="fbo-cargo-menu__item"
+                role="menuitem"
+                disabled={!selectedIds.size || calcLoading}
+                title={selectedIds.size ? 'Создать расчёт по выбранным поставкам' : 'Сначала выберите поставки в списке'}
+                onClick={() => {
+                  if (!selectedIds.size) return;
+                  setCalcMenuOpen(false);
+                  setStockWarehouseId('');
+                  setErr(null);
+                  setCalcWarehouseOpen(true);
+                }}
+              >
+                Новый расчёт
+              </button>
+            </div>
+          ) : null}
+        </div>
+      </div>
       </div>
 
       <div className="erp-filter-bar fbo-supplies-status-filter" role="group" aria-label="Фильтр по статусу">
@@ -310,7 +399,6 @@ export function FboSupplies() {
                     title="Выбрать все"
                   />
                 </th>
-                <th>№</th>
                 <th>Номер отгрузки</th>
                 <th>Маркетплейс</th>
                 <th>Дата готовности</th>
@@ -320,7 +408,7 @@ export function FboSupplies() {
                 <th>Организация</th>
                 <th>Кол-во, шт.</th>
                 <th>Прогресс</th>
-                <th>Статус</th>
+                <th className="fbo-supply-status-col">Статус</th>
                 <th>Создана</th>
                 <th style={{ width: 90 }} />
               </tr>
@@ -328,7 +416,7 @@ export function FboSupplies() {
             <tbody>
               {!list.length && (
                 <tr>
-                  <td colSpan={14} className="text-center muted">
+                  <td colSpan={13} className="text-center muted">
                     Нет поставок. Загрузите из Excel или с маркетплейса.
                   </td>
                 </tr>
@@ -356,8 +444,7 @@ export function FboSupplies() {
                       }}
                     />
                   </td>
-                  <td>{row.id}</td>
-                  <td>{row.externalShipmentNumber}</td>
+                  <td>{row.externalShipmentNumber || `№ ${row.id}`}</td>
                   <td>{getMarketplaceLabel(row.marketplace)}</td>
                   <td>{fmtDate(row.readyAt)}</td>
                   <td>{row.marketplaceWarehouseName || '—'}</td>
@@ -391,7 +478,7 @@ export function FboSupplies() {
                         reserveDisabled: !reserveOn,
                       });
                       return (
-                        <div className="fbo-supply-qty-with-reserve">
+                        <div className="fbo-supply-qty-with-reserve fbo-supply-qty-with-reserve--side">
                           <span
                             className={[
                               'fbo-supply-qty-with-reserve__qty',
@@ -415,7 +502,6 @@ export function FboSupplies() {
                             </span>
                           ) : (
                             <FboSupplyReserveBreakdown
-                              inline
                               showEmpty={qty > 0}
                               reserveDisabled={!reserveOn}
                               reservedFromStock={stock}
@@ -433,9 +519,17 @@ export function FboSupplies() {
                       row={row}
                       norms={progressNorms}
                       reserveLoading={reserveLoading}
+                      part="stages"
                     />
                   </td>
-                  <td onClick={(e) => e.stopPropagation()}>
+                  <td className="fbo-supply-status-col" onClick={(e) => e.stopPropagation()}>
+                    <div className="fbo-supply-status-stack">
+                    <FboSupplyProgress
+                      row={row}
+                      norms={progressNorms}
+                      reserveLoading={reserveLoading}
+                      part="overall"
+                    />
                     <FboSupplyStatusSelect
                       status={row.status}
                       lastCollectAt={row.lastCollectAt ?? row.last_collect_at}
@@ -443,6 +537,7 @@ export function FboSupplies() {
                       disabled={statusUpdatingId === row.id}
                       onChange={(next) => handleStatusChange(row, next)}
                     />
+                    </div>
                   </td>
                   <td>{fmtDt(row.createdAt)}</td>
                   <td onClick={(e) => e.stopPropagation()}>

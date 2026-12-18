@@ -39,6 +39,13 @@
   gap: 10px;
 }
 
+.fbo-supply-qty-with-reserve--side > .fbo-supply-qty-with-reserve__qty {
+  display: inline-block;
+  min-width: 4ch;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
 .fbo-supply-qty-with-reserve__qty {
   font-weight: 600;
 }
@@ -63,16 +70,38 @@
 }
 
 .fbo-reserve-breakdown__part {
+  display: grid;
+  grid-template-columns: 3.4em 4ch;
+  column-gap: 6px;
+  align-items: baseline;
   white-space: nowrap;
 }
 
-.fbo-reserve-breakdown__part--empty {
-  opacity: 0.65;
+.fbo-reserve-breakdown--inline .fbo-reserve-breakdown__part {
+  display: inline;
+  grid-template-columns: none;
+}
+
+.fbo-reserve-breakdown__value {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.fbo-reserve-breakdown__part--stock {
+  color: #15803d;
+}
+
+.fbo-reserve-breakdown__part--incoming {
+  color: #c2410c;
 }
 
 .fbo-reserve-breakdown__part--gap {
-  color: #b45309;
+  color: #b91c1c;
   font-weight: 600;
+}
+
+.fbo-reserve-breakdown__part--empty {
+  opacity: 0.55;
 }
 
 .fbo-reserve-breakdown__part--hint {
@@ -161,22 +190,64 @@
   background: #16a34a;
 }
 
+.fbo-supplies-page th.fbo-supply-status-col,
+.fbo-supplies-page td.fbo-supply-status-col {
+  width: 1%;
+  white-space: nowrap;
+}
+
+.fbo-supply-status-stack {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  width: calc(18ch + 1.35rem);
+  min-width: 0;
+}
+
+.fbo-supply-progress--overall {
+  width: 100%;
+  min-width: 0;
+  max-width: none;
+}
+
+.fbo-supply-status-stack .fbo-status-select {
+  width: 100%;
+}
+
 .fbo-supplies-page {
   padding: 0 4px 24px;
+}
+
+.fbo-supplies-page-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  margin-bottom: 14px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.fbo-supplies-page-head .fbo-supplies-subnav {
+  margin-bottom: 0;
+  padding-bottom: 0;
+  border-bottom: none;
 }
 
 .fbo-supplies-toolbar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  justify-content: flex-end;
   gap: 10px;
   margin-bottom: 16px;
+  margin-left: auto;
 }
 
-.fbo-supply-header__cluster {
-  font-size: 0.72em;
-  font-weight: 600;
-  color: #64748b;
+.fbo-supplies-page-head .fbo-supplies-toolbar {
+  margin-bottom: 0;
 }
 
 .fbo-supplies-toolbar__spacer {
@@ -447,10 +518,68 @@
 .fbo-status-step--closed.done { background: #dcfce7; color: #15803d; }
 
 .fbo-supply-meta {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
-  gap: 12px 20px;
+  --meta-gap: 20px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 12px var(--meta-gap);
   margin-bottom: 20px;
+  container-type: inline-size;
+}
+
+.fbo-supply-meta > div {
+  flex: 1 1 100%;
+  max-width: 100%;
+  min-width: 0;
+}
+
+@container (min-width: 500px) {
+  .fbo-supply-meta > div {
+    flex-basis: calc((100% - var(--meta-gap)) / 2);
+    max-width: calc((100% - var(--meta-gap)) / 2);
+  }
+}
+
+@container (min-width: 760px) {
+  .fbo-supply-meta > div {
+    flex-basis: calc((100% - 2 * var(--meta-gap)) / 3);
+    max-width: calc((100% - 2 * var(--meta-gap)) / 3);
+  }
+}
+
+@container (min-width: 1020px) {
+  .fbo-supply-meta > div {
+    flex-basis: calc((100% - 3 * var(--meta-gap)) / 4);
+    max-width: calc((100% - 3 * var(--meta-gap)) / 4);
+  }
+}
+
+@container (min-width: 1280px) {
+  .fbo-supply-meta > div {
+    flex-basis: calc((100% - 4 * var(--meta-gap)) / 5);
+    max-width: calc((100% - 4 * var(--meta-gap)) / 5);
+  }
+}
+
+@container (min-width: 1540px) {
+  .fbo-supply-meta > div {
+    flex-basis: calc((100% - 5 * var(--meta-gap)) / 6);
+    max-width: calc((100% - 5 * var(--meta-gap)) / 6);
+  }
+}
+
+@container (min-width: 1800px) {
+  .fbo-supply-meta > div {
+    flex-basis: calc((100% - 6 * var(--meta-gap)) / 7);
+    max-width: calc((100% - 6 * var(--meta-gap)) / 7);
+  }
+}
+
+@container (min-width: 2060px) {
+  .fbo-supply-meta > div {
+    flex-basis: calc((100% - 7 * var(--meta-gap)) / 8);
+    max-width: calc((100% - 7 * var(--meta-gap)) / 8);
+  }
 }
 
 .fbo-supply-meta label {
@@ -460,13 +589,55 @@
   margin-bottom: 4px;
 }
 
-.fbo-supply-meta-full {
-  grid-column: 1 / -1;
+.fbo-supply-meta > .fbo-supply-meta-note {
+  flex: 1 1 0;
+  width: auto;
+  max-width: none;
+  min-width: 200px;
 }
 
-.fbo-supply-meta-full textarea {
-  min-height: 72px;
-  resize: vertical;
+.fbo-supply-items-table.table th,
+.fbo-supply-items-table.table td {
+  vertical-align: middle;
+}
+
+.fbo-supply-items-actions {
+  width: 1%;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+
+.fbo-supply-items-actions__btns {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.fbo-supply-deduct {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+  min-height: 18px;
+}
+
+.fbo-supply-deduct label {
+  margin-bottom: 0;
+  cursor: pointer;
+}
+
+.fbo-supply-deduct .form-check {
+  display: inline-flex;
+  align-items: center;
+  margin: 0;
+  padding-left: 0;
+  min-height: 0;
+}
+
+.fbo-supply-deduct .form-check-input {
+  margin: 0;
+  float: none;
+  cursor: pointer;
 }
 
 .fbo-supply-note-cell {
@@ -580,21 +751,32 @@
   color: #64748b;
 }
 
-.fbo-supply-item-search {
+.fbo-supply-items-bar {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px 12px;
   align-items: center;
+  gap: 8px;
   margin-bottom: 16px;
 }
 
-.fbo-supply-item-search__input {
-  flex: 1 1 280px;
-  max-width: 420px;
+.fbo-supply-items-bar__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
 }
 
-.fbo-supply-item-search__hint {
+.fbo-supply-items-bar .muted-hint {
   font-size: 13px;
+  color: #64748b;
+}
+
+.fbo-supply-item-search__input {
+  flex: 0 1 auto;
+  width: calc(52ch + 2.75rem);
+  max-width: 100%;
+  min-width: 0;
 }
 
 .fbo-detail-tabs {
@@ -764,6 +946,24 @@
   height: 1px;
   margin: 4px 6px;
   background: #e2e8f0;
+}
+
+.fbo-calc-menu__panel {
+  min-width: 280px;
+  max-width: 420px;
+}
+
+.fbo-calc-menu__label {
+  padding: 6px 10px 2px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #64748b;
+}
+
+.fbo-calc-menu__empty {
+  padding: 6px 10px 8px;
+  font-size: 13px;
+  color: #64748b;
 }
 
 .fbo-cargo-menu__opts {
@@ -1700,7 +1900,7 @@
 .fbo-cargo-items-table__measure {
   width: 1%;
   white-space: nowrap;
-  vertical-align: top;
+  vertical-align: middle;
 }
 
 .fbo-cargo-items-table__measure span {
@@ -1712,7 +1912,7 @@
 .fbo-cargo-items-table__meta {
   width: 1%;
   white-space: nowrap;
-  vertical-align: top;
+  vertical-align: middle;
 }
 
 .fbo-cargo-items-table__meta .fbo-cargo-line-meta--inline {

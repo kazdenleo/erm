@@ -74,8 +74,7 @@
   padding: 10px 8px;
 }
 
-/* Общее .orders-table td { vertical-align: top } перебивает колонки.
-   Однострочные ячейки должны стоять по центру высоты строки. */
+/* Однострочные ячейки по центру высоты строки. */
 .orders-page .orders-table tbody td {
   vertical-align: middle;
 }

@@ -1250,14 +1250,14 @@
 
 .assembly-col-article {
   white-space: nowrap;
-  vertical-align: top;
+  vertical-align: middle;
   font-variant-numeric: tabular-nums;
   min-width: 6rem;
 }
 
 .assembly-col-cell {
   white-space: normal;
-  vertical-align: top;
+  vertical-align: middle;
   min-width: 5.5rem;
 }
 
@@ -1297,7 +1297,7 @@
 .assembly-col-order {
   width: 1%;
   white-space: nowrap;
-  vertical-align: top;
+  vertical-align: middle;
 }
 
 .assembly-col-order-id,
@@ -1376,7 +1376,7 @@ button.assembly-label-link {
   max-width: 200px;
   white-space: normal;
   word-break: break-word;
-  vertical-align: top;
+  vertical-align: middle;
 }
 
 .assembly-composition-lines {

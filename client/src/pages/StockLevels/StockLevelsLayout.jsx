@@ -16,7 +16,11 @@ export function StockLevelsLayout() {
   return (
     <div className="card stock-levels-layout">
       {sectionHeader ? (
-        <StockSectionHeader title={sectionHeader.title} subtitle={sectionHeader.subtitle} />
+        <StockSectionHeader
+          title={sectionHeader.title}
+          subtitle={sectionHeader.subtitle}
+          inlineSubtitle={sectionHeader.inlineSubtitle}
+        />
       ) : null}
       <div className="stock-levels-content">
         <Outlet />

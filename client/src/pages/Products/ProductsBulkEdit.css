@@ -366,12 +366,12 @@
   padding: 3px 4px;
   border-bottom: 1px solid rgba(0, 0, 0, 0.12);
   white-space: nowrap;
-  vertical-align: top;
+  vertical-align: middle;
   box-shadow: 0 1px 0 rgba(0, 0, 0, 0.08);
 }
 
 .products-bulk-table thead th.products-bulk-select-col {
-  vertical-align: top;
+  vertical-align: middle;
 }
 
 .products-bulk-select-head {

@@ -87,7 +87,7 @@
 
 .questions-table th,
 .questions-table td {
-  vertical-align: top;
+  vertical-align: middle;
   padding: 6px 4px;
 }
 

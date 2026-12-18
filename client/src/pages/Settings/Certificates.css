@@ -148,7 +148,7 @@
   padding: 10px 12px;
   text-align: left;
   border-bottom: 1px solid var(--border, #e5e7eb);
-  vertical-align: top;
+  vertical-align: middle;
 }
 
 .certificates-table th {

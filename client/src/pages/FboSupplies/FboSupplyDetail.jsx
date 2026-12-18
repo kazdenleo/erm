@@ -34,7 +34,6 @@ import { FboSupplyReturn } from './FboSupplyReturn.jsx';
 import { FboSupplyStatusSelect } from '../../components/fbo/FboSupplyStatusSelect.jsx';
 import { FboSupplyPackedBreakdownModal } from './FboSupplyPackedBreakdownModal.jsx';
 import { FboSupplyItemGeneralQty } from './FboSupplyItemGeneralQty.jsx';
-import { getFboItemReserveParts } from './fboSupplyItemReserve.js';
 import { FboPurchaseReplaceModal } from './FboPurchaseReplaceModal.jsx';
 import { FboSupplyDeleteConfirmModal } from './FboSupplyDeleteConfirmModal.jsx';
 import {
@@ -371,21 +370,6 @@ export function FboSupplyDetail() {
   );
 
   const itemSearchActive = Boolean(normalizeProductSearchQuery(itemSearchQuery));
-
-  const supplyReserveTotals = useMemo(() => {
-    const items = supply?.items || [];
-    return items.reduce(
-      (acc, it) => {
-        const { stock, incoming, total } = getFboItemReserveParts(it);
-        acc.stock += stock;
-        acc.incoming += incoming;
-        acc.reserved += total;
-        acc.qty += Number(it.quantity) || 0;
-        return acc;
-      },
-      { stock: 0, incoming: 0, reserved: 0, qty: 0 }
-    );
-  }, [supply?.items]);
 
   const packingHasDiscrepancy = hasPackingDiscrepancy(supply, packing);
 
@@ -983,14 +967,11 @@ export function FboSupplyDetail() {
         </Button>
         <h2 style={{ margin: 0, flex: 1, display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
           <span>
-            Поставка FBO № {supply.id}
-            {supply.externalShipmentNumber ? ` · ${supply.externalShipmentNumber}` : ''}
+            {supply.externalShipmentNumber
+              ? `Поставка FBO · ${supply.externalShipmentNumber}`
+              : `Поставка FBO № ${supply.id}`}
+            {supply.placementCluster ? ` · ${supply.placementCluster}` : ''}
           </span>
-          {supply.placementCluster ? (
-            <span className="fbo-supply-header__cluster" title="Кластер размещения">
-              {supply.placementCluster}
-            </span>
-          ) : null}
           <FboSupplyStatusSelect
             status={supply.status}
             lastCollectAt={supply.lastCollectAt ?? supply.last_collect_at}
@@ -1143,14 +1124,6 @@ export function FboSupplyDetail() {
         <button
           type="button"
           role="tab"
-          className={`fbo-detail-tab${activeTab === 'express' ? ' active' : ''}`}
-          onClick={() => setActiveTab('express')}
-        >
-          Экспресс
-        </button>
-        <button
-          type="button"
-          role="tab"
           className={`fbo-detail-tab${activeTab === 'packing' ? ' active' : ''}`}
           onClick={() => setActiveTab('packing')}
         >
@@ -1169,6 +1142,14 @@ export function FboSupplyDetail() {
             Возврат
           </button>
         ) : null}
+        <button
+          type="button"
+          role="tab"
+          className={`fbo-detail-tab${activeTab === 'express' ? ' active' : ''}`}
+          onClick={() => setActiveTab('express')}
+        >
+          Экспресс
+        </button>
       </div>
 
       {activeTab === 'collect' ? (
@@ -1378,7 +1359,24 @@ export function FboSupplyDetail() {
           </select>
         </div>
         <div>
-          <label>Склад списания остатков</label>
+          <div className="fbo-supply-deduct">
+            <label htmlFor="fbo-deduct-stock">Списать остатки при отгрузке</label>
+            <div className="form-check form-switch">
+              <input
+                id="fbo-deduct-stock"
+                className="form-check-input"
+                type="checkbox"
+                role="switch"
+                checked={!!supply.deductStock}
+                onChange={(e) => {
+                  const v = e.target.checked;
+                  setSupply((s) => ({ ...s, deductStock: v }));
+                  saveField({ deductStock: v });
+                }}
+                disabled={saving}
+              />
+            </div>
+          </div>
           <select
             className="form-select form-select-sm"
             value={
@@ -1431,22 +1429,6 @@ export function FboSupplyDetail() {
           {warehousesError ? (
             <p className="text-danger small mb-0 mt-1">{warehousesError}</p>
           ) : null}
-        </div>
-        <div>
-          <label>Списать остатки при отгрузке</label>
-          <div className="form-check form-switch mt-1">
-            <input
-              className="form-check-input"
-              type="checkbox"
-              checked={!!supply.deductStock}
-              onChange={(e) => {
-                const v = e.target.checked;
-                setSupply((s) => ({ ...s, deductStock: v }));
-                saveField({ deductStock: v });
-              }}
-              disabled={saving}
-            />
-          </div>
           {!supply.deductStock ? (
             <p className="text-muted small mb-0 mt-1">
               Остатки не резервируются. Включите, чтобы зарезервировать товар под эту поставку.
@@ -1507,16 +1489,15 @@ export function FboSupplyDetail() {
             ) : null}
           </div>
         </div>
-        <div className="fbo-supply-meta-full">
+        <div className="fbo-supply-meta-note">
           <label>Комментарий</label>
-          <textarea
+          <input
             className="form-control form-control-sm"
             value={supply.note || ''}
             onChange={(e) => setSupply((s) => ({ ...s, note: e.target.value }))}
             onBlur={() => saveField({ note: supply.note || null })}
             disabled={saving}
-            placeholder="Произвольный комментарий к поставке"
-            rows={3}
+            placeholder="Комментарий к поставке"
           />
         </div>
       </div>
@@ -1526,66 +1507,8 @@ export function FboSupplyDetail() {
         <p className="text-muted small mb-2">
           Состав нельзя менять в статусе «{getFboSupplyStatusLabel(supply.status)}».
         </p>
-      ) : (
-        <p className="text-muted small mb-2">
-          Нажмите на количество, чтобы изменить или удалить строку (0). Добавление и замена — кнопками ниже.
-        </p>
-      )}
-      <div className="fbo-items-toolbar">
-        {canEditSupplyComposition ? (
-          <Button variant="secondary" size="small" onClick={handleOpenAddSupplyItem}>
-            Добавить товар
-          </Button>
-        ) : null}
-        <Button
-          variant="secondary"
-          size="small"
-          disabled={!printableItems.length}
-          onClick={handleToggleAllForPrint}
-        >
-          {allPrintableSelected ? 'Снять выделение' : 'Выбрать все'}
-        </Button>
-        <span className="muted-hint" aria-live="polite">
-          {itemSearchActive ? (
-            <>
-              Найдено: <strong>{filteredGeneralItems.length}</strong> из{' '}
-              <strong>{generalSupplyItems.length}</strong>
-              {' · '}
-            </>
-          ) : null}
-          {printableItems.length ? (
-            <>
-              Выбрано: <strong>{selectedPrintableItems.length}</strong> из{' '}
-              <strong>{printableItems.length}</strong> привязанных
-              {selectedPrintableItems.length > 0 ? (
-                <>
-                  {' '}
-                  · этикеток: <strong>{totalLabelsToPrint}</strong>
-                </>
-              ) : null}
-              . Чекбокс в шапке — тоже «выбрать все».
-            </>
-          ) : (
-            'Нет привязанных к ERM товаров — печать недоступна.'
-          )}
-          {supply?.items?.length ? (
-            supply.deductStock ? (
-              <>
-                {' '}
-                · покрытие:{' '}
-                <strong>{supplyReserveTotals.stock}</strong> с наличия,{' '}
-                <strong>{supplyReserveTotals.incoming}</strong> с пути (из {supplyReserveTotals.qty} шт.)
-              </>
-            ) : (
-              <>
-                {' '}
-                · <span title="Включите «Списать остатки при отгрузке» для резерва остатков">резерв отключён</span>
-              </>
-            )
-          ) : null}
-        </span>
-      </div>
-      <div className="fbo-supply-item-search">
+      ) : null}
+      <div className="fbo-supply-items-bar">
         <input
           type="search"
           className="form-control form-control-sm fbo-supply-item-search__input"
@@ -1596,15 +1519,46 @@ export function FboSupplyDetail() {
           spellCheck={false}
           aria-label="Поиск товаров в поставке"
         />
-        {itemSearchActive ? (
-          <span className="fbo-supply-item-search__hint muted-hint" aria-live="polite">
-            Найдено: <strong>{filteredGeneralItems.length}</strong> из{' '}
-            <strong>{generalSupplyItems.length}</strong>
-          </span>
-        ) : null}
+        <div className="fbo-supply-items-bar__actions">
+          {canEditSupplyComposition ? (
+            <Button variant="secondary" size="small" onClick={handleOpenAddSupplyItem}>
+              Добавить товар
+            </Button>
+          ) : null}
+          <Button
+            variant="secondary"
+            size="small"
+            disabled={!printableItems.length}
+            onClick={handleToggleAllForPrint}
+          >
+            {allPrintableSelected ? 'Снять выделение' : 'Выбрать все'}
+          </Button>
+          {itemSearchActive || selectedPrintableItems.length > 0 || !printableItems.length ? (
+            <span className="muted-hint" aria-live="polite">
+              {itemSearchActive ? (
+                <>
+                  Найдено: <strong>{filteredGeneralItems.length}</strong> из{' '}
+                  <strong>{generalSupplyItems.length}</strong>
+                </>
+              ) : null}
+              {selectedPrintableItems.length > 0 ? (
+                <>
+                  {itemSearchActive ? ' · ' : null}
+                  Выбрано: <strong>{selectedPrintableItems.length}</strong>
+                </>
+              ) : null}
+              {!printableItems.length ? (
+                <>
+                  {itemSearchActive || selectedPrintableItems.length > 0 ? ' · ' : null}
+                  Нет привязанных к ERM товаров — печать недоступна.
+                </>
+              ) : null}
+            </span>
+          ) : null}
+        </div>
       </div>
       <div className="table-responsive">
-        <table className="table table-sm table-hover">
+        <table className="table table-sm table-hover fbo-supply-items-table">
           <thead>
             <tr>
               <th style={{ width: 36 }}>
@@ -1624,14 +1578,13 @@ export function FboSupplyDetail() {
               <th title="План / зарезервировано. Справа — с наличия, с пути и без резерва">
                 Количество
               </th>
-              <th style={{ width: 88 }}>Действия</th>
-              <th style={{ width: 48 }} />
+              <th className="fbo-supply-items-actions">Действия</th>
             </tr>
           </thead>
           <tbody>
             {filteredGeneralItems.length === 0 ? (
               <tr>
-                <td colSpan={8} className="text-muted text-center py-3">
+                <td colSpan={7} className="text-muted text-center py-3">
                   {itemSearchActive ? 'Ничего не найдено' : 'Нет строк'}
                 </td>
               </tr>
@@ -1682,34 +1635,32 @@ export function FboSupplyDetail() {
                       onSaved={handleItemQuantitySaved}
                     />
                   </td>
-                  <td onClick={(e) => e.stopPropagation()}>
-                    {canEditSupplyComposition && it.productId ? (
+                  <td className="fbo-supply-items-actions" onClick={(e) => e.stopPropagation()}>
+                    <div className="fbo-supply-items-actions__btns">
+                      {canEditSupplyComposition && it.productId ? (
+                        <Button
+                          variant="secondary"
+                          size="small"
+                          className="btn-icon btn-icon-only"
+                          title="Заменить товар в строке"
+                          aria-label="Заменить товар"
+                          onClick={() => handleOpenReplaceSupplyItem(it)}
+                        >
+                          ⇄
+                        </Button>
+                      ) : null}
                       <Button
                         variant="secondary"
                         size="small"
                         className="btn-icon btn-icon-only"
-                        title="Заменить товар в строке"
-                        aria-label="Заменить товар"
-                        onClick={() => handleOpenReplaceSupplyItem(it)}
+                        disabled={!canPrint}
+                        title={canPrint ? 'Печать стикера' : 'Сначала привяжите товар'}
+                        aria-label="Печать стикера"
+                        onClick={() => openSingleLabelModal(it)}
                       >
-                        ⇄
+                        🏷️
                       </Button>
-                    ) : (
-                      '—'
-                    )}
-                  </td>
-                  <td onClick={(e) => e.stopPropagation()}>
-                    <Button
-                      variant="secondary"
-                      size="small"
-                      className="btn-icon btn-icon-only"
-                      disabled={!canPrint}
-                      title={canPrint ? 'Печать стикера' : 'Сначала привяжите товар'}
-                      aria-label="Печать стикера"
-                      onClick={() => openSingleLabelModal(it)}
-                    >
-                      🏷️
-                    </Button>
+                    </div>
                   </td>
                 </tr>
               );
