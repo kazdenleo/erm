@@ -1,16 +1,8 @@
 /**
- * Отправка состава упакованных грузомест на маркетплейс (FBO).
+ * Грузоместа FBO для Ozon. Состав на маркетплейс уходит только файлом Excel.
  */
 
-import { query } from '../config/database.js';
 import integrationsService from './integrations.service.js';
-import fboSuppliesService from './fboSupplies.service.js';
-import fboSuppliesPackingService from './fboSuppliesPacking.service.js';
-import fboSuppliesImportService from './fboSuppliesImport.service.js';
-import {
-  assertPackingReadyForMarketplaceSubmit,
-  evaluateSupplyPacking,
-} from '../utils/fboSupplyPackingCheck.js';
 import logger from '../utils/logger.js';
 import { ozonApiPostWithRetry } from '../utils/ozonSellerApi.js';
 import { toOzonJsonId } from '../utils/ozonJsonId.js';
@@ -53,23 +45,6 @@ export function invalidateOzonSuppliesGetCache(ozonSupplyId, ozonApiOpts) {
     return;
   }
   suppliesGetCache.delete(suppliesGetCacheKey(ozonSupplyId, ozonApiOpts || {}));
-}
-
-function normalizeMp(marketplace) {
-  const m = String(marketplace || 'ozon').trim().toLowerCase();
-  if (m === 'wb' || m === 'wildberries') return 'wb';
-  if (m === 'ym' || m === 'yandex') return 'ym';
-  return 'ozon';
-}
-
-function mpLabelRu(mp) {
-  if (mp === 'wb') return 'Wildberries';
-  if (mp === 'ym') return 'Яндекс Маркет';
-  return 'Ozon';
-}
-
-async function markSupplyReadyForShipment(supplyId, { profileId } = {}) {
-  return fboSuppliesService.update(supplyId, { status: 'ready_for_supply' }, { profileId });
 }
 
 function formatOzonExpiry(value) {
@@ -549,11 +524,6 @@ export function detectOzonCargoSubmitMode(ozonCargoesForSubmit) {
   return filled ? 'update' : 'create';
 }
 
-function extraOzonNote(extraOzonCargoIds) {
-  if (!extraOzonCargoIds?.length) return '';
-  return ` В Ozon остались грузоместа вне этой отправки (${extraOzonCargoIds.length}): ${extraOzonCargoIds.join(', ')}.`;
-}
-
 export function findExtraOzonCargoes(ozonCargoes, ermBarcodes) {
   const ermSet = new Set((ermBarcodes || []).map((id) => String(id).trim()).filter(Boolean));
   return (ozonCargoes || [])
@@ -835,128 +805,13 @@ export function buildOzonCargoesBody(supply, packing, { ozonSupplyId, submitPlan
 }
 
 class FboSuppliesSubmitService {
-  async submitPackingToMarketplace(supplyId, { profileId } = {}) {
-    const supply = await fboSuppliesService.getById(supplyId, { profileId });
-    const mp = normalizeMp(supply.marketplace);
-    const mpLabel = mpLabelRu(mp);
-
-    if (supply.status !== 'ready_for_supply') {
-      const err = new Error(
-        `Отправить состав грузомест на ${mpLabel} можно в статусе «Готова к отгрузке»`
-      );
-      err.statusCode = 400;
-      throw err;
-    }
-
-    assertPackingReadyForMarketplaceSubmit(await evaluateSupplyPacking(supplyId));
-
-    const packing = await fboSuppliesPackingService.getPackingState(supplyId, { profileId });
-    const cargoCount = packedCargoUnits(packing).length;
-
-    if (mp === 'wb') {
-      const updatedSupply = await markSupplyReadyForShipment(supplyId, { profileId });
-      return {
-        marketplace: 'wb',
-        cargoCount,
-        supply: updatedSupply,
-        supplyStatus: updatedSupply.status,
-        message: `Сборка зафиксирована (${cargoCount} грузомест). Статус: «Готов к отгрузке». Выгрузите Excel грузомест и загрузите файл в личном кабинете ${mpLabel}.`,
-      };
-    }
-
-    if (mp === 'ym') {
-      const updatedSupply = await markSupplyReadyForShipment(supplyId, { profileId });
-      return {
-        marketplace: 'ym',
-        cargoCount,
-        supply: updatedSupply,
-        supplyStatus: updatedSupply.status,
-        message: `Сборка зафиксирована (${cargoCount} грузомест). Статус: «Готов к отгрузке». Укажите состав грузомест в личном кабинете ${mpLabel}.`,
-      };
-    }
-
-    const ozonCfg = await integrationsService.getMarketplaceConfig('ozon', {
-      profileId,
-      organizationId: supply.organizationId ?? null,
-    });
-    const clientId = ozonCfg?.client_id ?? ozonCfg?.clientId;
-    const apiKey = ozonCfg?.api_key ?? ozonCfg?.apiKey;
-    if (!clientId || !apiKey) {
-      const err = new Error(
-        'Не настроены Client ID и API Key Ozon для организации поставки. Укажите их в «Интеграции».'
-      );
-      err.statusCode = 400;
-      throw err;
-    }
-
-    const ozonApiOpts = {
-      profileId,
-      organizationId: supply.organizationId ?? null,
-      ozonOverride: ozonCfg,
-    };
-
-    const { supplyId: ozonSupplyId } = await fboSuppliesImportService.resolveOzonSupplyApiIds(
-      supplyId,
-      { profileId }
+  async submitPackingToMarketplace() {
+    const err = new Error(
+      'Состав грузомест на маркетплейс из программы не отправляется. Выгрузите Excel грузомест и загрузите файл в личном кабинете.'
     );
-
-    const ozonCargoesCurrent = await fetchOzonSupplyCargoes(ozonSupplyId, ozonApiOpts);
-    const submitPlan = buildOzonCargoSubmitPlan(packing, ozonCargoesCurrent);
-    const submitMode = submitPlan[0]?.mode ?? 'create';
-    const ermBarcodes = submitPlan.map((p) => p.ermBarcode);
-    const cargoIdsBefore = submitPlan.map((p) => p.ozonCargoId);
-    // Лишние короба в Ozon не блокируют отправку и не удаляются: состав уходит по сборке ERM.
-    const extraOzonCargoIds = findExtraOzonCargoes(ozonCargoesCurrent, ermBarcodes);
-
-    assertOzonEmptyCargoesForSubmit(submitPlan, ozonCargoesCurrent);
-
-    const deleteCurrentVersion = resolveOzonDeleteCurrentVersion();
-
-    const body = buildOzonCargoesBody(supply, packing, {
-      ozonSupplyId,
-      submitPlan,
-      deleteCurrentVersion,
-    });
-    logger.info('[FBO Ozon] cargoes/create request', {
-      supplyId,
-      ozonSupplyId,
-      submitMode,
-      deleteCurrentVersion,
-      extraOzonCargoIds,
-      cargoIdsBefore,
-      ermBarcodes: submitPlan.map((p) => p.ermBarcode),
-      requestKeys: body.cargoes.map((c) => c.key),
-    });
-
-    const { operationId, pollResult } = await executeOzonCargoesCreate(body, ozonApiOpts);
-    await verifyOzonCargoesSubmitResult(
-      submitPlan,
-      ermBarcodes,
-      ozonSupplyId,
-      ozonApiOpts,
-      pollResult,
-      { ignoreExtraCargoIds: extraOzonCargoIds }
-    );
-
-    const updatedSupply = await markSupplyReadyForShipment(supplyId, { profileId });
-
-    return {
-      marketplace: 'ozon',
-      operationId,
-      cargoCount: body.cargoes.length,
-      sentCargoKeys: ermBarcodes,
-      ozonSupplyId,
-      poll: pollResult,
-      supply: updatedSupply,
-      supplyStatus: updatedSupply.status,
-      message:
-        pollResult?.message ||
-        (pollResult?.ok
-          ? submitMode === 'update'
-            ? `Состав грузомест обновлён в ${mpLabel} (${body.cargoes.length} шт.): ${ermBarcodes.join(', ')}. Номера грузомест сохранены.${extraOzonNote(extraOzonCargoIds)}`
-            : `Грузоместа отправлены в ${mpLabel} (${body.cargoes.length} шт.): ${ermBarcodes.join(', ')}. Статус: «Готов к отгрузке».${extraOzonNote(extraOzonCargoIds)}`
-          : `Запрос на установку грузомест отправлен в ${mpLabel}. Статус: «Готов к отгрузке».${extraOzonNote(extraOzonCargoIds)}`),
-    };
+    err.statusCode = 400;
+    err.code = 'PACKING_SUBMIT_EXCEL_ONLY';
+    throw err;
   }
 }
 

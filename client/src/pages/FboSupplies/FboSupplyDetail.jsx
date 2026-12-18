@@ -121,8 +121,6 @@ export function FboSupplyDetail() {
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [syncingPlacementZones, setSyncingPlacementZones] = useState(false);
   const [placementZonesMsg, setPlacementZonesMsg] = useState(null);
-  const [submittingPacking, setSubmittingPacking] = useState(false);
-  const [submitPackingMsg, setSubmitPackingMsg] = useState(null);
   const [syncingMpContent, setSyncingMpContent] = useState(false);
   const [syncMpContentMsg, setSyncMpContentMsg] = useState(null);
   const [pullingMpContent, setPullingMpContent] = useState(false);
@@ -651,51 +649,6 @@ export function FboSupplyDetail() {
     }
   };
 
-  const handleSubmitPackingToMarketplace = async () => {
-    if (!supply) return;
-    const mpLabel = getMarketplaceLabel(supply.marketplace);
-    const ozonMeta = packing?.ozonMeta;
-    if (
-      isOzonSupply &&
-      ozonMeta &&
-      ozonMeta.canSubmitCompositionViaApi === false
-    ) {
-      setErr(
-        ozonMeta.filledCargoWarning ||
-          'Состав грузомест уже заполнен в Ozon. Выгрузите Excel и загрузите его в личном кабинете Ozon.'
-      );
-      return;
-    }
-    if (
-      !await appConfirm(
-        mpKey === 'ozon'
-          ? `Отправить упаковку по грузоместам в ${mpLabel}? Упаковка должна совпадать с планом. Грузоместа в Ozon должны быть пустыми (без состава).`
-          : `Отправить упаковку по грузоместам в ${mpLabel}? Упаковка должна совпадать с планом.`
-      )
-    ) {
-      return;
-    }
-    setSubmittingPacking(true);
-    setErr(null);
-    setSubmitPackingMsg(null);
-    try {
-      const data = await fboSuppliesApi.submitPackingToMarketplace(id);
-      if (data?.supply) {
-        setSupply(data.supply);
-      } else if (data?.supplyStatus) {
-        setSupply((s) => (s ? { ...s, status: data.supplyStatus } : s));
-      } else {
-        const fresh = await fboSuppliesApi.getById(id);
-        setSupply(fresh);
-      }
-      setSubmitPackingMsg(data?.message || 'Состав отправлен на маркетплейс');
-    } catch (e) {
-      setErr(e.response?.data?.message || e.message || 'Не удалось отправить состав');
-    } finally {
-      setSubmittingPacking(false);
-    }
-  };
-
   useEffect(() => {
     if (!supply?.id || loading || syncingPlacementZones) return;
     if (autoPlacementSyncAttemptedRef.current === String(supply.id)) return;
@@ -946,14 +899,6 @@ export function FboSupplyDetail() {
   const marketplaceRefBlockedTitle = hasMarketplaceExternalRef
     ? null
     : 'Укажите номер отгрузки или ID поставки в карточке';
-  const ozonMeta = packing?.ozonMeta;
-  const ozonSubmitBlocked =
-    isOzonSupply && ozonMeta && ozonMeta.canSubmitCompositionViaApi === false;
-  const canSubmitPackingToMarketplace =
-    supply.status === 'ready_for_supply' &&
-    !packingHasDiscrepancy &&
-    (packing?.cargoUnits?.length ?? 0) > 0 &&
-    !ozonSubmitBlocked;
   const canSyncMarketplaceStatus =
     isFboMarketplaceSupply &&
     hasMarketplaceExternalRef &&
@@ -1021,35 +966,6 @@ export function FboSupplyDetail() {
             {syncingMpContent ? 'Обновление…' : 'Обновить на маркетплейсе'}
           </Button>
         ) : null}
-        {activeTab === 'info' && isFboMarketplaceSupply ? (
-          <Button
-            variant="primary"
-            size="small"
-            disabled={
-              submittingPacking ||
-              saving ||
-              !hasMarketplaceExternalRef ||
-              !canSubmitPackingToMarketplace
-            }
-            onClick={handleSubmitPackingToMarketplace}
-            title={
-              marketplaceRefBlockedTitle ||
-              (!canSubmitPackingToMarketplace && supply.status !== 'ready_for_supply'
-                ? 'Доступно в статусе «Готова к отгрузке» после полной упаковки по плану'
-                : packingHasDiscrepancy
-                  ? 'Сначала устраните расхождения между планом и сборкой'
-                  : !(packing?.cargoUnits?.length > 0)
-                    ? 'Сначала создайте грузоместа на вкладке «Упаковка»'
-                    : ozonSubmitBlocked
-                  ? 'Состав уже заполнен в Ozon — используйте Excel, а не отправку из ERM'
-                  : supply.status === 'ready_for_supply'
-                      ? `Обновить состав грузомест в ${mpLabel} (номера сохраняются)`
-                      : `Отправить упакованный состав грузомест в ${mpLabel}`)
-            }
-          >
-            {submittingPacking ? 'Отправка…' : 'Отправить состав на маркетплейс'}
-          </Button>
-        ) : null}
         {activeTab === 'info' && canSyncMarketplaceStatus ? (
           <Button
             variant="secondary"
@@ -1076,9 +992,6 @@ export function FboSupplyDetail() {
 
       {placementZonesMsg ? (
         <div className="alert alert-success">{placementZonesMsg}</div>
-      ) : null}
-      {submitPackingMsg ? (
-        <div className="alert alert-success">{submitPackingMsg}</div>
       ) : null}
       {syncMpContentMsg ? (
         <div className="alert alert-success">{syncMpContentMsg}</div>

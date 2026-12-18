@@ -464,11 +464,6 @@ export const fboSuppliesApi = {
     return response.data?.data ?? response.data;
   },
 
-  submitPackingToMarketplace: async (id) => {
-    const response = await api.post(`/fbo-supplies/${id}/packing/submit`, {}, { timeout: 180000 });
-    return response.data?.data ?? response.data;
-  },
-
   createOzonCargoUnits: async (id, { count = 1, cargoKind = 'box' } = {}) => {
     const response = await api.post(
       `/fbo-supplies/${id}/packing/ozon-cargoes/create`,
