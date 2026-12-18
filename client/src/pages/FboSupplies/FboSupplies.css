@@ -1183,6 +1183,13 @@
   height: 31px;
 }
 
+.fbo-packing-items-found {
+  flex: 0 0 auto;
+  font-size: 13px;
+  font-weight: 400;
+  white-space: nowrap;
+}
+
 .fbo-collect-panel {
   margin-top: 8px;
   min-width: 0;
@@ -1895,6 +1902,50 @@
 .fbo-cargo-card--active {
   border-color: var(--brand, #1faa6e);
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--brand, #1faa6e) 20%, transparent);
+  animation: fbo-cargo-activate 0.55s ease;
+}
+
+@keyframes fbo-cargo-activate {
+  0% {
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand, #1faa6e) 55%, transparent);
+  }
+  100% {
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--brand, #1faa6e) 20%, transparent);
+  }
+}
+
+.fbo-cargo-card--active .fbo-cargo-card__head {
+  animation: fbo-cargo-head-in 0.5s ease;
+}
+
+@keyframes fbo-cargo-head-in {
+  0% {
+    background-color: #b7efd4;
+  }
+  100% {
+    background-color: var(--primary-50, #e8f8f0);
+  }
+}
+
+.fbo-cargo-card--active .fbo-cargo-card__body {
+  animation: fbo-cargo-body-in 0.32s ease;
+}
+
+@keyframes fbo-cargo-body-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fbo-cargo-card--active,
+  .fbo-cargo-card--active .fbo-cargo-card__head,
+  .fbo-cargo-card--active .fbo-cargo-card__body {
+    animation: none;
+  }
 }
 
 .fbo-cargo-card--collapsed {

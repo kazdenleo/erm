@@ -1780,14 +1780,7 @@ export function FboSupplyPacking({
 
         <div className="fbo-packing-work__items">
           <div className="fbo-packing-items-head">
-            <h4 className="fbo-packing-section-title">
-              Товары
-              {itemSearchActive || categoryFilter ? (
-                <span className="text-muted fw-normal" style={{ fontSize: 13, marginLeft: 8 }}>
-                  · найдено {filteredSupplyItems.length} из {sortedSupplyItems.length}
-                </span>
-              ) : null}
-            </h4>
+            <h4 className="fbo-packing-section-title">Товары</h4>
             <label className="fbo-packing-items-category">
               <select
                 className="form-select form-select-sm"
@@ -1813,6 +1806,11 @@ export function FboSupplyPacking({
               spellCheck={false}
               aria-label="Поиск товаров в поставке"
             />
+            {itemSearchActive || categoryFilter ? (
+              <span className="fbo-packing-items-found text-muted">
+                найдено {filteredSupplyItems.length} из {sortedSupplyItems.length}
+              </span>
+            ) : null}
           </div>
           <div className="table-responsive">
             <table className="table table-sm table-hover">
