@@ -150,10 +150,19 @@ async function pollOzonCargoesCreateInfo(
       info.status === 'COMPLETED' ||
       info.status === 'DONE' ||
       info.status.includes('SUCCESS');
-    if (succeeded || (ozonCreateInfoHasCargoIds(info.cargoes) && !/FAIL|ERROR/.test(info.status))) {
+    // cargo_id в ответе IN_PROGRESS — это ещё не состав. Раньше из‑за этого писали «отправлено»,
+    // а в кабинете Ozon грузоместа оставались пустыми.
+    if (succeeded) {
+      const reason = formatOzonCargoErrorReasons(info.errors);
+      if (reason) {
+        const err = new Error(reason);
+        err.statusCode = 400;
+        err.details = info.raw;
+        throw err;
+      }
       return {
         ok: true,
-        status: succeeded ? info.status : 'SUCCESS',
+        status: info.status,
         data: info.raw,
         cargoes: info.cargoes,
       };
@@ -167,7 +176,12 @@ async function pollOzonCargoesCreateInfo(
       throw err;
     }
   }
-  return { ok: true, status: 'PENDING', message: 'Запрос принят, проверьте статус в личном кабинете Ozon' };
+  return {
+    ok: false,
+    status: 'PENDING',
+    message:
+      'Ozon не подтвердил установку грузомест вовремя. Проверьте личный кабинет — состав мог не сохраниться.',
+  };
 }
 
 async function pollOzonCargoesDeleteStatus(operationId, ozonApiOpts, { maxAttempts = 20, pollIntervalMs = 2000 } = {}) {
@@ -501,11 +515,9 @@ export async function fetchOzonSupplyCargoIds(ozonSupplyId, ozonApiOpts) {
 }
 
 export function isOzonCargoFilled(cargo) {
-  return (
-    cargo?.contentType === 'MONO' ||
-    cargo?.contentType === 'MIX' ||
-    Boolean(cargo?.bundleId)
-  );
+  const content = String(cargo?.contentType || '').toUpperCase();
+  // bundle_id бывает и у пустого грузоместа (content_type NONE) — кабинет при этом пустой.
+  return content === 'MONO' || content === 'MIX';
 }
 
 /** Грузоместа Ozon, сопоставленные со ШК из сборки ERM (пустые и уже заполненные). */
@@ -663,7 +675,7 @@ export function buildOzonCargoSubmitPlan(packing, ozonCargoesForSubmit) {
       err.statusCode = 400;
       throw err;
     }
-    return { unit, ozonCargo };
+    return { unit, ozonCargo, barcode };
   });
 
   pairs.sort((a, b) =>
@@ -672,13 +684,20 @@ export function buildOzonCargoSubmitPlan(packing, ozonCargoesForSubmit) {
 
   const mode = detectOzonCargoSubmitMode(ozonSorted);
 
-  return pairs.map((pair) => ({
-    requestKey: pair.ozonCargo.cargoId,
-    ozonCargoId: pair.ozonCargo.cargoId,
-    ermBarcode: ozonCargoKeyFromUnit(pair.unit),
-    unit: pair.unit,
-    mode,
-  }));
+  return pairs.map((pair) => {
+    const label = String(pair.ozonCargo.cargoId || pair.barcode || '').trim();
+    const apiId = String(pair.ozonCargo.apiCargoId || '').trim();
+    // Если номер на этикетке и cargo_id Ozon различаются, состав пишем в cargo_id.
+    const requestKey = apiId && apiId !== label ? apiId : label;
+    return {
+      requestKey,
+      ozonCargoId: label,
+      apiCargoId: apiId || label,
+      ermBarcode: pair.barcode,
+      unit: pair.unit,
+      mode,
+    };
+  });
 }
 
 /**
@@ -714,7 +733,12 @@ export function assertOzonPollCargoIdsMatchPlan(plan, mapping) {
   for (const entry of plan) {
     const assigned = mapping.get(entry.requestKey);
     if (!assigned) continue;
-    if (assigned !== entry.ozonCargoId) {
+    const expected = new Set(
+      [entry.requestKey, entry.ozonCargoId, entry.apiCargoId]
+        .filter((id) => id != null && String(id).trim() !== '')
+        .map((id) => String(id).trim())
+    );
+    if (!expected.has(assigned)) {
       mismatches.push(`${entry.ermBarcode} (key ${entry.requestKey}) → ${assigned}`);
     }
   }
@@ -774,10 +798,12 @@ export function buildOzonCargoesBody(supply, packing, { ozonSupplyId, submitPlan
         err.statusCode = 400;
         throw err;
       }
+      const offerId = String(line.offerId || line.sku || '').trim();
       const item = {
         barcode: productBarcode,
         quantity: Number(line.quantity) || 0,
       };
+      if (offerId) item.offer_id = offerId;
       const expiry = formatOzonExpiry(line.expiresAt);
       if (expiry) item.expires_at = expiry;
       if (item.quantity > 0) items.push(item);

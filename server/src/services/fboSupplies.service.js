@@ -289,7 +289,7 @@ class FboSuppliesService {
         : null;
     const r = await query(
       `
-      SELECT w.id, w.type, w.address, w.supplier_id, w.organization_id, w.wb_warehouse_name, w.is_fbo_stock
+      SELECT w.id, w.name, w.type, w.address, w.supplier_id, w.organization_id, w.is_fbo_stock
       FROM warehouses w
       WHERE ($1::bigint IS NULL OR w.profile_id = $1)
         AND LOWER(TRIM(COALESCE(w.type, ''))) = 'warehouse'
@@ -299,17 +299,17 @@ class FboSuppliesService {
           OR w.organization_id IS NULL
           OR w.organization_id = $2
         )
-      ORDER BY NULLIF(TRIM(w.wb_warehouse_name), ''), NULLIF(TRIM(w.address), ''), w.id
+      ORDER BY NULLIF(TRIM(w.name), ''), NULLIF(TRIM(w.address), ''), w.id
       `,
       [pid, orgId]
     );
     return (r.rows || []).map((row) => ({
       id: Number(row.id),
+      name: row.name || null,
       type: row.type,
       address: row.address,
       supplierId: row.supplier_id,
       organizationId: row.organization_id,
-      wbWarehouseName: row.wb_warehouse_name || null,
       isFboStock: !!row.is_fbo_stock,
     }));
   }

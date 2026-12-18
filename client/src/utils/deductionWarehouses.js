@@ -29,9 +29,9 @@ export function filterDeductionWarehouses(warehouses, selectedWarehouseId = null
 
 export function warehouseSelectLabel(w) {
   if (!w) return '—';
-  const wb = w.wbWarehouseName ?? w.wb_warehouse_name;
-  if (wb && String(wb).trim()) return String(wb).trim();
+  const name = w.name && String(w.name).trim();
+  if (name) return name;
   const addr = w.address && String(w.address).trim();
   if (addr) return addr;
-  return w.name || `Склад #${w.id}`;
+  return `Склад #${w.id}`;
 }

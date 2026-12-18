@@ -105,6 +105,30 @@ describe('buildOzonCargoSubmitPlan', () => {
     });
   });
 
+  test('sends composition to api cargo_id when it differs from the label', () => {
+    const plan = buildOzonCargoSubmitPlan(
+      {
+        cargoUnits: [
+          {
+            id: 1,
+            barcode: '1022086000854000',
+            contents: [{ productBarcode: '111', quantity: 1 }],
+          },
+        ],
+      },
+      [
+        {
+          cargoId: '1022086000854000',
+          apiCargoId: '1000000000076665123',
+          contentType: 'NONE',
+          bundleId: '',
+        },
+      ]
+    );
+    expect(plan[0].requestKey).toBe('1000000000076665123');
+    expect(plan[0].ozonCargoId).toBe('1022086000854000');
+  });
+
   test('allows update when cargo already has composition', () => {
     const plan = buildOzonCargoSubmitPlan(
       {
@@ -206,9 +230,9 @@ describe('detectOzonCargoSubmitMode', () => {
 });
 
 describe('isOzonCargoFilled', () => {
-  test('detects MONO/MIX/bundle', () => {
+  test('detects MONO/MIX and treats NONE as empty', () => {
     expect(isOzonCargoFilled({ contentType: 'MONO', bundleId: '' })).toBe(true);
-    expect(isOzonCargoFilled({ contentType: 'NONE', bundleId: 'b' })).toBe(true);
+    expect(isOzonCargoFilled({ contentType: 'NONE', bundleId: 'b' })).toBe(false);
     expect(isOzonCargoFilled({ contentType: 'NONE', bundleId: '' })).toBe(false);
   });
 });
