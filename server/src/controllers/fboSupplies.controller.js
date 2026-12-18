@@ -1068,6 +1068,7 @@ class FboSuppliesController {
         allowOverage,
         allowReceive,
         purchaseId,
+        expressMode,
       } = req.body || {};
       const data = await fboSuppliesExpressService.scan(
         id,
@@ -1078,6 +1079,7 @@ class FboSuppliesController {
           allowOverage: allowOverage === true,
           allowReceive: allowReceive !== false,
           purchaseId: purchaseId != null && purchaseId !== '' ? Number(purchaseId) : null,
+          expressMode: expressMode != null && expressMode !== '' ? String(expressMode) : null,
         },
         { profileId, userId, userName }
       );

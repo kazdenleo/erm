@@ -4770,6 +4770,21 @@ class PurchasesService {
                 ${hasPrice ? 'pi.purchase_price' : 'NULL::numeric AS purchase_price'},
                 pi.expected_quantity,
                 pi.received_quantity,
+                COALESCE((
+                  SELECT SUM(opri.scanned_quantity)::int
+                  FROM purchase_receipt_items opri
+                  JOIN purchase_receipts opr ON opr.id = opri.receipt_id
+                  WHERE opr.purchase_id = pi.purchase_id
+                    AND opr.status = 'completed'
+                    AND opr.id <> $1
+                    AND opri.product_id = pi.product_id
+                    AND (
+                      $3::timestamptz IS NULL
+                      OR opr.completed_at < $3::timestamptz
+                      OR (opr.completed_at = $3::timestamptz AND opr.id < $1)
+                      OR (opr.completed_at IS NULL AND opr.id < $1)
+                    )
+                ), 0) AS prior_received_quantity,
                 pr.sku AS product_sku,
                 pr.name AS product_name,
                 pr.cost AS product_cost,
@@ -4790,6 +4805,7 @@ class PurchasesService {
                 NULL::numeric AS purchase_price,
                 0 AS expected_quantity,
                 0 AS received_quantity,
+                0 AS prior_received_quantity,
                 pr.sku AS product_sku,
                 pr.name AS product_name,
                 pr.cost AS product_cost,
@@ -4807,7 +4823,11 @@ class PurchasesService {
        UNION ALL
        SELECT * FROM extra_lines
        ORDER BY is_scanned_row DESC, product_sku ASC NULLS LAST, id ASC`,
-      [rid, purchaseId]
+      [
+        rid,
+        purchaseId,
+        receiptStatus === 'scanning' ? null : receipt.completed_at || null,
+      ]
     );
 
     const draftMap = new Map();

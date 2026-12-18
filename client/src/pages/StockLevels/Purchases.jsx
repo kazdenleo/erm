@@ -123,10 +123,32 @@ function sortReceiptItemsByParticipant(items, { userId = null, scannerId = null 
 }
 
 /**
- * Ожидаемое кол-во для строки приёмки: черновик «Ожидается», иначе из закупки.
- * В идущей приёмке received_quantity — уже принятое прошлыми приёмками, его вычитаем;
- * в завершённой оно включает и эту приёмку.
+ * Сколько ещё ожидается принять в этой приёмке.
+ * Черновик «Ожидается» — явный план строки, его не пересчитываем.
+ * Иначе это план закупки минус уже принятое более ранними приёмками.
+ * Текущий скан в это число не входит: он в колонке «Принято».
  */
+function receiptItemExpectedQty(it, { scanning = false } = {}) {
+  const draftExpRaw = it?.draft_expected_quantity;
+  const draftExp = draftExpRaw != null && draftExpRaw !== '' ? Number(draftExpRaw) : null;
+  if (draftExp != null && Number.isFinite(draftExp)) return draftExp;
+
+  const expPurchase = Number(it?.expected_quantity);
+  if (!Number.isFinite(expPurchase)) return null;
+
+  const priorRaw = it?.prior_received_quantity;
+  if (priorRaw != null && priorRaw !== '' && Number.isFinite(Number(priorRaw))) {
+    return Math.max(0, expPurchase - Math.max(0, Number(priorRaw)));
+  }
+
+  const received = Math.max(0, Number(it?.received_quantity) || 0);
+  if (!scanning) {
+    const scanned = Math.max(0, Number(it?.scanned_quantity) || 0);
+    return Math.max(0, expPurchase - Math.max(0, received - scanned));
+  }
+  return Math.max(0, expPurchase - received);
+}
+
 /** Принято в закупке: факт (с пересканом) и подпись, если сверх ожидания. */
 function formatPurchaseReceivedCell(expected, received) {
   const exp = Math.max(0, Math.floor(Number(expected) || 0));
@@ -145,17 +167,6 @@ function formatPurchaseReceivedCell(expected, received) {
       </span>
     </>
   );
-}
-
-function receiptItemExpectedQty(it, { scanning = false } = {}) {
-  const draftExpRaw = it?.draft_expected_quantity;
-  const draftExp = draftExpRaw != null && draftExpRaw !== '' ? Number(draftExpRaw) : null;
-  if (draftExp != null && Number.isFinite(draftExp)) return draftExp;
-  const expPurchase = Number(it?.expected_quantity);
-  if (!Number.isFinite(expPurchase)) return null;
-  if (!scanning) return expPurchase;
-  const received = Math.max(0, Number(it?.received_quantity) || 0);
-  return Math.max(0, expPurchase - received);
 }
 
 /** Есть расхождение: недобор, излишек или скан без ожидания. */
@@ -3287,8 +3298,12 @@ export function Purchases() {
                       <th>Товар</th>
                       {receiptAddresses.enabled ? <th>Ячейка</th> : null}
                       <th className="warehouse-ops-receipt-num warehouse-ops-receipt-num--price">Закуп. цена</th>
-                      <th className="warehouse-ops-receipt-num">Ожидается</th>
-                      <th className="warehouse-ops-receipt-num">Было</th>
+                      <th
+                        className="warehouse-ops-receipt-num"
+                        title="Сколько ещё нужно принять с учётом прошлых приёмок по этой закупке"
+                      >
+                        Ожидается
+                      </th>
                       <th className="warehouse-ops-receipt-num">Принято</th>
                       <th className="warehouse-ops-receipt-num" title="Сколько ещё нужно / сколько сверх плана">
                         Осталось / перескан
@@ -3302,8 +3317,6 @@ export function Purchases() {
                         : null;
                       const expected = receiptItemExpectedQty(it, { scanning: isReceiptScanning });
                       const scanned = Number(it.scanned_quantity) || 0;
-                      const rec = Number(it.received_quantity);
-                      const received = Number.isFinite(rec) ? rec : null;
                       const remain = expected != null ? Math.max(0, expected - scanned) : null;
                       const overQty =
                         expected == null
@@ -3397,9 +3410,6 @@ export function Purchases() {
                         </td>
                               <td className="warehouse-ops-receipt-num">
                                 {expected != null ? expected : '—'}
-                              </td>
-                              <td className="warehouse-ops-receipt-num muted">
-                                {received != null ? received : '—'}
                               </td>
                               <td className="warehouse-ops-receipt-num" style={cellStyle}>
                                 {isScanning && !isReceiptScannerMode ? (

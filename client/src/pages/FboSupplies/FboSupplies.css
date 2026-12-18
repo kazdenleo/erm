@@ -2427,6 +2427,12 @@
   margin-bottom: 0;
 }
 
+.fbo-express-filters__pair--pending {
+  width: 100%;
+  margin: 0 0 8px;
+  flex: 0 0 auto;
+}
+
 .fbo-express-cargo-match {
   padding: 8px 0 12px;
   border-bottom: 1px solid #e2e8f0;
@@ -2476,9 +2482,9 @@
 
 .fbo-express-columns {
   display: grid;
-  grid-template-columns: minmax(0, 0.85fr) minmax(360px, 1.15fr);
+  grid-template-columns: minmax(0, 1.35fr) minmax(280px, 0.75fr);
   gap: 16px 20px;
-  align-items: stretch;
+  align-items: start;
   margin-top: 4px;
 }
 
@@ -2488,14 +2494,6 @@
   gap: 12px;
   min-width: 0;
   min-height: 0;
-}
-
-.fbo-express-columns > .fbo-express-side:first-child {
-  order: 2;
-}
-
-.fbo-express-columns > .fbo-express-side:last-child {
-  order: 1;
 }
 
 .fbo-express-cargo-scan {
@@ -2512,10 +2510,18 @@
   color: var(--brand, #1faa6e);
 }
 
-.fbo-express-cargo-scan .barcode-scan-field,
+.fbo-express-cargo-scan .barcode-scan-field {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+}
+
 .fbo-express-cargo-scan .fbo-express-cargo-scan__form,
 .fbo-express-cargo-scan .warehouse-ops-scan-form {
-  display: block;
+  display: flex;
+  align-items: center;
+  gap: 8px;
   width: 100%;
   max-width: 100%;
   min-width: 0;
@@ -2525,11 +2531,16 @@
 .fbo-express-cargo-scan .assembly-scan-input {
   display: block;
   box-sizing: border-box;
-  width: 100%;
-  max-width: 100%;
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 0;
+  max-width: none;
   height: 40px;
   min-height: 40px;
-  flex: none;
+}
+
+.fbo-express-cargo-scan .fbo-cargo-menu__toggle {
+  height: 40px;
 }
 
 .fbo-express-cargo-head {

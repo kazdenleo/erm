@@ -440,7 +440,7 @@ export const fboSuppliesApi = {
   /** Экспресс: ГМ / товар → приёмка из выбранной закупки + сборка + упаковка. */
   expressScan: async (
     id,
-    { barcode, activeCargoUnitId, scanMode, allowOverage, allowReceive, purchaseId } = {}
+    { barcode, activeCargoUnitId, scanMode, allowOverage, allowReceive, purchaseId, expressMode } = {}
   ) => {
     const response = await api.post(`/fbo-supplies/${id}/express/scan`, {
       barcode,
@@ -449,6 +449,7 @@ export const fboSuppliesApi = {
       ...(allowOverage === true ? { allowOverage: true } : {}),
       ...(allowReceive === false ? { allowReceive: false } : {}),
       ...(purchaseId != null && Number(purchaseId) > 0 ? { purchaseId: Number(purchaseId) } : {}),
+      ...(expressMode ? { expressMode } : {}),
     });
     return response.data?.data ?? response.data;
   },
