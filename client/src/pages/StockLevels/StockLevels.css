@@ -577,13 +577,6 @@
   gap: 4px;
 }
 
-.stock-mp-block-toggles .mp-badge {
-  font-size: 11px;
-  padding: 3px 6px;
-  line-height: 1.2;
-  min-width: 1.75rem;
-}
-
 .stock-history-reset-btn {
   display: inline-flex;
   align-items: center;

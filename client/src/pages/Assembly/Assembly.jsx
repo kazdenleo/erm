@@ -1960,15 +1960,17 @@ export function Assembly() {
           <Link to="/organizations">Настройки → Организации</Link>.
         </p>
       )}
-      <h1 className="title">Сборка заказов</h1>
+      <div className="assembly-page-header">
+        <h1 className="title">Сборка заказов</h1>
+        <Link to="/shipments" className="btn btn-secondary btn-sm assembly-shipments-link">
+          Отгрузки
+        </Link>
+      </div>
 
       {assembledOrders.length === 0 && collectedOrdersSorted.length === 0 ? (
         <div className="assembly-idle">
           <Link to="/orders" className="btn btn-primary">
             Новые заказы
-          </Link>
-          <Link to="/shipments" className="btn btn-secondary">
-            Отгрузки
           </Link>
         </div>
       ) : (
@@ -2221,9 +2223,6 @@ export function Assembly() {
             );
           })}
         </div>
-        <Link to="/shipments" className="btn btn-secondary btn-sm assembly-shipments-link">
-          Отгрузки
-        </Link>
       </div>
 
       {filtered.length === 0 ? (
@@ -2239,13 +2238,12 @@ export function Assembly() {
           <table className="assembly-table table">
             <thead>
               <tr>
-                <th className="assembly-col-order">Заказ</th>
+                <th className="assembly-col-order">Заказ / Этикетка</th>
                 <th className="assembly-col-composition">Состав</th>
                 <th className="assembly-col-cell">Ячейка</th>
                 <th className="assembly-col-article">Артикул</th>
                 <th className="assembly-col-product">Товар</th>
                 <th className="assembly-col-qty">Кол-во</th>
-                <th className="assembly-col-sticker">Стикер</th>
                 <th className="assembly-col-actions">Действия</th>
               </tr>
             </thead>
@@ -2259,17 +2257,60 @@ export function Assembly() {
                   rows.length === 1
                     ? primary.quantity ?? '—'
                     : rows.map((r) => r.quantity ?? 1).join(' + ');
+                const pidStr = String(primary.orderId);
+                const labelMissing =
+                  orderRequiresMarketplaceLabel(primary) &&
+                  labelReadyByOrderId?.[pidStr] !== true;
+                const stickerMissing = !orderHasAssemblySticker(primary, {
+                  groupOrders: rows,
+                  labelReady: labelReadyByOrderId?.[pidStr] === true,
+                });
+                const stickerPending = labelMissing || stickerMissing;
+                const stickerRefreshing = stickerRefreshingId === pidStr;
+                const stickerReason = labelErrorByOrderId?.[pidStr];
+                const stickerWaitText = labelMissing
+                  ? labelNotReadyAssemblyMessage(primary.marketplace)
+                  : NO_STICKER_MESSAGE;
                 return (
                   <tr key={groupKey}>
                     <td className="assembly-col-order">
                       <div className="assembly-order-stack">
-                        <MarketplaceBadge marketplace={mp} />
-                        <Link
-                          to={`/orders/${encodeURIComponent(mp)}/${encodeURIComponent(apiOrderId || primary.orderId)}`}
-                          className="assembly-order-link"
-                        >
-                          {apiOrderId || primary.orderId}
-                        </Link>
+                        <div className="assembly-order-head">
+                          <MarketplaceBadge marketplace={mp} />
+                          <Link
+                            to={`/orders/${encodeURIComponent(mp)}/${encodeURIComponent(apiOrderId || primary.orderId)}`}
+                            className="assembly-order-link"
+                          >
+                            {apiOrderId || primary.orderId}
+                          </Link>
+                        </div>
+                        <div className="assembly-order-sticker-row">
+                          {stickerPending ? (
+                            <button
+                              type="button"
+                              className={`assembly-sticker-refresh${
+                                stickerRefreshing ? ' assembly-sticker-refresh--spinning' : ''
+                              }`}
+                              onClick={() => refreshOrderSticker(pidStr)}
+                              disabled={
+                                stickerRefreshing || Boolean(stickerRefreshingId) || isReturnLoading
+                              }
+                              title={`${stickerReason ? `Причина: ${stickerReason}\n\n` : ''}${stickerWaitText}\n\nНажмите, чтобы запросить стикер заново.`}
+                              aria-label="Обновить стикер"
+                            >
+                              <AssemblyWaitIcon size={16} />
+                            </button>
+                          ) : (
+                            <>
+                              <OrderLabelIcon size={16} className="assembly-order-sticker-icon" />
+                              <OrderStickerDisplay
+                                order={primary}
+                                groupOrders={rows}
+                                className="assembly-order-sticker"
+                              />
+                            </>
+                          )}
+                        </div>
                       </div>
                     </td>
                     <td className="assembly-col-composition">
@@ -2351,9 +2392,6 @@ export function Assembly() {
                       </div>
                     </td>
                     <td className="assembly-col-qty">{qtyCell}</td>
-                    <td className="assembly-col-sticker">
-                      <OrderStickerDisplay order={primary} groupOrders={rows} />
-                    </td>
                     <td className="assembly-col-actions">
                       <div className="assembly-row-actions">
                         <span className="assembly-label-slot">
@@ -2381,51 +2419,19 @@ export function Assembly() {
                             </button>
                           ) : null}
                         </span>
-                        {(() => {
-                          const pidStr = String(primary.orderId);
-                          const labelMissing =
-                            orderRequiresMarketplaceLabel(primary) &&
-                            labelReadyByOrderId?.[pidStr] !== true;
-                          const stickerMissing = !orderHasAssemblySticker(primary, {
-                            groupOrders: rows,
-                            labelReady: labelReadyByOrderId?.[pidStr] === true,
-                          });
-                          if (!labelMissing && !stickerMissing) {
-                            return (
-                              <Button
-                                variant="primary"
-                                size="small"
-                                className="assembly-action-btn"
-                                onClick={() => handleManualAssembleFromTable(primary)}
-                                disabled={isReturnLoading || finishScanSubmitting}
-                                title="Собрать — отметить заказ собранным без сканирования и напечатать этикетку"
-                                aria-label="Собрать"
-                              >
-                                <AssemblyCheckIcon />
-                              </Button>
-                            );
-                          }
-                          const refreshing = stickerRefreshingId === pidStr;
-                          const reason = labelErrorByOrderId?.[pidStr];
-                          const base = labelMissing
-                            ? labelNotReadyAssemblyMessage(primary.marketplace)
-                            : NO_STICKER_MESSAGE;
-                          return (
-                            <Button
-                              variant="primary"
-                              size="small"
-                              className={`assembly-action-btn assembly-action-btn--wait${
-                                refreshing ? ' assembly-action-btn--spinning' : ''
-                              }`}
-                              onClick={() => refreshOrderSticker(pidStr)}
-                              disabled={refreshing || Boolean(stickerRefreshingId) || isReturnLoading}
-                              title={`${reason ? `Причина: ${reason}\n\n` : ''}${base}\n\nНажмите, чтобы запросить стикер заново.`}
-                              aria-label="Обновить стикер"
-                            >
-                              <AssemblyWaitIcon />
-                            </Button>
-                          );
-                        })()}
+                        {!stickerPending ? (
+                          <Button
+                            variant="primary"
+                            size="small"
+                            className="assembly-action-btn"
+                            onClick={() => handleManualAssembleFromTable(primary)}
+                            disabled={isReturnLoading || finishScanSubmitting}
+                            title="Собрать — отметить заказ собранным без сканирования и напечатать этикетку"
+                            aria-label="Собрать"
+                          >
+                            <AssemblyCheckIcon />
+                          </Button>
+                        ) : null}
                         <Button
                           variant="secondary"
                           size="small"

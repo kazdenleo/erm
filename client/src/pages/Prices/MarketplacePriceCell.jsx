@@ -274,7 +274,10 @@ export function MarketplacePriceCells({
       value != null ? (
         `${value} ₽`
       ) : hasSku ? (
-        <span className="mp-badge" style={{ opacity: 0.7 }}>
+        <span
+          className={`mp-badge ${marketplace === 'ozon' ? 'ozon' : marketplace === 'wb' ? 'wb' : 'ym'}`}
+          style={{ opacity: 0.7 }}
+        >
           {skuBadge}
         </span>
       ) : (

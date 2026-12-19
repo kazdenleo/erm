@@ -89,7 +89,9 @@ export function CategoryMarketplaceMappingBlock({
   return (
     <div className="category-mp-mapping">
       <div className="category-mp-row">
-        <span className={`mp-badge ${mpBadgeClass(mp)}`}>{mpBadgeClass(mp)}</span>
+        <span className={`mp-badge ${mpBadgeClass(mp)}`}>
+          {mpBadgeClass(mp) === 'ozon' ? 'OZ' : mpBadgeClass(mp) === 'wb' ? 'WB' : mpBadgeClass(mp) === 'ym' ? 'YM' : mpBadgeClass(mp)}
+        </span>
         <span className="category-mp-name">{categoryName}</span>
       </div>
       <CommissionSchemesRow marketplace={mp} schemes={schemes} note={note} />

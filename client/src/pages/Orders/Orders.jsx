@@ -3968,12 +3968,12 @@ export function Orders() {
                             </span>
                           )}
                           {schLabel && sch !== 'fbs' ? (
-                            <span className="mp-badge mp-unknown" title={`Схема ${schLabel}`}>
+                            <span className="mp-badge mp-unknown mp-badge--scheme" title={`Схема ${schLabel}`}>
                               {schLabel}
                             </span>
                           ) : null}
                           {jitBadge ? (
-                            <span className="mp-badge mp-unknown" title="JIT под FBS">
+                            <span className="mp-badge mp-unknown mp-badge--scheme" title="JIT под FBS">
                               JIT
                             </span>
                           ) : null}

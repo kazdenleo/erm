@@ -2,6 +2,18 @@
   margin-bottom: 20px;
 }
 
+.assembly-page-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+  margin-bottom: 16px;
+}
+
+.assembly-page-header .title {
+  margin-bottom: 0;
+}
+
 .assembly-scan-block {
   background: var(--surface, #f8f9fa);
   border: 1px solid var(--border, #dee2e6);
@@ -1204,6 +1216,7 @@
 
 .assembly-shipments-link {
   margin-left: auto;
+  flex-shrink: 0;
   text-decoration: none;
 }
 
@@ -1249,17 +1262,17 @@
 }
 
 .assembly-col-product {
-  width: auto;
+  width: 26%;
   min-width: 0;
 }
 
 .assembly-col-qty {
-  width: 4.2rem;
+  width: 7%;
   white-space: nowrap;
 }
 
 .assembly-col-actions {
-  width: 7.4rem;
+  width: 12%;
 }
 
 .assembly-product-name {
@@ -1281,19 +1294,23 @@
   letter-spacing: 0.2px;
 }
 
+.assembly-table.table th.assembly-col-order {
+  white-space: normal;
+}
+
 .assembly-col-article {
   white-space: normal;
   word-break: break-all;
   vertical-align: middle;
   font-variant-numeric: tabular-nums;
-  width: 7.6rem;
+  width: 14%;
   min-width: 0;
 }
 
 .assembly-col-cell {
   white-space: normal;
   vertical-align: middle;
-  width: 5rem;
+  width: 10%;
   min-width: 0;
 }
 
@@ -1327,13 +1344,60 @@
   display: flex;
   flex-direction: column;
   align-items: flex-start;
+  gap: 4px;
+}
+
+.assembly-order-head,
+.assembly-order-sticker-row {
+  display: flex;
+  align-items: center;
   gap: 6px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .assembly-col-order {
-  width: 8.4rem;
+  width: 20%;
   white-space: normal;
   vertical-align: middle;
+}
+
+.assembly-order-sticker {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.assembly-order-sticker-icon {
+  flex-shrink: 0;
+  color: var(--brand, #1faa6e);
+}
+
+.assembly-sticker-refresh {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  background: #e5e7eb;
+  color: #6b7280;
+  cursor: pointer;
+}
+
+.assembly-sticker-refresh:hover:not(:disabled) {
+  background: #d1d5db;
+  color: #4b5563;
+}
+
+.assembly-sticker-refresh:disabled {
+  opacity: 0.7;
+  cursor: default;
+}
+
+.assembly-sticker-refresh--spinning svg {
+  animation: assembly-action-spin 1s linear infinite;
 }
 
 .assembly-col-order .assembly-order-link {
@@ -1341,8 +1405,7 @@
   word-break: break-all;
 }
 
-.assembly-col-order-id,
-.assembly-col-sticker {
+.assembly-col-order-id {
   min-width: 0;
   width: 8.8rem;
   white-space: nowrap;
@@ -1393,13 +1456,13 @@ button.assembly-label-link {
   opacity: 0.9;
 }
 
-.assembly-col-sticker .order-sticker-display,
+.assembly-col-order .order-sticker-display,
 .order-sticker-display {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
-.assembly-col-sticker .order-sticker-suffix,
+.assembly-col-order .order-sticker-suffix,
 .text-muted .order-sticker-suffix,
 .assembly-current-sticker .order-sticker-suffix {
   font-weight: 600;
@@ -1414,7 +1477,7 @@ button.assembly-label-link {
 .assembly-col-composition {
   font-size: 13px;
   line-height: 1.45;
-  width: 6.6rem;
+  width: 11%;
   max-width: none;
   white-space: normal;
   word-break: break-word;
