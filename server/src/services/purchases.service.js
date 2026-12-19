@@ -2965,6 +2965,10 @@ class PurchasesService {
     }
     params.push(lim);
     const limParam = `$${params.length}`;
+    const hasPrice = await hasPurchasePriceColumn(query);
+    const unitPriceSql = hasPrice
+      ? 'COALESCE(pi.purchase_price, pr.cost, 0)'
+      : 'COALESCE(pr.cost, 0)';
     // Сначала LIMIT по закупкам профиля, затем агрегат позиций — иначе GROUP BY по всей purchase_items даёт 504.
     const r = await query(
       `WITH page AS (
@@ -2983,18 +2987,21 @@ class PurchasesService {
               COALESCE(agg.cnt, 0)::int AS items_count,
               COALESCE(agg.exp_sum, 0)::int AS expected_total,
               COALESCE(agg.rec_sum, 0)::int AS received_total,
+              COALESCE(agg.exp_amount, 0)::numeric AS expected_amount,
               draft.scanning_receipt_id,
               draft.scanning_scanned_total
        FROM page
        INNER JOIN purchases p ON p.id = page.id
        LEFT JOIN (
-         SELECT purchase_id,
+         SELECT pi.purchase_id,
                 COUNT(*)::int AS cnt,
-                COALESCE(SUM(expected_quantity), 0)::int AS exp_sum,
-                COALESCE(SUM(COALESCE(received_quantity, 0)), 0)::int AS rec_sum
-         FROM purchase_items
-         WHERE purchase_id IN (SELECT id FROM page)
-         GROUP BY purchase_id
+                COALESCE(SUM(pi.expected_quantity), 0)::int AS exp_sum,
+                COALESCE(SUM(COALESCE(pi.received_quantity, 0)), 0)::int AS rec_sum,
+                COALESCE(SUM(pi.expected_quantity * ${unitPriceSql}), 0)::numeric AS exp_amount
+         FROM purchase_items pi
+         JOIN products pr ON pr.id = pi.product_id
+         WHERE pi.purchase_id IN (SELECT id FROM page)
+         GROUP BY pi.purchase_id
        ) agg ON agg.purchase_id = p.id
        LEFT JOIN LATERAL (
          SELECT r.id AS scanning_receipt_id,
@@ -3020,6 +3027,8 @@ class PurchasesService {
       items_count: row.items_count != null ? Number(row.items_count) : 0,
       expected_total: row.expected_total != null ? Number(row.expected_total) : 0,
       received_total: row.received_total != null ? Number(row.received_total) : 0,
+      expected_amount: row.expected_amount != null ? Number(row.expected_amount) : 0,
+      expectedAmount: row.expected_amount != null ? Number(row.expected_amount) : 0,
       scanning_receipt_id:
         row.scanning_receipt_id != null ? Number(row.scanning_receipt_id) : null,
       scanning_scanned_total:
@@ -3060,6 +3069,15 @@ class PurchasesService {
       throw err;
     }
     const hasPrice = await hasPurchasePriceColumn(query);
+    const receiptUnitPriceSql = hasPrice
+      ? `CASE
+           WHEN r.status = 'expected' THEN COALESCE(ri.unit_price, pi.purchase_price, pr.cost, 0)
+           ELSE COALESCE(pi.purchase_price, pr.cost, 0)
+         END`
+      : `CASE
+           WHEN r.status = 'expected' THEN COALESCE(ri.unit_price, pr.cost, 0)
+           ELSE COALESCE(pr.cost, 0)
+         END`;
     const lines = await query(
       hasPrice
         ? `SELECT i.id, i.product_id, i.expected_quantity, i.received_quantity, i.source_orders,
@@ -3086,7 +3104,19 @@ class PurchasesService {
                 p.warehouse_id,
                 ${WAREHOUSE_LABEL_SQL} AS warehouse_name,
                 (SELECT COUNT(*) FROM purchase_receipt_items ri WHERE ri.receipt_id = r.id) AS items_count,
-                (SELECT COALESCE(SUM(ri.scanned_quantity), 0)::int FROM purchase_receipt_items ri WHERE ri.receipt_id = r.id) AS scanned_total
+                (SELECT COALESCE(SUM(ri.scanned_quantity), 0)::int FROM purchase_receipt_items ri WHERE ri.receipt_id = r.id) AS scanned_total,
+                (SELECT COALESCE(SUM(ri.expected_quantity), 0)::int FROM purchase_receipt_items ri WHERE ri.receipt_id = r.id) AS expected_total,
+                (SELECT COALESCE(SUM(
+                          CASE
+                            WHEN r.status = 'expected' THEN COALESCE(ri.expected_quantity, 0)
+                            ELSE COALESCE(ri.scanned_quantity, 0)
+                          END * ${receiptUnitPriceSql}
+                        ), 0)::numeric
+                   FROM purchase_receipt_items ri
+                   LEFT JOIN purchase_items pi
+                     ON pi.purchase_id = r.purchase_id AND pi.product_id = ri.product_id
+                   LEFT JOIN products pr ON pr.id = ri.product_id
+                  WHERE ri.receipt_id = r.id) AS scanned_amount
          FROM purchase_receipts r
          JOIN purchases p ON p.id = r.purchase_id
          LEFT JOIN warehouses w ON w.id = p.warehouse_id
@@ -3156,7 +3186,19 @@ class PurchasesService {
                 p.warehouse_id,
                 ${WAREHOUSE_LABEL_SQL} AS warehouse_name,
                 (SELECT COUNT(*) FROM purchase_receipt_items ri WHERE ri.receipt_id = r.id) AS items_count,
-                (SELECT COALESCE(SUM(ri.scanned_quantity), 0)::int FROM purchase_receipt_items ri WHERE ri.receipt_id = r.id) AS scanned_total
+                (SELECT COALESCE(SUM(ri.scanned_quantity), 0)::int FROM purchase_receipt_items ri WHERE ri.receipt_id = r.id) AS scanned_total,
+                (SELECT COALESCE(SUM(ri.expected_quantity), 0)::int FROM purchase_receipt_items ri WHERE ri.receipt_id = r.id) AS expected_total,
+                (SELECT COALESCE(SUM(
+                          CASE
+                            WHEN r.status = 'expected' THEN COALESCE(ri.expected_quantity, 0)
+                            ELSE COALESCE(ri.scanned_quantity, 0)
+                          END * ${receiptUnitPriceSql}
+                        ), 0)::numeric
+                   FROM purchase_receipt_items ri
+                   LEFT JOIN purchase_items pi
+                     ON pi.purchase_id = r.purchase_id AND pi.product_id = ri.product_id
+                   LEFT JOIN products pr ON pr.id = ri.product_id
+                  WHERE ri.receipt_id = r.id) AS scanned_amount
          FROM purchase_receipts r
          JOIN purchases p ON p.id = r.purchase_id
          LEFT JOIN warehouses w ON w.id = p.warehouse_id

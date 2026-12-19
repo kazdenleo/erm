@@ -454,6 +454,42 @@ function formatPurchaseMoney(amount) {
   }).format(Number(amount));
 }
 
+function purchaseQtyNumber(raw) {
+  const n = Math.floor(Number(raw) || 0);
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
+
+function purchaseStoredLinePrice(it) {
+  const purchasePrice = normalizePurchasePrice(it?.purchase_price ?? it?.purchasePrice);
+  if (purchasePrice != null) return purchasePrice;
+  const cost = it?.product_cost ?? it?.productCost;
+  if (cost != null && cost !== '' && Number.isFinite(Number(cost))) return Number(cost);
+  return null;
+}
+
+function sumPurchaseQtyAndAmount(rows, qtyOf, priceOf) {
+  let qty = 0;
+  let amount = 0;
+  for (const it of Array.isArray(rows) ? rows : []) {
+    const q = purchaseQtyNumber(qtyOf(it));
+    qty += q;
+    const price = priceOf(it);
+    if (price != null && Number.isFinite(price) && q > 0) amount += price * q;
+  }
+  return { qty, amount };
+}
+
+function formatPurchaseTotalsLine({ expectedQty, receivedQty, expectedAmount, receivedAmount, filtered }) {
+  return (
+    <>
+      Итого по закупке: ожидалось <strong>{expectedQty}</strong> шт на{' '}
+      <strong>{formatPurchaseMoney(expectedAmount)}</strong> ₽ · принято{' '}
+      <strong>{receivedQty}</strong> шт на <strong>{formatPurchaseMoney(receivedAmount)}</strong> ₽
+      {filtered ? <span> (сумма по всем строкам, не только по фильтру)</span> : null}
+    </>
+  );
+}
+
 export function Purchases() {
   const navigate = useNavigate();
   const location = useLocation();
@@ -2092,6 +2128,7 @@ export function Purchases() {
                 <th>Склад</th>
                 <th>Заказано, шт.</th>
                 <th>Принято, шт.</th>
+                <th>Сумма, ₽</th>
               </tr>
             </thead>
             <tbody>
@@ -2155,10 +2192,32 @@ export function Purchases() {
                   <td>{p.warehouse_name || warehouseDisplayLabel(null, p.warehouse_id) || '—'}</td>
                   <td>{qtyCell(p.expected_total ?? p.expectedTotal)}</td>
                   <td>{formatListReceivedCell(p)}</td>
+                  <td className="purchase-create-sum-cell">
+                    {formatPurchaseMoney(p.expected_amount ?? p.expectedAmount)}
+                  </td>
                 </tr>
                 );
               })}
             </tbody>
+            <tfoot>
+              <tr>
+                <td colSpan={6}>Итого</td>
+                <td>
+                  {list.reduce((s, p) => s + purchaseQtyNumber(p.expected_total ?? p.expectedTotal), 0)}
+                </td>
+                <td>
+                  {list.reduce((s, p) => s + purchaseQtyNumber(p.received_total ?? p.receivedTotal), 0)}
+                </td>
+                <td className="purchase-create-sum-cell">
+                  {formatPurchaseMoney(
+                    list.reduce((s, p) => {
+                      const n = Number(p.expected_amount ?? p.expectedAmount);
+                      return s + (Number.isFinite(n) ? n : 0);
+                    }, 0)
+                  )}
+                </td>
+              </tr>
+            </tfoot>
           </table>
         </div>
       )}
@@ -2718,6 +2777,29 @@ export function Purchases() {
                         })}
                       </tbody>
                     </table>
+                    {(() => {
+                      const expected = sumPurchaseQtyAndAmount(
+                        editItems,
+                        (it) => (it.productId ? it.quantity : 0),
+                        (it) => normalizePurchasePrice(it.purchasePrice)
+                      );
+                      const received = sumPurchaseQtyAndAmount(
+                        editItems,
+                        (it) => it.receivedQuantity,
+                        (it) => normalizePurchasePrice(it.purchasePrice)
+                      );
+                      return (
+                        <p className="muted purchase-totals-line">
+                          {formatPurchaseTotalsLine({
+                            expectedQty: expected.qty,
+                            receivedQty: received.qty,
+                            expectedAmount: expected.amount,
+                            receivedAmount: received.amount,
+                            filtered: detailItemSearchActive,
+                          })}
+                        </p>
+                      );
+                    })()}
                   </div>
                 ) : editItems.length > 0 && detailItemSearchActive ? (
                   <p className="muted">Ничего не найдено по запросу.</p>
@@ -2836,22 +2918,25 @@ export function Purchases() {
                 </table>
                 {(() => {
                   const rows = Array.isArray(detail?.items) ? detail.items : [];
-                  const expSum = rows.reduce(
-                    (s, it) => s + Math.max(0, Math.floor(Number(it.expected_quantity) || 0)),
-                    0
+                  const expected = sumPurchaseQtyAndAmount(
+                    rows,
+                    (it) => it.expected_quantity,
+                    purchaseStoredLinePrice
                   );
-                  const recSum = rows.reduce(
-                    (s, it) => s + Math.max(0, Math.floor(Number(it.received_quantity) || 0)),
-                    0
+                  const received = sumPurchaseQtyAndAmount(
+                    rows,
+                    (it) => it.received_quantity,
+                    purchaseStoredLinePrice
                   );
                   return (
-                    <p className="muted" style={{ marginTop: 8, fontSize: 13 }}>
-                      Итого по закупке: ожидалось <strong>{expSum}</strong> · принято{' '}
-                      <strong>{recSum}</strong>
-                      {detailItemSearchActive ? (
-                        <span> (сумма по всем строкам, не только по фильтру)</span>
-                      ) : null}
-                      . Это же число в колонке «Принято» списка закупок.
+                    <p className="muted purchase-totals-line">
+                      {formatPurchaseTotalsLine({
+                        expectedQty: expected.qty,
+                        receivedQty: received.qty,
+                        expectedAmount: expected.amount,
+                        receivedAmount: received.amount,
+                        filtered: detailItemSearchActive,
+                      })}
                     </p>
                   );
                 })()}
@@ -2877,6 +2962,7 @@ export function Purchases() {
                       <th>Статус</th>
                       <th>Позиций</th>
                       <th title="Сумма сканов в этой приёмке">Шт.</th>
+                      <th>Сумма, ₽</th>
                       <th>Действия</th>
                     </tr>
                   </thead>
@@ -2900,7 +2986,16 @@ export function Purchases() {
                           <td>{r.warehouse_name || warehouseDisplayLabel(null, r.warehouse_id) || '—'}</td>
                           <td>{receiptStatusLabel(r.status)}</td>
                           <td>{r.items_count ?? '—'}</td>
-                          <td>{qtyCell(r.scanned_total ?? r.scannedTotal)}</td>
+                          <td>
+                            {qtyCell(
+                              isExpected
+                                ? (r.expected_total ?? r.expectedTotal)
+                                : (r.scanned_total ?? r.scannedTotal)
+                            )}
+                          </td>
+                          <td className="purchase-create-sum-cell">
+                            {formatPurchaseMoney(r.scanned_amount ?? r.scannedAmount)}
+                          </td>
                           <td>
                             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                               <Button
@@ -3499,6 +3594,26 @@ export function Purchases() {
                     })}
                   </tbody>
                 </table>
+                {(() => {
+                  const rows = Array.isArray(receipt.items) ? receipt.items : [];
+                  const expected = sumPurchaseQtyAndAmount(
+                    rows,
+                    (it) => receiptItemExpectedQty(it, { scanning: isReceiptScanning }),
+                    purchaseStoredLinePrice
+                  );
+                  const received = sumPurchaseQtyAndAmount(
+                    rows,
+                    (it) => it.scanned_quantity,
+                    purchaseStoredLinePrice
+                  );
+                  return (
+                    <p className="muted purchase-totals-line">
+                      Итого по приёмке: ожидается <strong>{expected.qty}</strong> шт · принято{' '}
+                      <strong>{received.qty}</strong> шт на{' '}
+                      <strong>{formatPurchaseMoney(received.amount)}</strong> ₽
+                    </p>
+                  );
+                })()}
               </div>
                 );
               })()

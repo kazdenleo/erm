@@ -1332,7 +1332,8 @@ export function Assembly() {
           }
         }
       } else if (headOrderId) {
-        // Первый скан только по карточке «Следующий». Чужой товар не открывает другой заказ.
+        // Первый скан: сначала карточка «Следующий», чтобы общий SKU не открыл другой комплект.
+        // Если товар не из рекомендованного заказа — открываем заказ из очереди с этим товаром.
         try {
           data = await findByBarcode({
             orderId: headOrderId,
@@ -1340,12 +1341,10 @@ export function Assembly() {
           });
         } catch (preferErr) {
           if (preferErr?.response?.status === 409) {
-            clearScanField(barcodeInputRef.current);
-            setScanError('Отсканирован не тот товар, который указан следующим к сборке.');
-            playEventSound(SOUND_EVENTS.scan_error);
-            return;
+            data = await findByBarcode(null);
+          } else {
+            throw preferErr;
           }
-          throw preferErr;
         }
       } else {
         data = await findByBarcode(null);

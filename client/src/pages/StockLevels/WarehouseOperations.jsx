@@ -4057,6 +4057,34 @@ export function WarehouseOperations({
                 </tr>
               ))}
             </tbody>
+            <tfoot>
+              <tr>
+                <td
+                  colSpan={
+                    4 +
+                    (showTypeColumn ? 1 : 0) +
+                    (showReasonColumn ? 1 : 0) +
+                    (showSupplier ? 1 : 0)
+                  }
+                >
+                  Итого
+                </td>
+                <td>
+                  {receiptsList.reduce((s, r) => {
+                    const n = Number(r?.total_quantity ?? r?.totalQuantity);
+                    return s + (Number.isFinite(n) ? n : 0);
+                  }, 0)}
+                </td>
+                <td>
+                  {formatReceiptListAmountRub(
+                    receiptsList.reduce((s, r) => {
+                      const n = Number(r?.total_amount_rub ?? r?.totalAmountRub);
+                      return s + (Number.isFinite(n) ? n : 0);
+                    }, 0)
+                  )}
+                </td>
+              </tr>
+            </tfoot>
           </table>
         </div>
       )}
@@ -6328,24 +6356,24 @@ export function WarehouseOperations({
                     })}
                   </tbody>
                 </table>
-                {receiptDocumentTypeShowsCost(resolveReceiptDocumentType(receiptDetail)) ? (
-                  <p className="warehouse-ops-hint" style={{ marginTop: 10 }}>
-                    Итого:{' '}
-                    {(receiptDetail.lines || []).reduce((s, l) => s + (Number(l.quantity) || 0), 0)} шт
-                    {(() => {
-                      let sum = 0;
-                      let has = false;
-                      for (const l of receiptDetail.lines || []) {
-                        const c = l.cost != null && l.cost !== '' ? Number(l.cost) : null;
-                        if (c != null && Number.isFinite(c)) {
-                          has = true;
-                          sum += c * (Number(l.quantity) || 0);
+                <p className="warehouse-ops-hint" style={{ marginTop: 10 }}>
+                  Итого:{' '}
+                  {(receiptDetail.lines || []).reduce((s, l) => s + (Number(l.quantity) || 0), 0)} шт
+                  {receiptDocumentTypeShowsCost(resolveReceiptDocumentType(receiptDetail))
+                    ? (() => {
+                        let sum = 0;
+                        let has = false;
+                        for (const l of receiptDetail.lines || []) {
+                          const c = l.cost != null && l.cost !== '' ? Number(l.cost) : null;
+                          if (c != null && Number.isFinite(c)) {
+                            has = true;
+                            sum += c * (Number(l.quantity) || 0);
+                          }
                         }
-                      }
-                      return has ? ` · ${formatRub(sum)}` : '';
-                    })()}
-                  </p>
-                ) : null}
+                        return has ? ` · ${formatRub(sum)}` : '';
+                      })()
+                    : ''}
+                </p>
               </div>
             ) : (
               <p className="warehouse-ops-receipt-list-empty">Нет строк.</p>
