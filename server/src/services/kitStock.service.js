@@ -1589,7 +1589,56 @@ export async function resolveKitOrderShipmentPlan(kitProductId, orderDbId, opts 
   };
 }
 
-/** Резерв комплекта по заказу превышает фактическое наличие на складе (без «в пути»). */
+/**
+ * Резерв заказа можно собирать, только если он целиком с наличия.
+ * Резерв с «в пути» на сборку не пускаем, даже если на складе есть чужие штуки.
+ */
+export function orderReserveCoveredByOnHand({ net = 0, onHand = 0, fromIncoming = 0 } = {}) {
+  const reserved = Math.max(0, Math.floor(Number(net) || 0));
+  if (reserved <= 0) return true;
+  if (Math.max(0, Math.floor(Number(fromIncoming) || 0)) > 0) return false;
+  return reserved <= Math.max(0, Math.floor(Number(onHand) || 0));
+}
+
+async function getOrderReserveIncomingForProduct(
+  orderDbId,
+  productId,
+  marketplaceOrderId = null,
+  warehouseId = null
+) {
+  const oid = Number(orderDbId);
+  const pid = Number(productId);
+  const mpLabel =
+    marketplaceOrderId != null && String(marketplaceOrderId).trim() !== ''
+      ? String(marketplaceOrderId).trim()
+      : null;
+  const whId = parseStockMovementWarehouseId(warehouseId);
+  if (!Number.isFinite(pid) || pid < 1) return 0;
+  if ((!Number.isFinite(oid) || oid < 1) && !mpLabel) return 0;
+  const params = [pid, Number.isFinite(oid) && oid >= 1 ? oid : 0, mpLabel];
+  let whSql = '';
+  if (whId != null) {
+    params.push(whId);
+    whSql = ` AND (warehouse_id = $${params.length} OR warehouse_id IS NULL)`;
+  }
+  const r = await query(
+    `SELECT GREATEST(0, COALESCE(SUM(
+        CASE
+          WHEN type = 'reserve' THEN COALESCE(NULLIF(TRIM(meta->>'reserve_from_incoming'), '')::int, 0)
+          WHEN type = 'unreserve' THEN -COALESCE(NULLIF(TRIM(meta->>'reserve_from_incoming'), '')::int, 0)
+          ELSE 0
+        END
+      ), 0))::int AS inc
+     FROM stock_movements
+     WHERE product_id = $1
+       AND type IN ('reserve', 'unreserve')
+       AND ${orderReserveMovementMatchSql('', 2, 3)}${whSql}`,
+    params
+  );
+  return Number(r.rows?.[0]?.inc ?? 0) || 0;
+}
+
+/** Резерв комплекта по заказу не покрыт наличием: с «в пути» или больше, чем лежит на складе. */
 export async function kitOrderReserveExceedsOnHand(
   kitProductId,
   orderDbId,
@@ -1604,7 +1653,10 @@ export async function kitOrderReserveExceedsOnHand(
   const kitNet = await getNetReservedForOrderProduct(oid, kitId, marketplaceOrderId, whId);
   if (kitNet > 0) {
     const physicalWhole = await readKitPhysicalOnHandFromDb(kitId, null, { warehouseId: whId });
-    if (kitNet > physicalWhole) return true;
+    const kitIncoming = await getOrderReserveIncomingForProduct(oid, kitId, marketplaceOrderId, whId);
+    if (!orderReserveCoveredByOnHand({ net: kitNet, onHand: physicalWhole, fromIncoming: kitIncoming })) {
+      return true;
+    }
   }
 
   const components = await getKitComponents(kitId);
@@ -1615,7 +1667,8 @@ export async function kitOrderReserveExceedsOnHand(
     if (net <= 0) continue;
     const metrics = await computeAvailableQuantity(pid, { warehouseId: whId });
     const onHand = Math.max(0, Number(metrics.onHand) || 0);
-    if (net > onHand) return true;
+    const fromIncoming = await getOrderReserveIncomingForProduct(oid, pid, marketplaceOrderId, whId);
+    if (!orderReserveCoveredByOnHand({ net, onHand, fromIncoming })) return true;
   }
   return false;
 }

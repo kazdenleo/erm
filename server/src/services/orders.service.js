@@ -1297,7 +1297,7 @@ class OrdersService {
           blocked.push({
             marketplace: o.marketplace,
             orderId: oid,
-            reason: 'резерв комплекта не покрыт наличием на складе'
+            reason: 'резерв комплекта не в наличии: часть с «в пути» или остатка не хватает'
           });
           continue;
         }
