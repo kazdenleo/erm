@@ -213,9 +213,10 @@ api.interceptors.response.use(
         }
       }
     }
-    // Не логировать в консоль ожидаемые 404 от поиска по штрихкоду (товар/заказ не найден)
+    // Не логировать в консоль ожидаемые 404/409 от поиска по штрихкоду:
+    // 409 — товар не из предпочтённого заказа, страница сборки сама ищет другой заказ.
     const isAssemblyFind = error.config?.url?.includes('/assembly/find-by-barcode');
-    if (error.response?.status === 404 && isAssemblyFind) {
+    if ((error.response?.status === 404 || error.response?.status === 409) && isAssemblyFind) {
       // Ошибка уже обрабатывается на странице сборки
     } else if (error.config?.silentConsole === true) {
       /* вызывающий код обрабатывает ошибку без шума в консоли */

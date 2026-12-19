@@ -324,13 +324,20 @@ export const assemblyApi = {
       if (preferMp && preferMp !== 'all') params.preferMarketplace = preferMp;
     }
     if (Array.isArray(options.listOrder) && options.listOrder.length > 0) {
-      const response = await api.post('/assembly/find-by-barcode', {
-        ...params,
-        listOrder: options.listOrder,
-      });
+      const response = await api.post(
+        '/assembly/find-by-barcode',
+        {
+          ...params,
+          listOrder: options.listOrder,
+        },
+        { skipErrorToast: true }
+      );
       return response.data?.data ?? response.data;
     }
-    const response = await api.get('/assembly/find-by-barcode', { params });
+    const response = await api.get('/assembly/find-by-barcode', {
+      params,
+      skipErrorToast: true,
+    });
     return response.data?.data ?? response.data;
   },
 
