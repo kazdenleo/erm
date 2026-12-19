@@ -173,6 +173,7 @@ class InventorySessionsLiveService {
     categoryIds = null,
     profileId = null,
   }) {
+    await inventorySessionsService.assertStockEditAllowed(profileId);
     const wid = warehouseId != null ? Number(warehouseId) : null;
     if (!wid || Number.isNaN(wid)) {
       const err = new Error('Укажите склад инвентаризации');

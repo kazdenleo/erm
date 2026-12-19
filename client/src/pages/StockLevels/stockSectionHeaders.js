@@ -18,7 +18,6 @@ export const STOCK_SECTION_HEADERS = {
   },
   receipts_list: {
     title: '📑 Приёмка',
-    subtitle: 'Список приёмок и оформление поступлений товара на склад',
   },
   transfer: {
     title: '↔️ Перемещение',
@@ -35,7 +34,6 @@ export const STOCK_SECTION_HEADERS = {
   },
   inventory: {
     title: '📋 Инвентаризация',
-    subtitle: 'Пересчёт остатков на складе и оформление документов инвентаризации',
   },
   writeoff: {
     title: '📤 Списание',
@@ -68,13 +66,14 @@ export const STOCK_SECTION_HEADERS = {
 export function resolveStockSectionHeader(pathname, search = '') {
   const path = String(pathname || '');
 
-  const purchaseReceipt = path.match(/^\/stock-levels\/purchases\/[^/]+\/receipts\/([^/]+)/);
-  if (purchaseReceipt) {
-    const receiptId = decodeURIComponent(purchaseReceipt[1]);
-    return {
-      title: `Приёмка №${receiptId}`,
-      subtitle: 'Сканирование товаров по закупке',
-    };
+  if (/^\/stock-levels\/purchases\/[^/]+\/receipts\/[^/]+/.test(path)) {
+    return null;
+  }
+  if (path.startsWith('/stock-levels/purchases/forecast')) {
+    return STOCK_SECTION_HEADERS.purchases;
+  }
+  if (/^\/stock-levels\/purchases\/[^/]+/.test(path)) {
+    return null;
   }
   if (path.startsWith('/stock-levels/purchases')) {
     return STOCK_SECTION_HEADERS.purchases;

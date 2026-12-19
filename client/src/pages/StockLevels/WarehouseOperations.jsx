@@ -25,6 +25,7 @@ import { Modal } from '../../components/common/Modal/Modal';
 import { playEventSound, SOUND_EVENTS } from '../../utils/soundSettings';
 import { appConfirm } from '../../utils/uiFeedback.js';
 import { onNavigationClick } from '../../utils/navigationClick.js';
+import { useHideStockSectionHeader, useStockSectionHeaderAction } from './stockSectionHeaderContext.jsx';
 import { shortUserName } from '../../utils/userName.js';
 import {
   applySingleOrgWarehouseDefaults,
@@ -406,6 +407,7 @@ export function WarehouseOperations({
       ? 'manual'
       : 'scanner';
   const isReceiptScannerMode = receiptMode === 'scanner';
+  const inventoryManualQtyAllowed = profile?.allow_manual_warehouse_stock_edit === true;
   const { enabled: chestnyZnakEnabled } = useChestnyZnakEnabled();
   const { suppliers } = useSuppliers();
   const { organizations } = useOrganizations();
@@ -622,6 +624,53 @@ export function WarehouseOperations({
   const customerReturnAcceptRef = useRef(null);
   /** Пересчёт выборочно: скан / поиск + только отмеченные позиции */
   const [inventoryNewSession, setInventoryNewSession] = useState(false);
+  useHideStockSectionHeader(
+    Boolean(receiptDetail) ||
+      (mode === MODE_INVENTORY && (inventoryNewSession || Boolean(inventoryDetailView?.session)))
+  );
+  const inventoryListVisible =
+    mode === MODE_INVENTORY &&
+    !receiptDetail &&
+    !inventoryNewSession &&
+    !inventoryDetailView?.session;
+  const inventoryManualAllowed = profile?.allow_manual_warehouse_stock_edit === true;
+  const inventoryListHeaderAction = useMemo(() => {
+    if (!inventoryListVisible) return null;
+    return (
+      <Button
+        type="button"
+        onClick={() => {
+          setInventoryNewSession(true);
+          setInventoryNewRows([]);
+          setInventoryEditingSessionId(null);
+          setInventoryCategoryIds([]);
+          setInventoryZeroUnlisted(true);
+          setOpMessage(null);
+          setLookupError(null);
+          clearScanField(inventoryNewScanInputRef.current);
+          const initWh = inventoryWarehouseId || '';
+          setInventorySessionWarehouseId(initWh);
+          if (initWh && typeof reloadProductsWithWarehouse === 'function') {
+            reloadProductsWithWarehouse(initWh);
+          }
+        }}
+        disabled={opLoading || !inventoryManualAllowed}
+        title={
+          inventoryManualAllowed
+            ? undefined
+            : 'Включите «Ручное изменение наличия на складе» в настройках аккаунта'
+        }
+      >
+        Новая инвентаризация
+      </Button>
+    );
+  }, [
+    inventoryListVisible,
+    inventoryManualAllowed,
+    inventoryWarehouseId,
+    opLoading,
+    reloadProductsWithWarehouse,
+  ]);
   const [inventoryNewRows, setInventoryNewRows] = useState([]);
   const [linkBarcodeModalOpen, setLinkBarcodeModalOpen] = useState(false);
   const [linkBarcodeScanned, setLinkBarcodeScanned] = useState('');
@@ -784,6 +833,7 @@ export function WarehouseOperations({
   const [inventoryZeroUnlisted, setInventoryZeroUnlisted] = useState(true);
   /** Категории области инвентаризации (пусто = весь склад) */
   const [inventoryCategoryIds, setInventoryCategoryIds] = useState([]);
+  const [inventoryCategoryQuery, setInventoryCategoryQuery] = useState('');
   /** Режим удаления сканом (как в приёмке при purchase_receipt_mode=scanner) */
   const [inventoryRemoveMode, setInventoryRemoveMode] = useState(false);
   /** Превью позиций, которые будут обнулены (не в пересчёте) при zeroUnlisted */
@@ -2170,6 +2220,17 @@ export function WarehouseOperations({
     receiptOrganizationId,
   ]);
 
+  const receiptsListVisible = mode === MODE_RECEIPTS_LIST && !receiptDetail;
+  const receiptsListHeaderAction = useMemo(() => {
+    if (!receiptsListVisible) return null;
+    return (
+      <Button type="button" onClick={openAddReceiptModal}>
+        Добавить поступление
+      </Button>
+    );
+  }, [receiptsListVisible, openAddReceiptModal]);
+  useStockSectionHeaderAction(receiptsListHeaderAction || inventoryListHeaderAction);
+
   const joinReceiptSessionFromUrl = useCallback(
     async (sid) => {
       const sessionId = String(sid || '').trim();
@@ -2327,6 +2388,16 @@ export function WarehouseOperations({
       })
       .catch(() => {});
   }, [openReceiptId]);
+
+  const receiptDetailModeRef = useRef(mode);
+  useEffect(() => {
+    if (receiptDetailModeRef.current === mode) return;
+    receiptDetailModeRef.current = mode;
+    setReceiptDetail(null);
+    setReceiptEditOpen(false);
+    setReceiptEditForm(null);
+    setReceiptEditError(null);
+  }, [mode]);
 
   const lookupByBarcodeOrSku = async (value) => {
     setLookupError(null);
@@ -4639,7 +4710,7 @@ export function WarehouseOperations({
         </div>
       ) : null}
 
-      {mode === MODE_WRITEOFF && (
+      {mode === MODE_WRITEOFF && !receiptDetail && (
         <div className="warehouse-ops-panel writeoff-panel">
           <p className="warehouse-ops-hint">
             Укажите организацию, склад и причину списания; добавьте товары сканером или поиском в одной строке.
@@ -4904,7 +4975,7 @@ export function WarehouseOperations({
         </div>
       )}
 
-      {mode === MODE_RETURN_SUPPLIER && (
+      {mode === MODE_RETURN_SUPPLIER && !receiptDetail && (
         <div className="warehouse-ops-panel return-supplier-panel">
           <div className="warehouse-ops-receipts-list-header">
             <div>
@@ -4928,7 +4999,7 @@ export function WarehouseOperations({
         </div>
       )}
 
-      {mode === MODE_RETURN_CUSTOMER && (
+      {mode === MODE_RETURN_CUSTOMER && !receiptDetail && (
         <>
           <div className="mp-returns-inner-tabs" role="tablist" aria-label="Разделы возвратов от клиентов">
             <button
@@ -5147,39 +5218,9 @@ export function WarehouseOperations({
         </>
       )}
 
-      {mode === MODE_INVENTORY && (
+      {mode === MODE_INVENTORY && !receiptDetail && !inventoryNewSession && !inventoryDetailView?.session && (
         <div className="warehouse-ops-panel inventory-panel">
-          {!inventoryNewSession && (
-            <>
-              <div className="warehouse-ops-inventory-header-row">
-                <div>
-                  <p className="warehouse-ops-hint">
-                    Список завершённых пересчётов. Чтобы заново пересчитать остатки — нажмите «Новая инвентаризация»,
-                    отсканируйте товары и сохраните документ.
-                  </p>
-                </div>
-                <Button
-                  type="button"
-                  onClick={() => {
-                    setInventoryNewSession(true);
-                    setInventoryNewRows([]);
-                    setInventoryEditingSessionId(null);
-                    setInventoryCategoryIds([]);
-                    setInventoryZeroUnlisted(true);
-                    setOpMessage(null);
-                    setLookupError(null);
-                    clearScanField(inventoryNewScanInputRef.current);
-                    const initWh = inventoryWarehouseId || '';
-                    setInventorySessionWarehouseId(initWh);
-                    if (initWh && typeof reloadProductsWithWarehouse === 'function') {
-                      reloadProductsWithWarehouse(initWh);
-                    }
-                  }}
-                  disabled={opLoading}
-                >
-                  Новая инвентаризация
-                </Button>
-              </div>
+          <>
               {inventoryLiveDraft?.liveSessionId && (
                 <div className="warehouse-ops-msg" style={{ marginBottom: 12 }}>
                   <strong>Незавершённая общая инвентаризация</strong>
@@ -5189,7 +5230,11 @@ export function WarehouseOperations({
                   {' — '}
                   код <code>{inventoryLiveDraft.liveSessionId}</code>
                   <div style={{ marginTop: 10, display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                    <Button type="button" onClick={resumeInventoryLiveDraft} disabled={opLoading}>
+                    <Button
+                      type="button"
+                      onClick={resumeInventoryLiveDraft}
+                      disabled={opLoading || profile?.allow_manual_warehouse_stock_edit !== true}
+                    >
                       Продолжить пересчёт
                     </Button>
                     <Button
@@ -5281,31 +5326,25 @@ export function WarehouseOperations({
                   {opMessage}
                 </div>
               )}
-            </>
-          )}
+          </>
         </div>
       )}
 
-      <Modal
-        isOpen={mode === MODE_INVENTORY && inventoryNewSession}
-        onClose={handleCloseInventoryWorkspace}
-        title={
-          inventoryEditingSessionId
-                      ? `Редактирование инвентаризации №${inventoryEditingSessionId}`
-            : 'Новая инвентаризация'
-        }
-        size="xl"
-        closeOnEscape={false}
-        closeOnBackdropClick={false}
-      >
+      {mode === MODE_INVENTORY && !receiptDetail && inventoryNewSession && (
+        <div className="warehouse-ops-panel inventory-panel">
         <div className="warehouse-ops-inventory-workspace">
-                  <p className="warehouse-ops-hint">
-            {isReceiptScannerMode
-              ? 'Сканируйте штрихкод — плюс 1 шт к факту. Удаление — кнопкой «Удалить товар» и повторным сканом. Чтобы пригласить коллег — включите «Совместный пересчёт» ниже.'
-              : 'Каждое сканирование штрихкода — плюс 1 шт к фактическому количеству. Чтобы пригласить коллег с других устройств — включите «Совместный пересчёт» ниже.'}
-                  </p>
+          <div className="warehouse-ops-document-page-head">
+            <Button type="button" variant="secondary" size="small" onClick={handleCloseInventoryWorkspace}>
+              ← К списку
+            </Button>
+            <h2 className="warehouse-ops-document-page-title">
+              {inventoryEditingSessionId
+                ? `Редактирование инвентаризации №${inventoryEditingSessionId}`
+                : 'Новая инвентаризация'}
+            </h2>
+          </div>
 
-              <div className="warehouse-ops-receipt-supplier-row" style={{ marginTop: 12 }}>
+              <div className="warehouse-ops-receipt-supplier-row warehouse-ops-inventory-warehouse-row" style={{ marginTop: 12 }}>
                 <label>
                   Склад инвентаризации <span className="warehouse-ops-required-star">*</span>
                 </label>
@@ -5338,11 +5377,68 @@ export function WarehouseOperations({
                   ))}
                 </select>
                 )}
+                {!isInventoryLiveGuest ? (
+                  <div className="warehouse-ops-document-page-actions">
+                    {!inventoryLiveEnabled || !inventoryLiveSessionId ? (
+                      <Button
+                        type="button"
+                        onClick={enableInventoryLiveSession}
+                        disabled={
+                          !inventorySessionWarehouseId ||
+                          opLoading ||
+                          profile?.allow_manual_warehouse_stock_edit !== true
+                        }
+                      >
+                        Включить совместный пересчёт
+                      </Button>
+                    ) : (
+                      <>
+                        <InviteUserButton
+                          users={inviteUsers}
+                          busy={inviteBusy}
+                          excludeUserId={user?.id ?? user?.userId}
+                          onInvite={async (uid) => {
+                            const sid = String(inventoryLiveSessionId || '').trim();
+                            if (!sid || inviteBusy) return;
+                            try {
+                              setInviteBusy(true);
+                              await inventorySessionsApi.inviteToSession(sid, { userId: uid });
+                              setOpMessage('Приглашение отправлено в уведомления.');
+                            } catch (ex) {
+                              setLookupError(
+                                ex.response?.data?.message || ex.message || 'Не удалось отправить приглашение'
+                              );
+                            } finally {
+                              setInviteBusy(false);
+                            }
+                          }}
+                        />
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          onClick={() => {
+                            leaveInventoryLiveSession(true);
+                            if (!inventoryEditingSessionId) {
+                              setInventoryNewRows([]);
+                            }
+                          }}
+                        >
+                          Выйти из совместного пересчёта
+                        </Button>
+                      </>
+                    )}
+                  </div>
+                ) : null}
               </div>
 
-              <div className="warehouse-ops-receipt-supplier-row" style={{ marginTop: 12 }}>
+              <div className="warehouse-ops-inventory-categories-block">
                 <div className="warehouse-ops-inventory-categories-head">
-                  <label>Категории — можно выбрать несколько</label>
+                  <label>Категории</label>
+                  <span className="warehouse-ops-inventory-categories-meta">
+                    {inventoryCategoryIds.length
+                      ? `Выбрано: ${inventoryCategoryIds.length}`
+                      : 'Весь склад'}
+                  </span>
                   {(inventoryCategories || []).length > 0 && !isInventoryLiveGuest ? (
                     <span className="warehouse-ops-inventory-categories-actions">
                       <button
@@ -5369,36 +5465,60 @@ export function WarehouseOperations({
                     </span>
                   ) : null}
                 </div>
+                {(inventoryCategories || []).length > 8 ? (
+                  <input
+                    type="search"
+                    className="warehouse-ops-inventory-category-search"
+                    placeholder="Найти категорию"
+                    value={inventoryCategoryQuery}
+                    onChange={(e) => setInventoryCategoryQuery(e.target.value)}
+                    disabled={isInventoryLiveGuest}
+                  />
+                ) : null}
                 <div className="warehouse-ops-inventory-categories" role="group" aria-label="Категории инвентаризации">
                   {(inventoryCategories || []).length === 0 ? (
                     <span className="muted" style={{ fontSize: 13 }}>
                       Нет категорий
                     </span>
                   ) : (
-                    (inventoryCategories || []).map((cat) => {
-                      const id = Number(cat.id);
-                      const checked = inventoryCategoryIds.some((x) => Number(x) === id);
-                      const locked = isInventoryLiveGuest;
-                      const parentRaw = cat.parent_id ?? cat.parentId;
-                      const isChild =
-                        parentRaw != null && parentRaw !== '' && Number.isFinite(Number(parentRaw));
-                      return (
-                        <label
-                          key={cat.id}
-                          className={`warehouse-ops-inventory-category${isChild ? ' is-child' : ''}${
-                            checked ? ' is-checked' : ''
-                          }`}
-                        >
-                          <input
-                            type="checkbox"
-                            checked={checked}
-                            disabled={locked}
-                            onChange={() => toggleInventoryCategoryId(id)}
-                          />
-                          <span>{cat.name || `Категория #${cat.id}`}</span>
-                        </label>
-                      );
-                    })
+                    (() => {
+                      const q = inventoryCategoryQuery.trim().toLowerCase();
+                      const visible = (inventoryCategories || []).filter((cat) => {
+                        if (!q) return true;
+                        return String(cat.name || '').toLowerCase().includes(q);
+                      });
+                      if (!visible.length) {
+                        return (
+                          <span className="muted" style={{ fontSize: 13 }}>
+                            Ничего не найдено
+                          </span>
+                        );
+                      }
+                      return visible.map((cat) => {
+                        const id = Number(cat.id);
+                        const checked = inventoryCategoryIds.some((x) => Number(x) === id);
+                        const locked = isInventoryLiveGuest;
+                        const parentRaw = cat.parent_id ?? cat.parentId;
+                        const isChild =
+                          parentRaw != null && parentRaw !== '' && Number.isFinite(Number(parentRaw));
+                        return (
+                          <label
+                            key={cat.id}
+                            className={`warehouse-ops-inventory-category${isChild ? ' is-child' : ''}${
+                              checked ? ' is-checked' : ''
+                            }`}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              disabled={locked}
+                              onChange={() => toggleInventoryCategoryId(id)}
+                            />
+                            <span>{cat.name || `Категория #${cat.id}`}</span>
+                          </label>
+                        );
+                      });
+                    })()
                   )}
                 </div>
                 {inventoryCategoryIds.length > 0 ? (
@@ -5406,18 +5526,24 @@ export function WarehouseOperations({
                     {inventoryCategoryIds.map((cid) => {
                       const cat = (inventoryCategories || []).find((c) => Number(c.id) === Number(cid));
                       return (
-                        <span key={cid} className="warehouse-ops-inventory-category-chip">
+                        <button
+                          key={cid}
+                          type="button"
+                          className="warehouse-ops-inventory-category-chip"
+                          disabled={isInventoryLiveGuest}
+                          onClick={() => toggleInventoryCategoryId(cid)}
+                          title="Снять категорию"
+                        >
                           {cat?.name || `#${cid}`}
-                        </span>
+                        </button>
                       );
                     })}
                   </div>
-                ) : null}
-                <p className="warehouse-ops-hint" style={{ marginTop: 6, marginBottom: 0 }}>
-                  {inventoryCategoryIds.length
-                    ? `Пересчёт по ${inventoryCategoryIds.length} категориям (включая подкатегории). Товары других категорий на складе не трогаем.`
-                    : 'Без выбора — инвентаризация по всему складу. Отметьте одну или несколько категорий галочками.'}
-                </p>
+                ) : (
+                  <p className="warehouse-ops-inventory-categories-note">
+                    Ничего не отмечено — пересчёт по всему складу.
+                  </p>
+                )}
               </div>
 
               {isInventoryLiveGuest && (
@@ -5425,59 +5551,6 @@ export function WarehouseOperations({
                   Вы приглашены в общую инвентаризацию: сканируйте товары — они попадут в общий список пересчёта.
                   Применить документ может только создатель.
                 </p>
-              )}
-
-              {!isInventoryLiveGuest && (
-                <div style={{ marginTop: 12, display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
-                  {!inventorySessionWarehouseId ? (
-                    <span className="muted" style={{ fontSize: 13 }}>
-                      Выберите склад для совместного пересчёта.
-                    </span>
-                  ) : !inventoryLiveEnabled || !inventoryLiveSessionId ? (
-                    <Button
-                      type="button"
-                      onClick={enableInventoryLiveSession}
-                      disabled={!inventorySessionWarehouseId || opLoading}
-                    >
-                      Включить совместный пересчёт
-                    </Button>
-                  ) : (
-                    <>
-                      <InviteUserButton
-                        users={inviteUsers}
-                        busy={inviteBusy}
-                        excludeUserId={user?.id ?? user?.userId}
-                        onInvite={async (uid) => {
-                              const sid = String(inventoryLiveSessionId || '').trim();
-                          if (!sid || inviteBusy) return;
-                              try {
-                                setInviteBusy(true);
-                                await inventorySessionsApi.inviteToSession(sid, { userId: uid });
-                                setOpMessage('Приглашение отправлено в уведомления.');
-                              } catch (ex) {
-                                setLookupError(
-                                  ex.response?.data?.message || ex.message || 'Не удалось отправить приглашение'
-                                );
-                              } finally {
-                                setInviteBusy(false);
-                              }
-                            }}
-                      />
-                        <Button
-                          type="button"
-                          variant="secondary"
-                          onClick={() => {
-                            leaveInventoryLiveSession(true);
-                            if (!inventoryEditingSessionId) {
-                              setInventoryNewRows([]);
-                            }
-                          }}
-                        >
-                          Выйти из совместного пересчёта
-                        </Button>
-                    </>
-                  )}
-                </div>
               )}
 
               <label className="warehouse-ops-checkbox-row" style={{ marginTop: 12, display: 'flex', gap: 8, alignItems: 'center' }}>
@@ -5493,21 +5566,9 @@ export function WarehouseOperations({
                     : 'Обнулить остаток по товарам на складе, не попавшим в список пересчёта (списание непересчитанных)'}
                 </span>
               </label>
-              <p className="warehouse-ops-hint" style={{ marginTop: 8 }}>
-                {isReceiptScannerMode
-                  ? 'Только сканирование: 1 скан = 1 шт. Количество в таблице менять нельзя — удаление через кнопку и повторный скан.'
-                  : 'Сканируйте штрихкод (1 скан = 1 шт) или введите артикул / название для выбора из списка.'}
-                {' '}
-                «В системе» и суммы пересчёта считаются по выбранному складу
-                {inventoryEditingSessionId ? '' : '; при смене склада список строк очищается'}.
-              </p>
-
               <form onSubmit={(e) => e.preventDefault()} className="warehouse-ops-scan-form warehouse-ops-scan-form--no-btn">
-                <div
-                  className="warehouse-ops-scan-form-input-wrap"
-                  style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-start' }}
-                >
-                  <div style={{ flex: 1, minWidth: 200 }}>
+                <div className="warehouse-ops-scan-form-input-wrap warehouse-ops-inventory-scan-row">
+                  <div className="warehouse-ops-inventory-scan-field">
                     <FastScanInput
                       inputRef={inventoryNewScanInputRef}
                       onScan={handleInventoryScan}
@@ -5526,20 +5587,6 @@ export function WarehouseOperations({
                         }, 150);
                       }}
                     />
-                  </div>
-                  {isReceiptScannerMode ? (
-                    <Button
-                      type="button"
-                      variant={inventoryRemoveMode ? 'primary' : 'secondary'}
-                      disabled={!inventorySessionWarehouseId}
-                      onClick={() => {
-                        setInventoryRemoveMode((v) => !v);
-                        focusInventoryScanInput(50);
-                      }}
-                    >
-                      {inventoryRemoveMode ? 'Отмена удаления' : 'Удалить товар'}
-                    </Button>
-                  ) : null}
                   {suggestOpen && suggestContext === 'inventory_scan' && (
                     <div className="warehouse-ops-suggest warehouse-ops-suggest--anchored">
                       <div className="warehouse-ops-suggest-title">{suggestTitle || 'Выберите товар'}</div>
@@ -5568,6 +5615,26 @@ export function WarehouseOperations({
                       </div>
                     </div>
                   )}
+                  </div>
+                  {isReceiptScannerMode ? (
+                    <Button
+                      type="button"
+                      variant={inventoryRemoveMode ? 'primary' : 'secondary'}
+                      disabled={!inventorySessionWarehouseId}
+                      onClick={() => {
+                        setInventoryRemoveMode((v) => !v);
+                        focusInventoryScanInput(50);
+                      }}
+                    >
+                      {inventoryRemoveMode ? 'Отмена удаления' : 'Удалить товар'}
+                    </Button>
+                  ) : null}
+                  <h4 className="warehouse-ops-receipt-list-title warehouse-ops-inventory-scan-title">
+                    Список пересчёта
+                    {inventoryWillZeroCount > 0
+                      ? ` · будет обнулено: ${inventoryWillZeroCount}`
+                      : ''}
+                  </h4>
                 </div>
               </form>
               {!inventorySessionWarehouseId ? (
@@ -5582,23 +5649,10 @@ export function WarehouseOperations({
               ) : null}
               {opMessage ? <div className="warehouse-ops-msg success" style={{ marginTop: 8 }}>{opMessage}</div> : null}
 
-              <h4 className="warehouse-ops-receipt-list-title" style={{ marginTop: 20 }}>
-                Список пересчёта
-                {inventoryWillZeroCount > 0
-                  ? ` · будет обнулено: ${inventoryWillZeroCount}`
-                  : ''}
-              </h4>
               {inventoryNewRowsSorted.length === 0 ? (
                 <p className="warehouse-ops-receipt-list-empty">Пока нет позиций. Сканируйте или выберите из подсказок поиска.</p>
               ) : (
                 <>
-                  {inventoryZeroUnlisted && inventoryWillZeroCount > 0 ? (
-                    <p className="warehouse-ops-hint" style={{ marginTop: 0, marginBottom: 8 }}>
-                      Строки «будет обнулён» — товары выбранных категорий с остатком на складе, которых ещё нет в
-                      пересчёте. Снимите категорию или галку обнуления, если списывать их не нужно. Они входят в сумму
-                      недостачи ниже.
-                    </p>
-                  ) : null}
                   <div className="warehouse-ops-receipt-list-wrap">
                     <table className="warehouse-ops-receipt-list-table table warehouse-ops-inventory-table">
                       <thead>
@@ -5607,8 +5661,8 @@ export function WarehouseOperations({
                           <th>Товар</th>
                           {inventoryAddresses.enabled ? <th>Ячейка</th> : null}
                           <th>В системе</th>
-                          <th>Факт (пересчёт)</th>
-                          <th className="num-cell">Себестоимость<br /><span className="warehouse-ops-th-sub">₽/шт</span></th>
+                          <th>Факт</th>
+                          <th className="num-cell">Себестоимость</th>
                           <th className="num-cell">Излишек</th>
                           <th className="num-cell">Недостача</th>
                           {!isReceiptScannerMode ? <th /> : null}
@@ -5655,18 +5709,21 @@ export function WarehouseOperations({
                                   />
                                 </td>
                               ) : null}
-                              <td>{row.current}</td>
+                              <td>{row.current} шт</td>
                               <td>
-                                {willZero || isReceiptScannerMode ? (
-                                  row.fact
+                                {willZero || (isReceiptScannerMode && !inventoryManualQtyAllowed) ? (
+                                  <>{row.fact} шт</>
                                 ) : (
-                                  <input
-                                    type="number"
-                                    min={0}
-                                    value={row.fact}
-                                    onChange={(e) => setInventoryNewFact(row.product.id, e.target.value)}
-                                    className="warehouse-ops-qty-input small"
-                                  />
+                                  <span className="warehouse-ops-inventory-qty">
+                                    <input
+                                      type="number"
+                                      min={0}
+                                      value={row.fact}
+                                      onChange={(e) => setInventoryNewFact(row.product.id, e.target.value)}
+                                      className="warehouse-ops-qty-input small"
+                                    />
+                                    <span>шт</span>
+                                  </span>
                                 )}
                               </td>
                               <td className="num-cell">{unit != null ? formatRub(unit) : '—'}</td>
@@ -5728,8 +5785,18 @@ export function WarehouseOperations({
                   <div className="warehouse-ops-receipt-list-actions">
                     <Button
                       onClick={applyInventoryNew}
-                      disabled={opLoading || isInventoryLiveGuest}
-                      title={isInventoryLiveGuest ? 'Применить может только создатель общей инвентаризации' : undefined}
+                      disabled={
+                        opLoading ||
+                        isInventoryLiveGuest ||
+                        profile?.allow_manual_warehouse_stock_edit !== true
+                      }
+                      title={
+                        profile?.allow_manual_warehouse_stock_edit !== true
+                          ? 'Включите «Ручное изменение наличия на складе» в настройках аккаунта'
+                          : isInventoryLiveGuest
+                            ? 'Применить может только создатель общей инвентаризации'
+                            : undefined
+                      }
                     >
                       {opLoading
                         ? 'Сохранение…'
@@ -5744,11 +5811,10 @@ export function WarehouseOperations({
             </>
           )}
         </div>
-      </Modal>
+        </div>
+      )}
 
-
-
-      {mode === MODE_TRANSFER && (
+      {mode === MODE_TRANSFER && !receiptDetail && (
         <div className="warehouse-ops-panel transfer-panel">
           <p className="warehouse-ops-hint">
             Маршрут задаётся только полями «Со склада» / «На склад» — скан ячейки его не меняет.
@@ -6193,17 +6259,8 @@ export function WarehouseOperations({
         </div>
       )}
 
-      {mode === MODE_RECEIPTS_LIST && (
+      {mode === MODE_RECEIPTS_LIST && !receiptDetail && (
         <div className="warehouse-ops-panel receipts-list-panel">
-          <div className="warehouse-ops-receipts-list-header">
-            <div>
-              <p className="warehouse-ops-hint">
-                Поступления на склад (ПТ). Возвраты — в разделе «Возвраты».
-                «Кол-во, шт» — сумма единиц по строкам; «Сумма, ₽» — по строкам с указанной себестоимостью.
-              </p>
-            </div>
-            <Button onClick={openAddReceiptModal}>Добавить поступление</Button>
-          </div>
           {renderWarehouseDocumentsList({
             title: '',
             emptyText: 'Нет приёмок.',
@@ -6212,15 +6269,16 @@ export function WarehouseOperations({
         </div>
       )}
 
-      <Modal
-        isOpen={!!receiptDetail}
-        onClose={() => setReceiptDetail(null)}
-        title={receiptDetail
-          ? `${receiptDocumentTypeLabel(resolveReceiptDocumentType(receiptDetail))} ${receiptDetail.receipt_number || receiptDetail.id}`
-          : 'Документ'}
-        size="xl"
-      >
-        {receiptDetail && (
+      {receiptDetail && (
+        <div className="warehouse-ops-panel receipts-list-panel">
+          <div className="warehouse-ops-document-page-head">
+            <Button type="button" variant="secondary" size="small" onClick={() => setReceiptDetail(null)}>
+              ← К списку
+            </Button>
+            <h2 className="warehouse-ops-document-page-title">
+              {`${receiptDocumentTypeLabel(resolveReceiptDocumentType(receiptDetail))} ${receiptDetail.receipt_number || receiptDetail.id}`}
+            </h2>
+          </div>
           <>
             <p className="warehouse-ops-hint" style={{ marginBottom: 12 }}>
               {receiptDetail.created_at ? new Date(receiptDetail.created_at).toLocaleString('ru-RU') : ''}
@@ -6368,8 +6426,8 @@ export function WarehouseOperations({
               </Button>
             </div>
           </>
-        )}
-      </Modal>
+        </div>
+      )}
 
       <Modal
         isOpen={receiptEditOpen}
@@ -6561,24 +6619,26 @@ export function WarehouseOperations({
         )}
       </Modal>
 
-      <Modal
-        isOpen={!!inventoryDetailView?.session}
-        onClose={() => setInventoryDetailView(null)}
-        title={
-          inventoryDetailView?.session?.id
-            ? `Инвентаризация №${inventoryDetailView.session.id}${
-                inventoryDetailView.session.warehouse_label ||
-                inventoryDetailView.session.warehouseLabel
-                  ? ` · ${
-                      inventoryDetailView.session.warehouse_label ||
-                      inventoryDetailView.session.warehouseLabel
-                    }`
-                  : ''
-              }`
-            : 'Инвентаризация'
-        }
-        size="xl"
-      >
+      {mode === MODE_INVENTORY && !receiptDetail && !inventoryNewSession && inventoryDetailView?.session && (
+        <div className="warehouse-ops-panel inventory-panel">
+          <div className="warehouse-ops-document-page-head">
+            <Button type="button" variant="secondary" size="small" onClick={() => setInventoryDetailView(null)}>
+              ← К списку
+            </Button>
+            <h2 className="warehouse-ops-document-page-title">
+              {inventoryDetailView?.session?.id
+                ? `Инвентаризация №${inventoryDetailView.session.id}${
+                    inventoryDetailView.session.warehouse_label ||
+                    inventoryDetailView.session.warehouseLabel
+                      ? ` · ${
+                          inventoryDetailView.session.warehouse_label ||
+                          inventoryDetailView.session.warehouseLabel
+                        }`
+                      : ''
+                  }`
+                : 'Инвентаризация'}
+            </h2>
+          </div>
         {inventoryDetailView?.session && (
           <>
             <p className="warehouse-ops-hint" style={{ marginBottom: 12 }}>
@@ -6633,8 +6693,6 @@ export function WarehouseOperations({
                       <th>Стало</th>
                       <th className="num-cell">
                         Себестоимость
-                        <br />
-                        <span className="warehouse-ops-th-sub">₽/шт</span>
                       </th>
                       <th className="num-cell">Излишек</th>
                       <th className="num-cell">Недостача</th>
@@ -6669,8 +6727,8 @@ export function WarehouseOperations({
                               </span>
                             ) : null}
                           </td>
-                          <td>{line.quantity_before}</td>
-                          <td>{line.quantity_after}</td>
+                          <td>{line.quantity_before} шт</td>
+                          <td>{line.quantity_after} шт</td>
                           <td className="num-cell">{unit != null ? formatRub(unit) : '—'}</td>
                           <td className="num-cell warehouse-ops-inventory-plus">
                             {plusRub != null ? formatRub(plusRub) : '—'}
@@ -6724,7 +6782,20 @@ export function WarehouseOperations({
               минус стало по каждой строке), в журнал пишется запись, затем документ удаляется.
             </p>
             <div className="warehouse-ops-receipt-detail-actions" style={{ marginTop: 12, display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-              <Button variant="secondary" onClick={startInventoryEdit} disabled={opLoading || inventoryDeleteLoading}>
+              <Button
+                variant="secondary"
+                onClick={startInventoryEdit}
+                disabled={
+                  opLoading ||
+                  inventoryDeleteLoading ||
+                  profile?.allow_manual_warehouse_stock_edit !== true
+                }
+                title={
+                  profile?.allow_manual_warehouse_stock_edit === true
+                    ? undefined
+                    : 'Включите «Ручное изменение наличия на складе» в настройках аккаунта'
+                }
+              >
                 Редактировать
               </Button>
               <Button
@@ -6754,14 +6825,20 @@ export function WarehouseOperations({
                     setInventoryDeleteLoading(false);
                   }
                 }}
-                disabled={inventoryDeleteLoading}
+                disabled={inventoryDeleteLoading || profile?.allow_manual_warehouse_stock_edit !== true}
+                title={
+                  profile?.allow_manual_warehouse_stock_edit === true
+                    ? undefined
+                    : 'Включите «Ручное изменение наличия на складе» в настройках аккаунта'
+                }
               >
                 {inventoryDeleteLoading ? 'Удаление…' : 'Удалить инвентаризацию'}
               </Button>
             </div>
           </>
         )}
-      </Modal>
+        </div>
+      )}
 
       <Modal
         isOpen={productPickOpen}

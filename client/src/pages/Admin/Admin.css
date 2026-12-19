@@ -130,4 +130,4 @@
 .admin-checkbox-label { display: flex; align-items: center; gap: 0.5rem; cursor: pointer; font-weight: 500; }
 .admin-checkbox-label input { width: auto; }
 .admin-loading, .admin-error { padding: 2rem; text-align: center; }
-.btn-danger { color: var(--error); border-color: var(--error); }
+.btn-secondary.btn-danger { color: var(--error); border-color: var(--error); }

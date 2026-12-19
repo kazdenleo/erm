@@ -140,8 +140,8 @@ class InventorySessionsController {
       });
       return res.status(200).json({ ok: true, data });
     } catch (e) {
-      if (e.statusCode === 400) {
-        return res.status(400).json({ ok: false, message: e.message });
+      if (e.statusCode === 400 || e.statusCode === 403) {
+        return res.status(e.statusCode).json({ ok: false, message: e.message });
       }
       next(e);
     }

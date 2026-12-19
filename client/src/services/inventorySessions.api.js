@@ -22,7 +22,9 @@ export const inventorySessionsApi = {
 
   /** Позиции с остатком, которые будут обнулены (не в списке пересчёта). */
   previewUnlisted: async (payload) => {
-    const response = await api.post('/inventory-sessions/preview-unlisted', payload);
+    const response = await api.post('/inventory-sessions/preview-unlisted', payload, {
+      skipErrorToast: true,
+    });
     return response.data?.data ?? response.data;
   },
 

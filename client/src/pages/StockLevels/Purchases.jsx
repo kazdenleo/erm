@@ -53,6 +53,7 @@ purchaseDetailPath,
   purchaseReceiptPath,
   purchasesListPath,
 } from './purchasePaths.js';
+import { useHideStockSectionHeader } from './stockSectionHeaderContext.jsx';
 import { appConfirm, toastSuccess } from '../../utils/uiFeedback.js';
 
 const RECEIPT_SCANNER_ID_LS = 'erm:purchase-receipt-scanner-id';
@@ -434,6 +435,25 @@ function formatSourceOrders(raw) {
   return shown.join(', ') + tail;
 }
 
+function purchaseLineCost(item, product) {
+  if (item && Object.prototype.hasOwnProperty.call(item, 'purchasePrice')) {
+    const raw = item.purchasePrice;
+    if (raw == null || raw === '') return null;
+    return Number.isFinite(Number(raw)) ? Number(raw) : null;
+  }
+  const cost = product?.cost;
+  if (cost != null && cost !== '' && Number.isFinite(Number(cost))) return Number(cost);
+  return null;
+}
+
+function formatPurchaseMoney(amount) {
+  if (amount == null || !Number.isFinite(Number(amount))) return '—';
+  return new Intl.NumberFormat('ru-RU', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(Number(amount));
+}
+
 export function Purchases() {
   const navigate = useNavigate();
   const location = useLocation();
@@ -449,6 +469,8 @@ export function Purchases() {
   const isListView = routePurchaseId == null && routeReceiptId == null;
   const isReceiptView = routeReceiptId != null;
   const isPurchaseView = routePurchaseId != null && !isReceiptView;
+  const [createOpen, setCreateOpen] = useState(false);
+  useHideStockSectionHeader(createOpen || isPurchaseView);
   const { user, profile } = useAuth();
   const receiptMode =
     String(profile?.purchase_receipt_mode ?? profile?.purchaseReceiptMode ?? 'scanner')
@@ -473,15 +495,13 @@ export function Purchases() {
   const [err, setErr] = useState(null);
   const [importOk, setImportOk] = useState(null);
 
-  const [createOpen, setCreateOpen] = useState(false);
   const [createSupplierId, setCreateSupplierId] = useState('');
   const [createOrganizationId, setCreateOrganizationId] = useState('');
   const [createWarehouseId, setCreateWarehouseId] = useState('');
-  const [createItems, setCreateItems] = useState([{ productId: '', quantity: 1 }]);
+  const [createItems, setCreateItems] = useState([]);
   const [createProductSearch, setCreateProductSearch] = useState('');
   const [createSearchResults, setCreateSearchResults] = useState([]);
   const [createSelectedProducts, setCreateSelectedProducts] = useState([]);
-  const [createSearchLoading, setCreateSearchLoading] = useState(false);
   const [editSupplierId, setEditSupplierId] = useState('');
   const [editOrganizationId, setEditOrganizationId] = useState('');
   const [editWarehouseId, setEditWarehouseId] = useState('');
@@ -856,9 +876,9 @@ export function Purchases() {
     setCreateProductSearch('');
     setCreateSearchResults([]);
     setCreateSelectedProducts([]);
-    setCreateSearchLoading(false);
     setExcelImportLoading(false);
     setExcelPreviewInfo(null);
+    setCreateItems([]);
   }, []);
 
   const openCreatePurchase = useCallback(() => {
@@ -993,10 +1013,10 @@ export function Purchases() {
     return supplierPrefixesFromApiConfig(s?.apiConfig || s?.api_config || {});
   }, [suppliers, createSupplierId]);
 
-  const createProductLabelById = useMemo(() => {
+  const createProductById = useMemo(() => {
     const m = new Map();
     for (const p of mergeProductLists(products, createSelectedProducts, createSearchResults)) {
-      if (p?.id != null) m.set(String(p.id), `${p.sku || '—'} — ${p.name || 'Без названия'}`);
+      if (p?.id != null) m.set(String(p.id), p);
     }
     return m;
   }, [products, createSelectedProducts, createSearchResults]);
@@ -1022,11 +1042,8 @@ export function Purchases() {
         const cur = Number(prev[idx].quantity) || 0;
         return prev.map((x, i) => (i === idx ? { ...x, productId: idStr, quantity: cur + add } : x));
       }
-      const emptyIdx = prev.findIndex((x) => !x.productId);
-      if (emptyIdx >= 0) {
-        return prev.map((x, i) => (i === emptyIdx ? { ...x, productId: idStr, quantity: add } : x));
-      }
-      return [...prev, { productId: idStr, quantity: add }];
+      const cost = purchaseLineCost({}, product);
+      return [...prev, { productId: idStr, quantity: add, purchasePrice: cost != null ? cost : '' }];
     });
   }, []);
 
@@ -1077,22 +1094,18 @@ export function Purchases() {
     const q = normalizeProductSearchQuery(createProductSearch);
     if (!q) {
       setCreateSearchResults([]);
-      setCreateSearchLoading(false);
       return undefined;
     }
     const local = matchProductsLocal(products, q);
     if (local.length) setCreateSearchResults(local);
     let cancelled = false;
     const timer = setTimeout(async () => {
-      setCreateSearchLoading(true);
       try {
         const res = await productsApi.getAll({ search: q, limit: 40 });
         const remote = Array.isArray(res?.data) ? res.data : [];
         if (!cancelled) setCreateSearchResults(mergeProductLists(local, remote));
       } catch {
         if (!cancelled) setCreateSearchResults(local);
-      } finally {
-        if (!cancelled) setCreateSearchLoading(false);
       }
     }, 320);
     return () => {
@@ -1641,7 +1654,7 @@ export function Purchases() {
       setCreateSupplierId('');
       setCreateOrganizationId('');
       setCreateWarehouseId('');
-      setCreateItems([{ productId: '', quantity: 1 }]);
+      setCreateItems([]);
       setCreateSelectedProducts([]);
       await reload();
       toastSuccess('Закупка создана');
@@ -1683,6 +1696,7 @@ export function Purchases() {
           id: it.productId,
           sku: it.sku || null,
           name: it.name || null,
+          cost: it.cost ?? it.productCost ?? null,
         }));
       if (productsFromExcel.length > 0) {
         setCreateSearchResults((prev) => mergeProductLists(prev, productsFromExcel));
@@ -1693,9 +1707,9 @@ export function Purchases() {
           ? tableItems.map((it) => ({
               productId: String(it.productId),
               quantity: it.quantity,
-              purchasePrice: it.purchasePrice ?? null,
+              purchasePrice: it.purchasePrice ?? it.cost ?? it.productCost ?? null,
             }))
-          : [{ productId: '', quantity: 1 }]
+          : []
       );
       const loadedQty = tableItems.reduce((s, it) => s + (Number(it.quantity) || 0), 0);
       let info = `Загружено из Excel: ${res.excelDataRows ?? '—'} строк → ${tableItems.length} поз., ${loadedQty} шт.`;
@@ -2028,7 +2042,7 @@ export function Purchases() {
           {receiptCompleteInfo}
         </p>
       )}
-      {isListView ? (
+      {isListView && !createOpen ? (
         <>
       {err && <p className="error">{err}</p>}
       <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginBottom: 12, alignItems: 'center' }}>
@@ -2149,8 +2163,21 @@ export function Purchases() {
         </div>
       )}
 
-      <Modal isOpen={createOpen} onClose={closeCreateModal} title="Новая закупка" size="xl">
-        <p className="muted">Выберите поставщика, организацию и склад назначения, затем добавьте позиции вручную или импортируйте из Excel.</p>
+        </>
+      ) : null}
+
+      {isListView && createOpen ? (
+      <div className="purchase-page">
+        <div className="warehouse-ops-document-page-head">
+          <Button type="button" variant="secondary" size="small" onClick={closeCreateModal}>
+            ← К списку
+          </Button>
+          <h2 className="warehouse-ops-document-page-title">Новая закупка</h2>
+          <div className="warehouse-ops-document-page-actions">
+            <Button onClick={createPurchase}>Сохранить</Button>
+          </div>
+        </div>
+        {err && <p className="error">{err}</p>}
         <input
           ref={excelInputRef}
           type="file"
@@ -2162,8 +2189,15 @@ export function Purchases() {
           }}
         />
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center', marginBottom: 12 }}>
-          <span className="muted" style={{ fontSize: 13 }}>Поставщик</span>
-          <select className="warehouse-ops-select" value={createSupplierId} onChange={(e) => setCreateSupplierId(e.target.value)}>
+          <span className="muted" style={{ fontSize: 13 }}>
+            Поставщик <span className="warehouse-ops-required-star">*</span>
+          </span>
+          <select
+            className="warehouse-ops-select"
+            value={createSupplierId}
+            required
+            onChange={(e) => setCreateSupplierId(e.target.value)}
+          >
             <option value="">— Выберите поставщика —</option>
             {(suppliers || []).map((s) => (
               <option key={s.id} value={s.id}>
@@ -2186,8 +2220,15 @@ export function Purchases() {
             ))}
           </select>
 
-          <span className="muted" style={{ fontSize: 13 }}>Склад</span>
-          <select className="warehouse-ops-select" value={createWarehouseId} onChange={(e) => setCreateWarehouseId(e.target.value)}>
+          <span className="muted" style={{ fontSize: 13 }}>
+            Склад <span className="warehouse-ops-required-star">*</span>
+          </span>
+          <select
+            className="warehouse-ops-select"
+            value={createWarehouseId}
+            required
+            onChange={(e) => setCreateWarehouseId(e.target.value)}
+          >
             <option value="">— Выберите склад —</option>
             {(destWarehouses || [])
               .map((w) => (
@@ -2207,133 +2248,147 @@ export function Purchases() {
           className="warehouse-ops-list-form"
           style={{ marginBottom: 14, borderTop: '1px solid var(--border, #e8e8e8)', paddingTop: 12 }}
         >
-          <p className="warehouse-ops-hint" style={{ marginBottom: 8 }}>
-            Excel: столбцы <strong>Артикул</strong>, <strong>Количество</strong> (обязательно), <strong>Цена / себестоимость</strong> — по желанию.
-            Кнопка ниже загружает файл в таблицу позиций; закупка создаётся отдельно кнопкой «Сохранить». Нераспознанные артикулы показываются предупреждением, найденные строки всё равно попадут в таблицу.
-          </p>
-          <div style={{ marginBottom: 12 }}>
-            <Button
-              type="button"
-              variant="secondary"
-              disabled={excelImportLoading}
-              onClick={() => excelInputRef.current?.click()}
-            >
-              {excelImportLoading ? 'Загрузка…' : 'Загрузить из Excel в таблицу'}
-            </Button>
+          <div style={{ marginBottom: 8 }}>
+            <label htmlFor="purchase-create-product-search">Поиск (сканер или ввод)</label>
+            <div className="purchase-create-search-row">
+              <ProductSearchInput
+                id="purchase-create-product-search"
+                value={createProductSearch}
+                onChange={setCreateProductSearch}
+                products={products}
+                organizationId={createOrganizationId}
+                placeholder="Штрихкод, артикул, название"
+                onSelect={(p) => {
+                  addProductToCreateItems(p, 1);
+                  setCreateProductSearch('');
+                  setCreateSearchResults([]);
+                  setErr(null);
+                }}
+              />
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={excelImportLoading}
+                onClick={() => excelInputRef.current?.click()}
+              >
+                {excelImportLoading ? 'Загрузка…' : 'Загрузить из Excel в таблицу'}
+              </Button>
+            </div>
           </div>
           {excelPreviewInfo ? (
             <p className="muted" style={{ fontSize: 13, marginBottom: 12, color: 'var(--success, #198754)' }}>
               {excelPreviewInfo}
             </p>
           ) : null}
-          <p className="warehouse-ops-hint" style={{ marginBottom: 8 }}>
-            Поиск товара по артикулу, названию или штрихкоду
-          </p>
-          <div style={{ marginBottom: 8 }}>
-            <label htmlFor="purchase-create-product-search">Поиск (сканер или ввод)</label>
-            <ProductSearchInput
-              id="purchase-create-product-search"
-              value={createProductSearch}
-              onChange={setCreateProductSearch}
-              products={products}
-              organizationId={createOrganizationId}
-              placeholder="Штрихкод, артикул, название"
-              onSelect={(p) => {
-                addProductToCreateItems(p, 1);
-                setCreateProductSearch('');
-                setCreateSearchResults([]);
-                setErr(null);
-              }}
-            />
-          </div>
-          {createSearchLoading && (
-            <p className="muted" style={{ fontSize: 12, margin: '0 0 8px' }}>
-              Поиск…
-            </p>
-          )}
-          {!createSearchLoading &&
-            normalizeProductSearchQuery(createProductSearch) &&
-            createSearchResults.length > 1 && (
-              <div style={{ marginBottom: 8, maxHeight: 220, overflowY: 'auto', border: '1px solid var(--border, #e8e8e8)', borderRadius: 6 }}>
-                <div className="muted" style={{ fontSize: 12, padding: '6px 10px', borderBottom: '1px solid var(--border, #eee)' }}>
-                  Выберите товар
-                </div>
-                {createSearchResults.map((p) => (
-                  <button
-                    key={p.id}
-                    type="button"
-                    style={{
-                      display: 'block',
-                      width: '100%',
-                      textAlign: 'left',
-                      padding: '8px 10px',
-                      border: 'none',
-                      borderBottom: '1px solid var(--border, #f0f0f0)',
-                      background: 'transparent',
-                      cursor: 'pointer',
-                    }}
-                    onClick={() => {
-                      addProductToCreateItems(p, 1);
-                      setCreateProductSearch('');
-                      setCreateSearchResults([]);
-                      setErr(null);
-                    }}
-                  >
-                    <div style={{ fontWeight: 600, fontSize: 13 }}>{p.sku || '—'}</div>
-                    <div style={{ fontSize: 12, opacity: 0.85 }}>{p.name || 'Без названия'}</div>
-                  </button>
-                ))}
-              </div>
-            )}
         </div>
-        {createItems.map((it, idx) => (
-          <div key={idx} style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', marginBottom: 10 }}>
-            <span className="muted" style={{ minWidth: 200, fontSize: 13 }}>
-              {it.productId
-                ? createProductLabelById.get(String(it.productId)) || `Товар #${it.productId}`
-                : '— добавьте через поиск выше —'}
-            </span>
-            <input
-              className="warehouse-ops-qty-input"
-              type="number"
-              min={1}
-              value={it.quantity}
-              onChange={(e) => {
-                const v = e.target.value;
-                setCreateItems((prev) => prev.map((x, i) => (i === idx ? { ...x, quantity: v } : x)));
-              }}
-            />
-            <Button
-              variant="secondary"
-              onClick={() => setCreateItems((prev) => prev.filter((_, i) => i !== idx))}
-              disabled={createItems.length === 1}
-            >
-              Удалить
-            </Button>
+        {createItems.some((it) => it.productId) ? (
+          <div className="warehouse-ops-receipt-list-wrap">
+            <table className="warehouse-ops-receipt-list-table warehouse-ops-receipt-list-table--line-items table purchase-create-items-table">
+              <thead>
+                <tr>
+                  <th>Артикул</th>
+                  <th>Товар</th>
+                  <th>Себестоимость</th>
+                  <th>Количество</th>
+                  <th>Сумма</th>
+                  <th />
+                </tr>
+              </thead>
+              <tbody>
+                {createItems.map((it, idx) => {
+                  if (!it.productId) return null;
+                  const product = createProductById.get(String(it.productId));
+                  const sku = it.productSku || product?.sku || '—';
+                  const name = it.productName || product?.name || `Товар #${it.productId}`;
+                  const cost = purchaseLineCost(it, product);
+                  const qty = Number(it.quantity);
+                  const lineSum =
+                    cost != null && Number.isFinite(qty) && qty > 0 ? cost * qty : null;
+                  return (
+                    <tr key={`${it.productId}-${idx}`}>
+                      <td className="sku-cell">{sku}</td>
+                      <td className="name-cell">{name}</td>
+                      <td>
+                        <input
+                          className="warehouse-ops-qty-input purchase-create-cost-input"
+                          type="number"
+                          min={0}
+                          step="0.01"
+                          value={it.purchasePrice ?? (cost != null ? cost : '')}
+                          onChange={(e) => {
+                            const v = e.target.value;
+                            setCreateItems((prev) => prev.map((x, i) => (i === idx ? { ...x, purchasePrice: v } : x)));
+                          }}
+                        />
+                      </td>
+                      <td>
+                        <input
+                          className="warehouse-ops-qty-input"
+                          type="number"
+                          min={1}
+                          value={it.quantity}
+                          onChange={(e) => {
+                            const v = e.target.value;
+                            setCreateItems((prev) => prev.map((x, i) => (i === idx ? { ...x, quantity: v } : x)));
+                          }}
+                        />
+                      </td>
+                      <td className="purchase-create-sum-cell">{formatPurchaseMoney(lineSum)}</td>
+                      <td>
+                        <Button
+                          variant="secondary"
+                          size="small"
+                          onClick={() => setCreateItems((prev) => prev.filter((_, i) => i !== idx))}
+                        >
+                          Удалить
+                        </Button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+              <tfoot>
+                <tr className="purchase-create-totals">
+                  <td colSpan={3}>Итого</td>
+                  <td>
+                    {createItems.reduce((sum, it) => {
+                      if (!it.productId) return sum;
+                      const qty = Number(it.quantity);
+                      return sum + (Number.isFinite(qty) && qty > 0 ? qty : 0);
+                    }, 0)}
+                  </td>
+                  <td className="purchase-create-sum-cell">
+                    {formatPurchaseMoney(
+                      createItems.reduce((sum, it) => {
+                        if (!it.productId) return sum;
+                        const product = createProductById.get(String(it.productId));
+                        const cost = purchaseLineCost(it, product);
+                        const qty = Number(it.quantity);
+                        if (cost == null || !Number.isFinite(qty) || qty <= 0) return sum;
+                        return sum + cost * qty;
+                      }, 0)
+                    )}
+                  </td>
+                  <td />
+                </tr>
+              </tfoot>
+            </table>
           </div>
-        ))}
-        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-          <Button variant="secondary" onClick={() => setCreateItems((prev) => [...prev, { productId: '', quantity: 1 }])}>
-            + Позиция
-          </Button>
-          <Button onClick={createPurchase}>Сохранить</Button>
-        </div>
-      </Modal>
-        </>
+        ) : null}
+      </div>
       ) : null}
 
       {isPurchaseView ? (
       <div className="purchase-page">
-        <div className="purchase-page__header">
-          <Button variant="secondary" onClick={requestCloseDetail}>
+        <div className="warehouse-ops-document-page-head">
+          <Button type="button" variant="secondary" size="small" onClick={requestCloseDetail}>
             ← К списку
           </Button>
+          <h2 className="warehouse-ops-document-page-title">
+            {detail?.purchase?.id ? `Закупка №${detail.purchase.id}` : 'Закупка'}
+          </h2>
           {detail?.purchase?.id ? (
-            <div className="purchase-detail-modal-title">
-              <span className="purchase-detail-modal-title__heading">
-                Закупка №{detail.purchase.id}
-              </span>
-              <div className="purchase-detail-modal-title__actions">
+            <div className="warehouse-ops-document-page-actions">
                 <Button
                   variant="secondary"
                   disabled={deletePurchaseBusy}
@@ -2422,11 +2477,8 @@ export function Purchases() {
                   {editSaveBusy ? 'Сохраняю…' : 'Сохранить изменения'}
                 </Button>
                 ) : null}
-              </div>
             </div>
-          ) : (
-            <span className="purchase-detail-modal-title__heading">Закупка</span>
-          )}
+          ) : null}
         </div>
         <div className="purchase-page__body">
         {detailLoading ? (
@@ -2907,13 +2959,13 @@ export function Purchases() {
             ← К закупке
           </Button>
           <div className="purchase-detail-modal-title">
-            <span className="purchase-detail-modal-title__heading">
+            <h2 className="purchase-detail-modal-title__heading" style={{ margin: 0, fontSize: 20 }}>
               {receiptLoading && !receipt?.receipt?.id
                 ? 'Загрузка приёмки…'
                 : receipt?.receipt?.id
                   ? `Приёмка №${receipt.receipt.id}`
                   : 'Приёмка'}
-            </span>
+            </h2>
             {receipt?.receipt?.id
               ? (() => {
                   const isReceiptScanning = String(receipt.receipt.status) === 'scanning';

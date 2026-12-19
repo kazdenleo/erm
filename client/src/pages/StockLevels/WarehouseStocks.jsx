@@ -2136,7 +2136,7 @@ function LinkedWarehouseStockEditors({
       return (
         <span className="stock-manual-onhand-readonly" title={disabledReason}>
           {stockTableAvailable({ onHand: baseOnHand, incoming, reserved, suppliers })}
-          {kitSuffix ? <span className="stock-available-kit-suffix">{kitSuffix}</span> : null}
+          <span className="stock-available-kit-suffix">{kitSuffix || ''}</span>
         </span>
       );
     }
@@ -2161,9 +2161,12 @@ function LinkedWarehouseStockEditors({
             }
           }}
         />
-        {kind === 'available' && kitSuffix ? (
-          <span className="stock-available-kit-suffix" title="Целые и собираемость комплекта">
-            {kitSuffix}
+        {kind === 'available' ? (
+          <span
+            className="stock-available-kit-suffix"
+            title={kitSuffix ? 'Целые и собираемость комплекта' : undefined}
+          >
+            {kitSuffix || ''}
           </span>
         ) : null}
         <button
@@ -2809,11 +2812,7 @@ export function WarehouseStocks() {
       return 'Выберите склад в фильтре — остатки отправляются с выбранного склада.';
     }
     if (!mpPushWarehouseId) {
-      const wh = Array.isArray(warehouses)
-        ? warehouses.find((w) => String(w.id) === String(stockWarehouseId))
-        : null;
-      const label = mpPushWarehouseLabel(wh, stockWarehouseId);
-      return `Склад «${label}» не сопоставлен со складами Ozon / WB / Яндекс — отправлять с него нечего. Настройте сопоставление в разделе «Склады».`;
+      return null;
     }
     if (filteredProductsCountForMpPush === 0) {
       return 'В таблице нет товаров для отправки. Измените фильтры или нажмите «Обновить склад».';
@@ -2824,7 +2823,6 @@ export function WarehouseStocks() {
     mpLinkedWarehouseIds,
     stockWarehouseId,
     mpPushWarehouseId,
-    warehouses,
     filteredProductsCountForMpPush
   ]);
 
@@ -2965,6 +2963,7 @@ export function WarehouseStocks() {
     e?.preventDefault?.();
     e?.stopPropagation?.();
     try {
+      if (!mpPushWarehouseId) return;
       if (mpPushBlockReason) {
         setMpPushPanel({ type: 'error', message: mpPushBlockReason });
         return;

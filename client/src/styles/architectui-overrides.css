@@ -131,6 +131,19 @@
   border-color: var(--primary-500, #2bb87a) !important;
   box-shadow: 0 0 0 0.2rem var(--ring, rgba(61, 207, 142, 0.28)) !important;
 }
+.btn.btn-danger,
+.btn.btn-danger:hover,
+.btn.btn-danger:focus,
+.btn.btn-danger:active,
+.btn.btn-danger:disabled {
+  color: #fff;
+}
+.btn.btn-secondary.btn-danger,
+.btn.btn-secondary.btn-danger:hover,
+.btn.btn-secondary.btn-danger:focus,
+.btn.btn-secondary.btn-danger:disabled {
+  color: var(--error);
+}
 .app-container .btn-outline-primary,
 .btn-outline-primary {
   color: var(--brand, #1faa6e) !important;

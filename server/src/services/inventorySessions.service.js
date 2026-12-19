@@ -586,6 +586,12 @@ async function afterInventoryTouchBackground(sessionId, productIds) {
 }
 
 class InventorySessionsService {
+  /** Та же настройка, что и ручная правка «Наличие» в списке остатков. */
+  async assertStockEditAllowed(profileId) {
+    const { default: stockMovementsService } = await import('./stockMovements.service.js');
+    await stockMovementsService.assertManualWarehouseStockEditAllowed(profileId);
+  }
+
   async list({ profileId, limit = 200 } = {}) {
     const lim = Math.min(Math.max(1, parseInt(limit, 10) || 200), 500);
     const pid = normalizeProfileId(profileId);
@@ -753,6 +759,7 @@ class InventorySessionsService {
     zeroUnlisted = true,
     categoryIds = null,
   } = {}) {
+    await this.assertStockEditAllowed(profileId);
     if (!Array.isArray(linesInput) || linesInput.length === 0) {
       const err = new Error('Передайте непустой массив lines');
       err.statusCode = 400;
@@ -839,6 +846,7 @@ class InventorySessionsService {
    * Редактирование сохранённой инвентаризации: откат старых строк, применение нового списка.
    */
   async updateSession(sessionId, linesInput, { profileId = null, zeroUnlisted = true, categoryIds = undefined } = {}) {
+    await this.assertStockEditAllowed(profileId);
     if (!Array.isArray(linesInput) || linesInput.length === 0) {
       const err = new Error('Передайте непустой массив lines');
       err.statusCode = 400;
@@ -929,6 +937,7 @@ class InventorySessionsService {
    * Удалить документ инвентаризации: откатить изменения остатков на складе документа.
    */
   async deleteSession(sessionId, { profileId } = {}) {
+    await this.assertStockEditAllowed(profileId);
     const { session, lines } = await this.getById(sessionId, { profileId });
     const sid = session.id;
     const whId = session.warehouse_id;

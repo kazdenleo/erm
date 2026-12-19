@@ -15,6 +15,29 @@ const KIT_SQL = `(
   OR EXISTS (SELECT 1 FROM kit_components kc WHERE kc.kit_product_id = p.id)
 )`;
 
+/** Клавиша QWERTY → символ русской раскладки. Сканер шлёт «DT-51552», при русской раскладке приходит «ВЕ-51552». */
+const RU_LAYOUT_TO_LATIN = {
+  й: 'q', ц: 'w', у: 'e', к: 'r', е: 't', н: 'y', г: 'u', ш: 'i', щ: 'o', з: 'p', х: '[', ъ: ']',
+  ф: 'a', ы: 's', в: 'd', а: 'f', п: 'g', р: 'h', о: 'j', л: 'k', д: 'l', ж: ';', э: "'",
+  я: 'z', ч: 'x', с: 'c', м: 'v', и: 'b', т: 'n', ь: 'm', б: ',', ю: '.', ё: '`',
+};
+
+function cyrillicLayoutToLatin(raw) {
+  const s = String(raw || '');
+  if (!/[А-Яа-яЁё]/.test(s)) return null;
+  let out = '';
+  for (const ch of s) {
+    const lower = ch.toLowerCase();
+    const mapped = RU_LAYOUT_TO_LATIN[lower];
+    if (mapped) {
+      out += ch === lower ? mapped : mapped.toUpperCase();
+    } else {
+      out += ch;
+    }
+  }
+  return out !== s ? out : null;
+}
+
 function preferProductId(rows) {
   const list = (rows || []).filter((r) => r?.id != null);
   if (!list.length) return null;
@@ -184,7 +207,20 @@ export async function findProductIdByScanCode(db, raw, { profileId = null } = {}
       : null;
   const codes = productLookupCodesFromScan(raw);
   const list = codes.length ? codes : [coerceBarcodeString(raw)].filter(Boolean);
+  const queue = [];
+  const seen = new Set();
   for (const code of list) {
+    const value = String(code || '').trim();
+    if (!value || seen.has(value)) continue;
+    seen.add(value);
+    queue.push(value);
+    const latin = cyrillicLayoutToLatin(value);
+    if (latin && !seen.has(latin)) {
+      seen.add(latin);
+      queue.push(latin);
+    }
+  }
+  for (const code of queue) {
     const id = await findOneCode(db, code, pid);
     if (id != null) return id;
   }

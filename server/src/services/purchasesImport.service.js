@@ -643,7 +643,7 @@ class PurchasesImportService {
     let productsById = new Map();
     if (ids.length > 0) {
       const r = await query(
-        `SELECT id, sku, name FROM products WHERE id = ANY($1::bigint[])`,
+        `SELECT id, sku, name, cost FROM products WHERE id = ANY($1::bigint[])`,
         [ids]
       );
       productsById = new Map((r.rows || []).map((row) => [String(row.id), row]));
@@ -654,6 +654,7 @@ class PurchasesImportService {
         ...it,
         sku: p?.sku || null,
         name: p?.name || null,
+        cost: p?.cost ?? null,
       };
     });
     return { ...parsed, tableItems };
