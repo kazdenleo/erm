@@ -1502,17 +1502,6 @@ button.assembly-label-link {
   justify-content: flex-end;
 }
 
-/* Слот под QR-этикетку: всегда одной ширины, чтобы кнопки не «прыгали» */
-.assembly-label-slot {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 24px;
-  min-width: 24px;
-  height: 34px;
-  flex-shrink: 0;
-}
-
 .assembly-action-btn.btn {
   display: inline-flex;
   align-items: center;

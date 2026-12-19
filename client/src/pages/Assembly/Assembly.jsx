@@ -2394,31 +2394,6 @@ export function Assembly() {
                     <td className="assembly-col-qty">{qtyCell}</td>
                     <td className="assembly-col-actions">
                       <div className="assembly-row-actions">
-                        <span className="assembly-label-slot">
-                          {labelReadyByOrderId?.[String(primary.orderId)] === true ? (
-                            <button
-                              type="button"
-                              className="assembly-label-link"
-                              title={
-                                isAssemblyLikeStatus(primary.status) && primary.status !== 'assembled'
-                                  ? 'Напечатать этикетку и отметить собранным'
-                                  : 'Печать стикера'
-                              }
-                              aria-label={
-                                isAssemblyLikeStatus(primary.status) && primary.status !== 'assembled'
-                                  ? 'Напечатать этикетку и отметить заказ собранным'
-                                  : 'Печать этикетки заказа'
-                              }
-                              onClick={() =>
-                                isAssemblyLikeStatus(primary.status) && primary.status !== 'assembled'
-                                  ? handleManualAssembleFromTable(primary)
-                                  : requestLabelPrint(primary.orderId)
-                              }
-                            >
-                              <OrderLabelIcon size={20} />
-                            </button>
-                          ) : null}
-                        </span>
                         {!stickerPending ? (
                           <Button
                             variant="primary"
