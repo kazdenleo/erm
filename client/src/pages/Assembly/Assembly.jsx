@@ -1276,7 +1276,7 @@ export function Assembly() {
           }
         }
       } else if (headOrderId) {
-        // Первый скан: жёстко пробуем левую карточку (A+B), иначе общий A открывает A+C.
+        // Первый скан только по карточке «Следующий». Чужой товар не открывает другой заказ.
         try {
           data = await findByBarcode({
             orderId: headOrderId,
@@ -1284,10 +1284,12 @@ export function Assembly() {
           });
         } catch (preferErr) {
           if (preferErr?.response?.status === 409) {
-            data = await findByBarcode(null);
-          } else {
-            throw preferErr;
+            clearScanField(barcodeInputRef.current);
+            setScanError('Отсканирован не тот товар, который указан следующим к сборке.');
+            playEventSound(SOUND_EVENTS.scan_error);
+            return;
           }
+          throw preferErr;
         }
       } else {
         data = await findByBarcode(null);
@@ -2237,14 +2239,14 @@ export function Assembly() {
           <table className="assembly-table table">
             <thead>
               <tr>
-                <th>Заказ</th>
-                <th>Состав</th>
+                <th className="assembly-col-order">Заказ</th>
+                <th className="assembly-col-composition">Состав</th>
                 <th className="assembly-col-cell">Ячейка</th>
                 <th className="assembly-col-article">Артикул</th>
-                <th>Товар</th>
-                <th>Кол-во</th>
+                <th className="assembly-col-product">Товар</th>
+                <th className="assembly-col-qty">Кол-во</th>
                 <th className="assembly-col-sticker">Стикер</th>
-                <th>Действия</th>
+                <th className="assembly-col-actions">Действия</th>
               </tr>
             </thead>
             <tbody>
@@ -2317,7 +2319,7 @@ export function Assembly() {
                         })}
                       </div>
                     </td>
-                    <td>
+                    <td className="assembly-col-product">
                       <div className="assembly-table-lines">
                         {rows.map((o, i) => {
                           const erpPid = assemblyLineProductId(o);
@@ -2328,13 +2330,15 @@ export function Assembly() {
                               {erpPid ? (
                                 <Link
                                   to={productCardPath(erpPid)}
-                                  className="assembly-product-link"
-                                  title="Открыть карточку товара"
+                                  className="assembly-product-link assembly-product-name"
+                                  title={name}
                                 >
                                   {name}
                                 </Link>
                               ) : (
-                                name
+                                <span className="assembly-product-name" title={name}>
+                                  {name}
+                                </span>
                               )}
                               {packing ? (
                                 <span className="assembly-line-packing" title="Упаковка">
@@ -2346,11 +2350,11 @@ export function Assembly() {
                         })}
                       </div>
                     </td>
-                    <td>{qtyCell}</td>
+                    <td className="assembly-col-qty">{qtyCell}</td>
                     <td className="assembly-col-sticker">
                       <OrderStickerDisplay order={primary} groupOrders={rows} />
                     </td>
-                    <td>
+                    <td className="assembly-col-actions">
                       <div className="assembly-row-actions">
                         <span className="assembly-label-slot">
                           {labelReadyByOrderId?.[String(primary.orderId)] === true ? (

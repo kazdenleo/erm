@@ -1238,27 +1238,63 @@
   margin-top: 8px;
 }
 
-.assembly-table-wrap {
-  overflow-x: auto;
+.assembly-table-wrap,
+.app-main__inner .assembly-table-wrap {
+  overflow-x: hidden;
 }
 
-.assembly-table th,
-.assembly-table td {
-  padding: 10px 12px;
+.assembly-table {
+  width: 100%;
+  table-layout: fixed;
+}
+
+.assembly-col-product {
+  width: auto;
+  min-width: 0;
+}
+
+.assembly-col-qty {
+  width: 4.2rem;
+  white-space: nowrap;
+}
+
+.assembly-col-actions {
+  width: 7.4rem;
+}
+
+.assembly-product-name {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  line-height: 1.35;
+  word-break: break-word;
+}
+
+.assembly-table.table th,
+.assembly-table.table td {
+  padding: 8px 6px;
   text-align: left;
 }
 
+.assembly-table.table th {
+  letter-spacing: 0.2px;
+}
+
 .assembly-col-article {
-  white-space: nowrap;
+  white-space: normal;
+  word-break: break-all;
   vertical-align: middle;
   font-variant-numeric: tabular-nums;
-  min-width: 6rem;
+  width: 7.6rem;
+  min-width: 0;
 }
 
 .assembly-col-cell {
   white-space: normal;
   vertical-align: middle;
-  min-width: 5.5rem;
+  width: 5rem;
+  min-width: 0;
 }
 
 .assembly-col-cell .assembly-table-line {
@@ -1295,15 +1331,20 @@
 }
 
 .assembly-col-order {
-  width: 1%;
-  white-space: nowrap;
+  width: 8.4rem;
+  white-space: normal;
   vertical-align: middle;
+}
+
+.assembly-col-order .assembly-order-link {
+  white-space: normal;
+  word-break: break-all;
 }
 
 .assembly-col-order-id,
 .assembly-col-sticker {
-  min-width: 11.5rem;
-  width: 1%;
+  min-width: 0;
+  width: 8.8rem;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
@@ -1373,7 +1414,8 @@ button.assembly-label-link {
 .assembly-col-composition {
   font-size: 13px;
   line-height: 1.45;
-  max-width: 200px;
+  width: 6.6rem;
+  max-width: none;
   white-space: normal;
   word-break: break-word;
   vertical-align: middle;
