@@ -924,6 +924,105 @@ class OrdersRepositoryPG {
     return null;
   }
 
+  /**
+   * Пакетный поиск заказов поставки для закрытия FBS.
+   * Возвращает Map: запрошенный номер → строка заказа (точные совпадения, группа, YM/Ozon-префикс).
+   */
+  async findManyForShipmentClose(marketplace, orderIds, profileId = null) {
+    const dbMarketplace = normalizeMarketplaceForDb(marketplace);
+    const requested = [
+      ...new Set((orderIds || []).map((id) => String(id ?? '').trim()).filter(Boolean)),
+    ];
+    const found = new Map();
+    if (!requested.length) return found;
+
+    const load = async (ids, profile) => {
+      const pid = normalizeProfileId(profile);
+      const params = pid ? [dbMarketplace, ids, pid] : [dbMarketplace, ids];
+      const result = await query(
+        `
+        SELECT o.id, o.profile_id, o.marketplace, o.order_id, o.order_group_id, o.product_id, o.offer_id,
+               o.marketplace_sku, COALESCE(p.name, o.product_name) AS product_name,
+               o.quantity, o.status, o.warehouse_id
+        FROM orders o
+        LEFT JOIN products p ON o.product_id = p.id
+        WHERE o.marketplace = $1
+          ${pid ? 'AND o.profile_id = $3::bigint' : ''}
+          AND (
+            o.order_id = ANY($2::text[])
+            OR o.order_group_id = ANY($2::text[])
+            OR split_part(o.order_id, ':', 1) = ANY($2::text[])
+            OR split_part(o.order_id, '~', 1) = ANY($2::text[])
+          )
+        ORDER BY o.id ASC
+        `,
+        params
+      );
+      return (result.rows || []).map(rowToCamel);
+    };
+
+    const pick = (rows, requestedId) => {
+      const oid = String(requestedId);
+      const exact = rows.find((r) => String(r.orderId ?? '') === oid);
+      if (exact) return exact;
+      const group = rows.find((r) => String(r.orderGroupId ?? '') === oid);
+      if (group) return group;
+      return (
+        rows.find((r) => {
+          const id = String(r.orderId ?? '');
+          return id.startsWith(`${oid}:`) || id.startsWith(`${oid}~`);
+        }) || null
+      );
+    };
+
+    const fill = (rows, ids) => {
+      const missing = [];
+      for (const id of ids) {
+        if (found.has(id)) continue;
+        const row = pick(rows, id);
+        if (row) found.set(id, row);
+        else missing.push(id);
+      }
+      return missing;
+    };
+
+    let missing = fill(await load(requested, profileId), requested);
+    const pid = normalizeProfileId(profileId);
+    if (missing.length && pid) {
+      missing = fill(await load(missing, null), missing);
+    }
+    return found;
+  }
+
+  /**
+   * Пакетно перевести строки заказов в статус отгрузки.
+   */
+  async markShippedByIds(orderDbIds, status, profileId = null) {
+    const ids = [
+      ...new Set(
+        (orderDbIds || [])
+          .map((id) => Number(id))
+          .filter((id) => Number.isFinite(id) && id > 0)
+      ),
+    ];
+    if (!ids.length) return 0;
+    const pid = normalizeProfileId(profileId);
+    const result = await query(
+      `
+      UPDATE orders SET
+        status = $1::text,
+        returned_to_new_at = NULL,
+        ${STATUS_UPDATE_ARCHIVE_SQL},
+        updated_at = CURRENT_TIMESTAMP
+      WHERE id = ANY($2::bigint[])
+        ${pid ? 'AND profile_id = $3::bigint' : ''}
+        AND LOWER(TRIM(COALESCE(status, ''))) NOT IN ('cancelled', 'canceled', 'shipped', 'in_transit', 'delivered')
+      `,
+      pid ? [status, ids, pid] : [status, ids]
+    );
+    return result.rowCount || 0;
+  }
+
   /** Подготовка одного заказа к upsert (те же поля, что в upsertFromSync) */
   _orderToUpsertParams(order) {
     const marketplace = normalizeMarketplaceForDb(order.marketplace);

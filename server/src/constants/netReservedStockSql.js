@@ -214,8 +214,8 @@ export function warehouseScopedOnHandForAllocation({
 export function orderReserveMovementMatchSql(alias = '', orderDbIdParam, mpOrderIdParam) {
   const a = alias ? `${alias}` : '';
   const metaOrderExpr = stockMovementMetaOrderKeySql(a);
-  const numericMatch = `(${metaOrderExpr} ~ '^[0-9]+$' AND (${metaOrderExpr})::bigint = $${orderDbIdParam}::bigint)`;
-  const mpMatch = `($${mpOrderIdParam}::text IS NOT NULL AND TRIM($${mpOrderIdParam}::text) <> '' AND TRIM(${metaOrderExpr}) = TRIM($${mpOrderIdParam}::text))`;
+  const numericMatch = `(${metaOrderExpr} = $${orderDbIdParam}::bigint::text)`;
+  const mpMatch = `($${mpOrderIdParam}::text IS NOT NULL AND TRIM($${mpOrderIdParam}::text) <> '' AND ${metaOrderExpr} = TRIM($${mpOrderIdParam}::text))`;
   return `(${numericMatch} OR ${mpMatch})`;
 }
 
@@ -234,8 +234,8 @@ export function orderReserveMovementMatchOrderRowSql(smAlias = 'sm.', oAlias = '
   const sm = smAlias.endsWith('.') ? smAlias : `${smAlias}.`;
   const o = oAlias.endsWith('.') ? oAlias : `${oAlias}.`;
   const metaOrderExpr = stockMovementMetaOrderKeySql(sm);
-  const numericMatch = `(${metaOrderExpr} ~ '^[0-9]+$' AND (${metaOrderExpr})::bigint = ${o}id::bigint)`;
-  const mpMatch = `(${o}order_id IS NOT NULL AND TRIM(${o}order_id) <> '' AND TRIM(${metaOrderExpr}) = TRIM(${o}order_id))`;
+  const numericMatch = `(${metaOrderExpr} = ${o}id::text)`;
+  const mpMatch = `(${o}order_id IS NOT NULL AND TRIM(${o}order_id) <> '' AND ${metaOrderExpr} = TRIM(${o}order_id))`;
   return `(${numericMatch} OR ${mpMatch})`;
 }
 

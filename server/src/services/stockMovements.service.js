@@ -3332,7 +3332,8 @@ class StockMovementsService {
       unreserveReason,
       shipmentReason,
       meta = {},
-      requireReserve = true
+      requireReserve = true,
+      skipReserveTrim = false
     } = {}
   ) {
     const idNum = typeof productId === 'string' ? parseInt(productId, 10) : Number(productId);
@@ -3519,14 +3520,16 @@ class StockMovementsService {
       /* ignore */
     }
 
-    try {
-      const { default: ordersService } = await import('./orders.service.js');
-      await ordersService.trimExcessReservesForProduct(idNum, {
-        reason: shipmentReason || undefined,
-        meta: { from_stock_movement_type: 'shipment' }
-      });
-    } catch {
-      /* ignore */
+    if (!skipReserveTrim) {
+      try {
+        const { default: ordersService } = await import('./orders.service.js');
+        await ordersService.trimExcessReservesForProduct(idNum, {
+          reason: shipmentReason || undefined,
+          meta: { from_stock_movement_type: 'shipment' }
+        });
+      } catch {
+        /* ignore */
+      }
     }
 
     scheduleStockMovementMarketplaceSync(idNum, {

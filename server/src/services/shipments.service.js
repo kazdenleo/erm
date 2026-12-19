@@ -942,10 +942,11 @@ async function inspectShipmentOrdersForClose(ship, profileId) {
   const cancelled = [];
   const ready = [];
 
+  const found = await ordersService.findOrdersForShipmentClose(mp, ship.orderIds || [], { profileId });
   for (const rawOid of ship.orderIds || []) {
     const orderId = String(rawOid).trim();
     if (!orderId) continue;
-    const order = await ordersService.getByMarketplaceAndOrderId(mp, orderId, { profileId });
+    const order = found.get(orderId) || null;
     const st = order ? String(order.status || '').toLowerCase() : 'not_found';
     const item = {
       orderId,

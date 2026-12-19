@@ -2214,10 +2214,68 @@ class OrdersService {
        FROM stock_movements
        WHERE product_id = $2
          AND type = 'shipment'
-         AND (meta->>'order_id')::bigint = $1::bigint`,
+         AND ${stockMovementMetaOrderKeySql('')} = $1::bigint::text`,
       [oid, pid]
     );
     return Math.max(0, Number(r.rows?.[0]?.shipped) || 0);
+  }
+
+  /** Пакетный поиск заказов поставки: один-два запроса вместо поиска по каждому номеру. */
+  async _findOrdersForShipmentClose(marketplace, orderIds, profileId = null) {
+    if (typeof this.repository.findManyForShipmentClose === 'function') {
+      return await this.repository.findManyForShipmentClose(marketplace, orderIds, profileId);
+    }
+    const found = new Map();
+    for (const rawOid of orderIds || []) {
+      const orderId = String(rawOid ?? '').trim();
+      if (!orderId || found.has(orderId)) continue;
+      const order = await this._findOrderByMarketplaceAndOrderId(marketplace, orderId, profileId);
+      if (order) found.set(orderId, order);
+    }
+    return found;
+  }
+
+  async findOrdersForShipmentClose(marketplace, orderIds, { profileId = null } = {}) {
+    return this._findOrdersForShipmentClose(marketplace, orderIds, profileId);
+  }
+
+  /** product_id с ненулевым резервом сразу по нескольким строкам заказа. */
+  async _batchReservedProductIdsByOrderIds(orderDbIds) {
+    const map = new Map();
+    const ids = [
+      ...new Set(
+        (orderDbIds || [])
+          .map((id) => Number(id))
+          .filter((id) => Number.isFinite(id) && id > 0)
+      ),
+    ];
+    for (const id of ids) map.set(String(id), []);
+    if (!ids.length || !repositoryFactory.isUsingPostgreSQL()) return map;
+    const keys = ids.map((id) => String(id));
+    const r = await query(
+      `SELECT ${stockMovementMetaOrderKeySql('')} AS order_key,
+              product_id,
+              GREATEST(0,
+                COALESCE(SUM(CASE WHEN type = 'reserve' THEN -quantity_change
+                                  WHEN type = 'unreserve' THEN quantity_change
+                                  ELSE 0 END), 0)
+              )::int AS net_reserved
+       FROM stock_movements
+       WHERE ${stockMovementMetaOrderKeySql('')} = ANY($1::text[])
+         AND type IN ('reserve', 'unreserve')
+       GROUP BY 1, product_id
+       HAVING COALESCE(SUM(CASE WHEN type = 'reserve' THEN -quantity_change
+                                 WHEN type = 'unreserve' THEN quantity_change
+                                 ELSE 0 END), 0) > 0`,
+      [keys]
+    );
+    for (const row of r.rows || []) {
+      const key = String(row.order_key ?? '');
+      const pid = Number(row.product_id);
+      if (!map.has(key) || !Number.isFinite(pid) || pid < 1) continue;
+      map.get(key).push(pid);
+    }
+    return map;
   }
 
   /** Найти заказ с учётом profile_id (как при закрытии поставки). */
@@ -2246,7 +2304,7 @@ class OrdersService {
                                   ELSE 0 END), 0)
               )::int AS net_reserved
        FROM stock_movements
-       WHERE (meta->>'order_id')::bigint = $1::bigint
+       WHERE ${stockMovementMetaOrderKeySql('')} = $1::bigint::text
          AND type IN ('reserve', 'unreserve')
        GROUP BY product_id
        HAVING COALESCE(SUM(CASE WHEN type = 'reserve' THEN -quantity_change
@@ -2271,7 +2329,7 @@ class OrdersService {
          WHERE product_id = $2
            AND type IN ('reserve', 'unreserve')
            AND warehouse_id IS NOT NULL
-           AND (meta->>'order_id')::bigint = $1
+           AND ${stockMovementMetaOrderKeySql('')} = $1::bigint::text
          GROUP BY warehouse_id
          HAVING COALESCE(SUM(CASE WHEN type = 'reserve' THEN -quantity_change
            WHEN type = 'unreserve' THEN quantity_change ELSE 0 END), 0) > 0
@@ -2284,7 +2342,7 @@ class OrdersService {
       const shipRow = await query(
         `SELECT warehouse_id FROM stock_movements
          WHERE product_id = $2 AND type = 'shipment' AND warehouse_id IS NOT NULL
-           AND (meta->>'order_id')::bigint = $1
+           AND ${stockMovementMetaOrderKeySql('')} = $1::bigint::text
          ORDER BY id DESC LIMIT 1`,
         [orderDbId, pid]
       );
@@ -2383,8 +2441,10 @@ class OrdersService {
       unreserveReason: `Отгрузка: снятие резерва по заказу ${orderIdStr}`.trim(),
       shipmentReason: `Отгрузка: списание наличия по заказу ${orderIdStr}`.trim(),
       meta: metaBase,
-      requireReserve: requireReserve !== false
+      requireReserve: requireReserve !== false,
+      skipReserveTrim: opts.skipReserveTrim === true
     });
+    if (opts.touchedProductIds instanceof Set) opts.touchedProductIds.add(pid);
   }
 
   async _withKitAssemblyStockLocks(kitProductId, fn) {
@@ -2397,16 +2457,16 @@ class OrdersService {
    * Комплект: снять резерв с SKU комплекта (если был), списать целые комплекты со склада
    * и списать комплектующие по составу.
    */
-  async _applyAssemblyStockForKitOrder(orderRow, kitProductId) {
+  async _applyAssemblyStockForKitOrder(orderRow, kitProductId, opts = {}) {
     const kitId = Number(kitProductId);
     if (!Number.isFinite(kitId) || kitId < 1) return;
 
     return this._withKitAssemblyStockLocks(kitId, () =>
-      this._applyAssemblyStockForKitOrderLocked(orderRow, kitId)
+      this._applyAssemblyStockForKitOrderLocked(orderRow, kitId, opts)
     );
   }
 
-  async _applyAssemblyStockForKitOrderLocked(orderRow, kitProductId) {
+  async _applyAssemblyStockForKitOrderLocked(orderRow, kitProductId, opts = {}) {
     const kitId = Number(kitProductId);
     if (!Number.isFinite(kitId) || kitId < 1) return;
 
@@ -2451,14 +2511,16 @@ class OrdersService {
         unreserveReason: `Отгрузка: снятие резерва комплекта по заказу ${orderIdStr}`.trim(),
         shipmentReason: `Отгрузка: списание комплекта (1 SKU) по заказу ${orderIdStr}`.trim(),
         meta: metaBase,
-        requireReserve
+        requireReserve,
+        skipReserveTrim: opts.skipReserveTrim === true
       });
+      if (opts.touchedProductIds instanceof Set) opts.touchedProductIds.add(kitId);
     }
 
     if (componentKitUnitsToShip > 0) {
       const compQtyMap = buildKitComponentQtyMap(components, componentKitUnitsToShip);
       for (const [compId, compQty] of compQtyMap) {
-        await this._applyAssemblyStockForOrderProduct(orderRow, compId, compQty);
+        await this._applyAssemblyStockForOrderProduct(orderRow, compId, compQty, opts);
       }
     }
   }
@@ -2518,12 +2580,14 @@ class OrdersService {
    * Закрытие поставки / сборка: снять резерв и уменьшить наличие.
    * Комплект — резерв может быть на SKU комплекта и/или на комплектующих; списание — с комплектующих.
    */
-  async _applyAssemblyStockForOrderRow(orderRow) {
+  async _applyAssemblyStockForOrderRow(orderRow, opts = {}) {
     if (!repositoryFactory.isUsingPostgreSQL() || !orderRow) return;
     const orderDbId = orderRowDbId(orderRow);
     if (!orderDbId) return;
 
-    const reservedProductIds = await this._getReservedProductIdsForOrder(orderDbId);
+    const reservedProductIds = Array.isArray(opts.reservedProductIds)
+      ? opts.reservedProductIds
+      : await this._getReservedProductIdsForOrder(orderDbId);
     if (reservedProductIds.length > 0) {
       const kitIds = [];
       const componentOnly = [];
@@ -2539,11 +2603,11 @@ class OrdersService {
       for (const pid of componentOnly) {
         if (!skipComponentIds.has(pid)) {
           const shipQty = await this._resolveShipmentQtyForOrderProduct(orderRow, pid);
-          await this._applyAssemblyStockForOrderProduct(orderRow, pid, shipQty);
+          await this._applyAssemblyStockForOrderProduct(orderRow, pid, shipQty, opts);
         }
       }
       for (const kitId of kitIds) {
-        await this._applyAssemblyStockForKitOrder(orderRow, kitId);
+        await this._applyAssemblyStockForKitOrder(orderRow, kitId, opts);
       }
       await this._releaseLeftoverOrderReserve(orderRow);
       return;
@@ -2553,12 +2617,12 @@ class OrdersService {
     if (!productId) return;
 
     if (await isKitProductId(productId)) {
-      await this._applyAssemblyStockForKitOrder(orderRow, productId);
+      await this._applyAssemblyStockForKitOrder(orderRow, productId, opts);
       await this._releaseLeftoverOrderReserve(orderRow);
       return;
     }
 
-    await this._applyAssemblyStockForOrderProduct(orderRow, productId);
+    await this._applyAssemblyStockForOrderProduct(orderRow, productId, null, opts);
     await this._releaseLeftoverOrderReserve(orderRow);
   }
 
@@ -2576,39 +2640,83 @@ class OrdersService {
     let skipped = 0;
     let notFound = 0;
     const errors = [];
+    const touchedProductIds = new Set();
+    const stockOpts = { skipReserveTrim: true, touchedProductIds };
 
+    const found = await this._findOrdersForShipmentClose(mpForRepo, orderIds, profileId);
+    const groupIds = [
+      ...new Set(
+        [...found.values()]
+          .map((o) => (o?.orderGroupId != null ? String(o.orderGroupId).trim() : ''))
+          .filter(Boolean)
+      ),
+    ];
+    const groupRows = groupIds.length && typeof this.repository.findByOrderGroupIds === 'function'
+      ? await this.repository.findByOrderGroupIds(groupIds, profileId)
+      : [];
+    const rowsByGroup = new Map();
+    for (const row of groupRows || []) {
+      const gid = row?.orderGroupId != null ? String(row.orderGroupId).trim() : '';
+      if (!gid) continue;
+      if (!rowsByGroup.has(gid)) rowsByGroup.set(gid, []);
+      rowsByGroup.get(gid).push(row);
+    }
+
+    const pendingRows = [];
     for (const rawOid of orderIds) {
       const orderId = String(rawOid).trim();
       if (!orderId) continue;
-      try {
-        const order = await this._findOrderByMarketplaceAndOrderId(mpForRepo, orderId, profileId);
-        if (!order) {
-          notFound += 1;
-          continue;
-        }
-        const status = String(order.status || '').toLowerCase();
-        if (status === 'cancelled') {
-          skipped += 1;
-          continue;
-        }
-        if (!isOrderShipmentDeductStatus(status)) {
-          skipped += 1;
-          continue;
-        }
+      const order = found.get(orderId) || null;
+      if (!order) {
+        notFound += 1;
+        continue;
+      }
+      const status = String(order.status || '').toLowerCase();
+      if (status === 'cancelled' || status === 'canceled') {
+        skipped += 1;
+        continue;
+      }
+      if (!isOrderShipmentDeductStatus(status)) {
+        skipped += 1;
+        continue;
+      }
+      const gid = order.orderGroupId != null ? String(order.orderGroupId).trim() : '';
+      const rows = gid && rowsByGroup.get(gid)?.length ? rowsByGroup.get(gid) : [order];
+      pendingRows.push({ orderId, rows });
+    }
 
-        const rows = order.orderGroupId
-          ? await this.repository.findByOrderGroupId(order.orderGroupId, profileId)
-          : [order];
+    const reservedByOrder = await this._batchReservedProductIdsByOrderIds(
+      pendingRows.flatMap((item) => item.rows.map((r) => orderRowDbId(r)).filter(Boolean))
+    );
 
-        for (const r of rows) {
-          await this._applyAssemblyStockForOrderRow(r);
+    try {
+      for (const item of pendingRows) {
+        try {
+          for (const r of item.rows) {
+            const dbId = orderRowDbId(r);
+            await this._applyAssemblyStockForOrderRow(r, {
+              ...stockOpts,
+              reservedProductIds: dbId != null ? reservedByOrder.get(String(dbId)) || [] : [],
+            });
+          }
+          processed += 1;
+          stockOnly += 1;
+        } catch (e) {
+          const message = e?.message || String(e);
+          console.warn('[Orders] applyAssemblyStockForShipmentOrders:', item.orderId, message);
+          errors.push({ orderId: item.orderId, message });
         }
-        processed += 1;
-        stockOnly += 1;
-      } catch (e) {
-        const message = e?.message || String(e);
-        console.warn('[Orders] applyAssemblyStockForShipmentOrders:', orderId, message);
-        errors.push({ orderId, message });
+      }
+    } finally {
+      for (const pid of touchedProductIds) {
+        try {
+          await this.trimExcessReservesForProduct(pid, {
+            reason: 'Закрытие поставки FBS',
+            meta: { from_stock_movement_type: 'shipment' },
+          });
+        } catch {
+          /* ignore */
+        }
       }
     }
 
@@ -2703,37 +2811,44 @@ class OrdersService {
     let updated = 0;
     let skipped = 0;
     let notFound = 0;
+    const found = await this._findOrdersForShipmentClose(mpForRepo, orderIds, profileId);
+    const groupIds = [];
+    const singleIds = [];
 
     for (const rawOid of orderIds) {
       const orderId = String(rawOid).trim();
       if (!orderId) continue;
-      try {
-        const order = await this._findOrderByMarketplaceAndOrderId(mpForRepo, orderId, profileId);
-        if (!order) {
-          notFound += 1;
-          continue;
-        }
-        const status = String(order.status || '').toLowerCase();
-        if (skipStatuses.has(status)) {
-          skipped += 1;
-          continue;
-        }
-        // «Отгружен» в UI — in_transit. shipped = «В доставке» (логистика МП).
-        // Частный заказ после закрытия отгрузки только отгружен, без этапа доставки.
-        const nextStatus = mpForRepo === 'manual' ? 'in_transit' : 'shipped';
-        if (order.orderGroupId) {
-          await this.repository.updateStatusByOrderGroupId(order.orderGroupId, nextStatus, profileId);
-        } else {
-          await this.repository.updateByMarketplaceAndOrderId(
-            mpForRepo,
-            orderId,
-            { status: nextStatus },
-            profileId
-          );
-        }
-        updated += 1;
-      } catch (e) {
-        console.warn('[Orders] markShipmentOrdersAsShipped:', orderId, e?.message || e);
+      const order = found.get(orderId) || null;
+      if (!order) {
+        notFound += 1;
+        continue;
+      }
+      const status = String(order.status || '').toLowerCase();
+      if (skipStatuses.has(status)) {
+        skipped += 1;
+        continue;
+      }
+      const gid = order.orderGroupId != null ? String(order.orderGroupId).trim() : '';
+      if (gid) groupIds.push(gid);
+      else if (order.id != null) singleIds.push(order.id);
+      updated += 1;
+    }
+
+    // «Отгружен» в UI — in_transit. shipped = «В доставке» (логистика МП).
+    // Частный заказ после закрытия отгрузки только отгружен, без этапа доставки.
+    const nextStatus = mpForRepo === 'manual' ? 'in_transit' : 'shipped';
+    const uniqueGroups = [...new Set(groupIds)];
+    if (uniqueGroups.length && typeof this.repository.findByOrderGroupIds === 'function') {
+      const groupRows = await this.repository.findByOrderGroupIds(uniqueGroups, profileId);
+      for (const row of groupRows || []) {
+        if (row?.id != null) singleIds.push(row.id);
+      }
+    }
+    if (singleIds.length && typeof this.repository.markShippedByIds === 'function') {
+      await this.repository.markShippedByIds(singleIds, nextStatus, profileId);
+    } else {
+      for (const gid of uniqueGroups) {
+        await this.repository.updateStatusByOrderGroupId(gid, nextStatus, profileId);
       }
     }
     return { updated, skipped, notFound };

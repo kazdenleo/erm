@@ -252,7 +252,7 @@ export async function findKitProductIdForOrderComponentReserve(productId, orderD
      FROM stock_movements
      WHERE product_id = $1
        AND type IN ('reserve', 'unreserve')
-       AND (meta->>'order_id')::bigint = $2
+       AND COALESCE(NULLIF(TRIM(meta->>'order_id'), ''), NULLIF(TRIM(meta->>'orderId'), '')) = $2::bigint::text
        AND meta ? 'kit_product_id'
        AND (meta->>'kit_product_id') ~ '^[0-9]+$'
      LIMIT 1`,
