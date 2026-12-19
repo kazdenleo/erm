@@ -490,7 +490,8 @@
   font-weight: 500;
 }
 
-/* Собираемый заказ: те же DM Sans и зелёная палитра, цифры крупнее остального текста. */
+/* Собираемый заказ: цифры крупнее остального текста. DM Sans без кириллицы,
+   поэтому крупная латиница и цифры иначе рисуются другой гарнитурой, чем подписи рядом. */
 .assembly-hint-card--readable .assembly-hint-cols {
   grid-template-columns: minmax(0, 1fr);
   gap: 12px 0;
@@ -501,6 +502,7 @@
   gap: 12px;
   width: max-content;
   max-width: 100%;
+  font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
 }
 
 .assembly-hint-card--readable .assembly-hint-lines {
@@ -606,7 +608,7 @@
 }
 
 .assembly-hint-card--readable .assembly-next__sku {
-  font-family: var(--font-sans);
+  font-family: inherit;
   font-size: 28px;
   font-weight: 700;
   line-height: 1.15;
@@ -617,7 +619,7 @@
 
 .assembly-hint-card--readable .assembly-next__qty {
   margin-left: 8px;
-  font-family: var(--font-sans);
+  font-family: inherit;
   font-size: 28px;
   font-weight: 700;
   color: var(--brand, #1faa6e);
@@ -631,11 +633,12 @@
   min-width: 0;
   line-height: 1;
   white-space: nowrap;
+  font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
 }
 
 .assembly-cell-read__cap,
 .assembly-shelf-read__cap {
-  font-family: var(--font-sans);
+  font-family: inherit;
   font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.04em;
@@ -648,7 +651,7 @@
   align-items: baseline;
   flex-wrap: wrap;
   min-width: 6.6em;
-  font-family: var(--font-sans);
+  font-family: inherit;
   font-size: 32px;
   font-weight: 700;
   line-height: 1;
@@ -682,12 +685,13 @@
   gap: 8px;
   line-height: 1;
   white-space: nowrap;
+  font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
 }
 
 .assembly-shelf-read__n {
   display: inline-block;
   min-width: 2ch;
-  font-family: var(--font-sans);
+  font-family: inherit;
   font-size: 32px;
   font-weight: 700;
   letter-spacing: 0;
@@ -1194,16 +1198,31 @@
   margin-right: 4px;
 }
 
-.assembly-category-filter {
+.assembly-category-filter,
+.assembly-search {
   display: flex;
   align-items: center;
   gap: 8px;
   margin: 0;
 }
 
+.assembly-search input {
+  height: 32px;
+  width: auto;
+  max-width: 100%;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border, #d7e3dc);
+  background: #fff;
+  color: var(--text, #0c1210);
+  font: inherit;
+  font-size: 14px;
+  field-sizing: content;
+}
+
 .assembly-queue-count {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 6px;
 }
 
@@ -1262,7 +1281,7 @@
 }
 
 .assembly-col-product {
-  width: 26%;
+  width: 32%;
   min-width: 0;
 }
 
@@ -1271,8 +1290,11 @@
   white-space: nowrap;
 }
 
-.assembly-col-actions {
-  width: 12%;
+.assembly-table.table th.assembly-col-actions,
+.assembly-table.table td.assembly-col-actions {
+  width: 6.6rem;
+  padding-left: 4px;
+  padding-right: 4px;
 }
 
 .assembly-product-name {

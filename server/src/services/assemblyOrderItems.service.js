@@ -462,4 +462,46 @@ export async function enrichOrdersAssemblyCompositionLines(
       }
     })
   );
+  await attachAssemblySearchBarcodes(targets);
+}
+
+/** Штрихкоды товара и комплектующих — для поиска в списке сборки. */
+async function attachAssemblySearchBarcodes(orders) {
+  const ids = new Set();
+  const addId = (raw) => {
+    const id = Number(raw);
+    if (Number.isFinite(id) && id > 0) ids.add(id);
+  };
+  for (const o of orders || []) {
+    addId(o?.productId ?? o?.product_id);
+    const lines = o?.assemblyCompositionLines ?? o?.assembly_composition_lines;
+    if (!Array.isArray(lines)) continue;
+    for (const line of lines) addId(line?.productId ?? line?.product_id);
+  }
+  if (!ids.size) return;
+  const r = await query(
+    `SELECT product_id, barcode FROM barcodes WHERE product_id = ANY($1::bigint[])`,
+    [[...ids]]
+  );
+  const byProduct = new Map();
+  for (const row of r.rows || []) {
+    const id = Number(row.product_id);
+    const code = String(row.barcode ?? '').trim();
+    if (!Number.isFinite(id) || id < 1 || !code) continue;
+    if (!byProduct.has(id)) byProduct.set(id, []);
+    const list = byProduct.get(id);
+    if (!list.includes(code)) list.push(code);
+  }
+  for (const o of orders || []) {
+    const pid = Number(o?.productId ?? o?.product_id);
+    const own = Number.isFinite(pid) && pid > 0 ? byProduct.get(pid) || [] : [];
+    o.searchBarcodes = own;
+    o.search_barcodes = own;
+    const lines = o?.assemblyCompositionLines ?? o?.assembly_composition_lines;
+    if (!Array.isArray(lines)) continue;
+    for (const line of lines) {
+      const lp = Number(line?.productId ?? line?.product_id);
+      line.barcodes = Number.isFinite(lp) && lp > 0 ? byProduct.get(lp) || [] : [];
+    }
+  }
 }

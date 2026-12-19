@@ -188,6 +188,61 @@ function groupMatchesCategory(rows, categoryFilter) {
   return (rows || []).some((o) => rowCategoryId(o) === categoryFilter);
 }
 
+function assemblySearchHaystack(order) {
+  const parts = [
+    order?.orderId,
+    order?.order_id,
+    order?.orderGroupId,
+    order?.order_group_id,
+    order?.productName,
+    order?.product_name,
+    order?.productSku,
+    order?.product_sku,
+    order?.offerId,
+    order?.offer_id,
+    order?.sku,
+    order?.marketplaceSku,
+    order?.marketplace_sku,
+    assemblyOrderArticleKey(order),
+  ];
+  const barcodes = order?.searchBarcodes ?? order?.search_barcodes;
+  if (Array.isArray(barcodes)) parts.push(...barcodes);
+  const lines = order?.assemblyCompositionLines ?? order?.assembly_composition_lines;
+  if (Array.isArray(lines)) {
+    for (const line of lines) {
+      parts.push(
+        line?.article,
+        line?.sku,
+        line?.name,
+        line?.productName,
+        line?.product_name,
+        line?.offerId,
+        line?.offer_id
+      );
+      if (Array.isArray(line?.barcodes)) parts.push(...line.barcodes);
+    }
+  }
+  return parts
+    .map((v) => String(v ?? '').trim().toLowerCase())
+    .filter(Boolean);
+}
+
+function assemblyRowsMatchSearch(rows, query) {
+  const q = String(query ?? '').trim().toLowerCase();
+  if (!q) return true;
+  return (rows || []).some((order) => assemblySearchHaystack(order).some((value) => value.includes(q)));
+}
+
+function filterAssemblyRowsBySearch(rows, query) {
+  const q = String(query ?? '').trim();
+  if (!q) return rows;
+  const groups = groupAssemblyRowsBySessionKey(rows);
+  const matched = new Set(
+    groups.filter((g) => assemblyRowsMatchSearch(g.rows, q)).map((g) => g.key)
+  );
+  return (rows || []).filter((o) => matched.has(assemblyOrderSessionKey(o)));
+}
+
 function normMarketplace(o) {
   const m = (o?.marketplace || '').toLowerCase();
   if (m === 'wb') return 'wildberries';
@@ -558,6 +613,7 @@ export function Assembly() {
   const [error, setError] = useState(null);
   const [marketplaceFilter, setMarketplaceFilter] = useState('all');
   const [categoryFilter, setCategoryFilter] = useState('');
+  const [assemblySearch, setAssemblySearch] = useState('');
   const [sortField, setSortField] = useState(() => readStoredAssemblySort().field); // 'name' | 'article' | 'route'
   const [sortDir, setSortDir] = useState(() => readStoredAssemblySort().dir); // 'asc' | 'desc'
   useEffect(() => {
@@ -1730,6 +1786,7 @@ export function Assembly() {
     if (marketplaceFilter !== 'all') {
       list = list.filter(o => normMarketplace(o) === marketplaceFilter);
     }
+    list = filterAssemblyRowsBySearch(list, assemblySearch);
     const dir = sortDir === 'asc' ? 1 : -1;
     const rowRoute = (o) => {
       const wid = o?.warehouseId ?? o?.warehouse_id ?? null;
@@ -1775,7 +1832,7 @@ export function Assembly() {
     const comparator =
       effectiveSortField === 'article' ? byArticle : effectiveSortField === 'route' ? byRoute : byName;
     return [...list].sort(comparator);
-  }, [assembledOrders, marketplaceFilter, effectiveSortField, sortDir, lineRouteFor]);
+  }, [assembledOrders, marketplaceFilter, assemblySearch, effectiveSortField, sortDir, lineRouteFor]);
 
   /** Одна строка таблицы = один заказ (группа по session key); комплектующие в ячейках */
   const assemblyTableGroups = useMemo(
@@ -1785,11 +1842,25 @@ export function Assembly() {
       ),
     [filtered, categoryFilter]
   );
+  const marketplaceCounts = useMemo(() => {
+    const counts = { all: 0 };
+    for (const mp of marketplaceLabels) counts[mp.code] = 0;
+    const groups = groupAssemblyRowsBySessionKey(
+      filterAssemblyRowsBySearch(assembledOrders, assemblySearch)
+    ).filter((g) => groupMatchesCategory(g.rows, categoryFilter));
+    for (const g of groups) {
+      counts.all += 1;
+      const code = normMarketplace(g.primary);
+      if (Object.prototype.hasOwnProperty.call(counts, code)) counts[code] += 1;
+    }
+    return counts;
+  }, [assembledOrders, assemblySearch, categoryFilter]);
   assemblyTableGroupsRef.current = assemblyTableGroups;
 
-  /** Смена фильтра категории сбрасывает сессию, если заказ не в этой категории. */
+  /** Смена категории или поиска сбрасывает сессию, если заказ скрыт фильтром. */
   useEffect(() => {
-    if (!categoryFilter || !currentOrderKey) return;
+    if (!currentOrderKey) return;
+    if (!categoryFilter && !assemblySearch.trim()) return;
     const visible = assemblyTableGroups.some((g) => g.key === currentOrderKey);
     if (visible) return;
     setCurrentOrderData(null);
@@ -1798,7 +1869,7 @@ export function Assembly() {
     setPickedQuantities({});
     markedCollectedKeyRef.current = '';
     autoFinishKeyRef.current = '';
-  }, [categoryFilter, currentOrderKey, assemblyTableGroups]);
+  }, [categoryFilter, assemblySearch, currentOrderKey, assemblyTableGroups]);
   assemblyListOrderRef.current = useMemo(
     () =>
       assemblyTableGroups.flatMap(({ rows }) =>
@@ -1812,8 +1883,8 @@ export function Assembly() {
     if (marketplaceFilter !== 'all') {
       list = list.filter((o) => normMarketplace(o) === marketplaceFilter);
     }
-    return list;
-  }, [collectedOrdersSorted, marketplaceFilter]);
+    return filterAssemblyRowsBySearch(list, assemblySearch);
+  }, [collectedOrdersSorted, marketplaceFilter, assemblySearch]);
 
   const collectedTableGroups = useMemo(
     () =>
@@ -2035,7 +2106,7 @@ export function Assembly() {
       <div className="assembly-collected">
       <h2 className="assembly-section-title">
         {`Собранные заказы (${collectedTableGroups.length}${
-          marketplaceFilter !== 'all' || categoryFilter ? ', с фильтром' : ''
+          marketplaceFilter !== 'all' || categoryFilter || assemblySearch.trim() ? ', с фильтром' : ''
         })`}
       </h2>
       {collectedTableGroups.length === 0 ? (
@@ -2043,7 +2114,9 @@ export function Assembly() {
           <p>
             {collectedOrdersSorted.length === 0
               ? 'Пока нет заказов в статусе «Собран».'
-              : 'Нет собранных заказов по выбранному маркетплейсу.'}
+              : assemblySearch.trim()
+                ? 'Нет собранных заказов по этому поиску.'
+                : 'Нет собранных заказов по выбранному маркетплейсу.'}
           </p>
         </div>
       ) : (
@@ -2150,8 +2223,10 @@ export function Assembly() {
             type="button"
             className={`erp-filter-btn${marketplaceFilter === 'all' ? ' erp-filter-btn--active' : ''}`}
             onClick={() => setMarketplaceFilter('all')}
+            aria-label={`Все, ${marketplaceCounts.all} заказов`}
           >
             Все
+            <span className="erp-filter-btn__count">{marketplaceCounts.all}</span>
           </button>
           {marketplaceLabels.map(mp => (
             <button
@@ -2160,9 +2235,10 @@ export function Assembly() {
               className={`erp-filter-btn${marketplaceFilter === mp.code ? ' erp-filter-btn--active' : ''}`}
               onClick={() => setMarketplaceFilter(mp.code)}
               title={mp.name}
-              aria-label={mp.name}
+              aria-label={`${mp.name}, ${marketplaceCounts[mp.code] ?? 0} заказов`}
             >
               <span className={`mp-badge ${mp.badgeClass}`}>{mp.shortLabel}</span>
+              <span className="erp-filter-btn__count">{marketplaceCounts[mp.code] ?? 0}</span>
             </button>
           ))}
         </div>
@@ -2181,10 +2257,16 @@ export function Assembly() {
             ))}
           </select>
         </label>
-        <div className="assembly-queue-count" title="Заказы на сборке по текущим фильтрам">
-          <span className="assembly-filter-label">Не собрано</span>
-          <strong>{assemblyTableGroups.length}</strong>
-        </div>
+        <label className="assembly-search">
+          <input
+            type="search"
+            value={assemblySearch}
+            onChange={(e) => setAssemblySearch(e.target.value)}
+            placeholder="Артикул, название, ШК или № заказа"
+            size={34}
+            aria-label="Поиск по артикулу, названию, штрихкоду или номеру заказа"
+          />
+        </label>
         <div className="assembly-sort">
           <span className="assembly-filter-label">Сортировка:</span>
           {[
@@ -2222,15 +2304,21 @@ export function Assembly() {
               </Button>
             );
           })}
+          <div className="assembly-queue-count" title="Заказы на сборке по текущим фильтрам">
+            <span className="assembly-filter-label">Не собрано</span>
+            <strong>{assemblyTableGroups.length}</strong>
+          </div>
         </div>
       </div>
 
-      {filtered.length === 0 ? (
+      {assemblyTableGroups.length === 0 ? (
         <div className="assembly-empty">
           <p>
             {assembledOrders.length === 0
               ? 'Нет заказов на сборке. Отправьте заказы на сборку со страницы «Заказы».'
-              : 'Нет заказов по выбранному фильтру.'}
+              : assemblySearch.trim()
+                ? 'Нет заказов по этому поиску.'
+                : 'Нет заказов по выбранному фильтру.'}
           </p>
         </div>
       ) : (
