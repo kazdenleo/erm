@@ -1893,7 +1893,7 @@ const COLUMNS = [
   { key: 'product_type', label: 'Тип', input: 'select_type', minW: 80 },
   { key: 'categoryId', label: 'Категория', title: 'Категория', input: 'select_category', minW: 120 },
   { key: 'organizationId', label: 'Организация', title: 'Организация', input: 'select_org', minW: 120 },
-  { key: 'supplierId', label: 'Пост.', title: 'Поставщик', input: 'select_supplier', minW: 120 },
+  { key: 'supplierId', label: 'Поставщик', title: 'Поставщик', input: 'select_supplier', minW: 140 },
   { key: 'cost', label: 'Себест.', title: 'Себестоимость', input: 'number', minW: 80 },
   { key: 'additionalExpenses', label: 'Доп. р.', title: 'Доп. расходы', input: 'number', minW: 80 },
   { key: 'minPrice', label: 'Мин. ц.', title: 'Мин. цена', input: 'number', minW: 72 },
