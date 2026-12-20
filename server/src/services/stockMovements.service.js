@@ -433,6 +433,20 @@ class StockMovementsService {
 
     if (type !== 'reserve' && type !== 'unreserve' && !skipSideEffects) {
       try {
+        const { default: fboSupplyReserveService } = await import('./fboSupplyReserve.service.js');
+        // Сначала поставки: резерв с полки не больше наличия, «в пути» — не больше закупки.
+        const fboImmediate =
+          typeNormEarly === 'manual' ||
+          typeNormEarly === 'inventory' ||
+          safeDelta < 0;
+        await fboSupplyReserveService.onSupplyStockEvent(idNum, warehouseId, {
+          profileId: profId,
+          immediate: fboImmediate,
+        });
+      } catch {
+        /* ignore */
+      }
+      try {
         const { default: ordersService } = await import('./orders.service.js');
         await ordersService.trimExcessReservesForProduct(idNum, {
           reason: reason || undefined,
@@ -465,21 +479,6 @@ class StockMovementsService {
         await ordersService.ensureReservesForProductIfSupplyAvailable(idNum);
       } catch {
         // не блокируем движение при сбое дозарезервирования
-      }
-      try {
-        const { default: fboSupplyReserveService } = await import('./fboSupplyReserve.service.js');
-        // Ручная правка / инвентаризация: сразу пересчитать FBO (иначе резерв «залипает»
-        // при обнулении остатка, пока debounce не сработает / skip no-op ошибочно).
-        const fboImmediate =
-          typeNormEarly === 'manual' ||
-          typeNormEarly === 'inventory' ||
-          safeDelta < 0;
-        await fboSupplyReserveService.onSupplyStockEvent(idNum, warehouseId, {
-          profileId: profId,
-          immediate: fboImmediate,
-        });
-      } catch {
-        /* ignore */
       }
       if (typeNormEarly === 'manual') {
         try {

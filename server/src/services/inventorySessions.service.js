@@ -532,12 +532,15 @@ async function afterInventoryTouchBackground(sessionId, productIds) {
     }
     const unique = [...new Set(productIds.map((id) => Number(id)).filter((n) => Number.isFinite(n) && n > 0))];
     for (const pid of unique) {
+      await fboSupplyReserveService.onSupplyStockEvent(pid, null, {
+        profileId: profId,
+        immediate: true,
+      });
       await ordersService.trimExcessReservesForProduct(pid, {
         reason: `После инвентаризации №${sessionId}`,
         meta: { inventory_session_id: sessionId },
       });
       await ordersService.ensureReservesForProductIfSupplyAvailable(pid);
-      await fboSupplyReserveService.onSupplyStockEvent(pid, null, { profileId: profId });
       await recalculateKitsForComponent(pid, {});
       try {
         const { scheduleWarehouseStockMarketplaceSync } = await import(

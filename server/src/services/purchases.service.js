@@ -2073,11 +2073,6 @@ function schedulePurchaseReserveCleanup({ orders = [], productIds = [], reason, 
       for (const o of uniq.values()) {
         await releaseReservesAfterRevertForSourceOrder(o.marketplace, o.orderId).catch(() => {});
       }
-      for (const prodId of prodList) {
-        await ordersService
-          .trimExcessReservesForProduct(prodId, { reason, meta })
-          .catch(() => {});
-      }
       try {
         const { default: fboSupplyReserveService } = await import('./fboSupplyReserve.service.js');
         for (const prodId of prodList) {
@@ -2085,6 +2080,11 @@ function schedulePurchaseReserveCleanup({ orders = [], productIds = [], reason, 
         }
       } catch {
         /* поставка подхватит остаток «в пути» на следующем событии склада */
+      }
+      for (const prodId of prodList) {
+        await ordersService
+          .trimExcessReservesForProduct(prodId, { reason, meta })
+          .catch(() => {});
       }
     })().catch((e) => {
       logger.warn('[Purchases] background reserve cleanup failed', {

@@ -281,7 +281,8 @@ export function planFboWarehouseReserve(
 }
 
 /**
- * Добор только свободного остатка. Уже стоящий резерв строк не уменьшается и не переезжает.
+ * Добор только свободного остатка. Само добор уже стоящий резерв не снимает:
+ * лишнее снимает пересчёт, если наличие на складе стало меньше резерва с полки.
  * rows идут в порядке очереди: сначала самые ранние.
  */
 export function allocateFboReserveTopUp(rows, { freeOnHand = 0, freeIncoming = 0 } = {}) {
@@ -2880,6 +2881,56 @@ class FboSupplyReserveService {
           }
         }
       } else {
+        // Наличие уменьшилось — резерв с полки не может оставаться больше остатка.
+        // «В пути» держит резерв только в пределах открытой закупки на этом складе.
+        const releaseRows = [...queue].sort(compareSupplyRowsForUnreserve);
+        const netsByItem = await batchGetFboItemReserveNetByProductWarehouse(
+          releaseRows.map((row) => String(row.supply_item_id))
+        );
+        for (const row of releaseRows) {
+          const itemId = String(row.supply_item_id);
+          const cell = nonKitPlan?.byItem?.get(itemId);
+          const home = resolveFboDeductionWarehouseIdForRow(
+            profileDeductionWh,
+            row.deduction_warehouse_id
+          );
+          if (home == null) continue;
+          for (const net of netsByItem.get(itemId) || []) {
+            if (Number(net.productId) !== pid || net.net <= 0) continue;
+            if (net.warehouseId === home) continue;
+            await applyFboReserveDelta({
+              productId: pid,
+              warehouseId: net.warehouseId,
+              supplyId: row.fbo_supply_id,
+              supplyItemId: row.supply_item_id,
+              delta: -net.net,
+              reason: fboReserveReason('rebalance', row.fbo_supply_id, row.external_shipment_number),
+              extraMeta: unreserveMeta,
+            }).catch((err) => logFboReserveFailure(`fbo foreign reserve item ${itemId}`, err));
+          }
+          if (!cell || home == null) continue;
+          const adj = adjustFboReserveSplit(
+            { onHand: cell.currentOnHand, incoming: cell.currentIncoming },
+            { onHand: cell.onHand, incoming: cell.incoming }
+          );
+          const release = adj.releaseOnHand + adj.releaseIncoming;
+          if (release < 1) continue;
+          await applyFboReserveDelta({
+            productId: pid,
+            warehouseId: home,
+            supplyId: row.fbo_supply_id,
+            supplyItemId: row.supply_item_id,
+            delta: -release,
+            fromOnHand: adj.releaseOnHand,
+            fromIncoming: adj.releaseIncoming,
+            reason: fboReserveReason('rebalance', row.fbo_supply_id, row.external_shipment_number),
+            extraMeta: unreserveMeta,
+          }).catch((err) => logFboReserveFailure(`fbo release item ${itemId}`, err));
+        }
+        nonKitPlan = await planNonKitFboQueue(pid, queue, profileDeductionWh).catch((err) => {
+          logFboReserveFailure(`non-kit replan product ${pid}`, err);
+          return nonKitPlan;
+        });
         const byItem = nonKitPlan?.byItem instanceof Map ? nonKitPlan.byItem : null;
         const freeByWarehouse =
           nonKitPlan?.freeByWarehouse instanceof Map ? nonKitPlan.freeByWarehouse : new Map();

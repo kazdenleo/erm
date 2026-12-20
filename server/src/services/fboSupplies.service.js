@@ -68,6 +68,16 @@ function schedulePostTerminalStockSideEffects(productIds, { profileId, warehouse
         console.warn('[FboSupplies] deferred MP sync:', e?.message || e);
       }
       try {
+        const { default: fboReserve } = await import('./fboSupplyReserve.service.js');
+        for (const pid of ids) {
+          await fboReserve
+            .onSupplyStockEvent(pid, warehouseId ?? null, { profileId, immediate: true })
+            .catch(() => {});
+        }
+      } catch (e) {
+        console.warn('[FboSupplies] deferred FBO rebalance:', e?.message || e);
+      }
+      try {
         const { default: ordersService } = await import('./orders.service.js');
         for (const pid of ids) {
           await ordersService
@@ -80,16 +90,6 @@ function schedulePostTerminalStockSideEffects(productIds, { profileId, warehouse
         }
       } catch (e) {
         console.warn('[FboSupplies] deferred order reserves:', e?.message || e);
-      }
-      try {
-        const { default: fboReserve } = await import('./fboSupplyReserve.service.js');
-        for (const pid of ids) {
-          await fboReserve
-            .onSupplyStockEvent(pid, warehouseId ?? null, { profileId })
-            .catch(() => {});
-        }
-      } catch (e) {
-        console.warn('[FboSupplies] deferred FBO rebalance:', e?.message || e);
       }
     })().catch((e) => {
       console.warn('[FboSupplies] deferred terminal side effects:', e?.message || e);

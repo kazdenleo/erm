@@ -1435,12 +1435,52 @@ class OrdersService {
     if (!Number.isFinite(pid) || pid < 1) return { released: 0, ordersTouched: 0 };
 
     const { getProductSupplySnapshotWithClient } = await import('./sellableQuantity.service.js');
-    const snap = await getProductSupplySnapshotWithClient(null, pid);
-    const supplyCap = snap.supplyCap;
-    const journalReserved = snap.reserved;
-    let excess = journalReserved - supplyCap;
-    if (excess <= 0) return { released: 0, ordersTouched: 0 };
+    const whR = await query(
+      `SELECT warehouse_id FROM (
+         SELECT warehouse_id FROM product_warehouse_stock WHERE product_id = $1
+         UNION
+         SELECT warehouse_id FROM stock_movements
+         WHERE product_id = $1
+           AND type IN ('reserve', 'unreserve')
+           AND warehouse_id IS NOT NULL
+       ) w
+       WHERE warehouse_id IS NOT NULL
+       ORDER BY warehouse_id`,
+      [pid]
+    );
+    const warehouseIds = (whR.rows || [])
+      .map((row) => Number(row.warehouse_id))
+      .filter((id) => Number.isFinite(id) && id > 0);
+    const scopes = warehouseIds.length ? warehouseIds : [null];
 
+    let released = 0;
+    let ordersTouched = 0;
+    for (const warehouseId of scopes) {
+      const snap = await getProductSupplySnapshotWithClient(
+        null,
+        pid,
+        warehouseId != null ? { warehouseId } : {}
+      );
+      const supplyCap = snap.supplyCap;
+      const journalReserved = snap.reserved;
+      let excess = journalReserved - supplyCap;
+      if (excess <= 0) continue;
+      const part = await this._trimOrderReservesForExcess(pid, excess, {
+        reason,
+        meta,
+        warehouseId,
+      });
+      released += part.released;
+      ordersTouched += part.ordersTouched;
+    }
+    return { released, ordersTouched };
+  }
+
+  async _trimOrderReservesForExcess(pid, excessStart, { reason = null, meta = {}, warehouseId = null } = {}) {
+    let excess = Math.max(0, Math.floor(Number(excessStart) || 0));
+    if (excess <= 0) return { released: 0, ordersTouched: 0 };
+    const whId = Number(warehouseId);
+    const scoped = Number.isFinite(whId) && whId > 0;
     const ordRes = await query(
       `WITH nets AS (
          SELECT (sm.meta->>'order_id')::bigint AS oid,
@@ -1450,6 +1490,7 @@ class OrdersService {
            AND sm.type IN ('reserve', 'unreserve')
            AND sm.meta ? 'order_id'
            AND (sm.meta->>'order_id') ~ '^[0-9]+$'
+           AND ($2::bigint IS NULL OR sm.warehouse_id = $2)
          GROUP BY (sm.meta->>'order_id')::bigint
        ),
        linked_open AS (
@@ -1483,7 +1524,7 @@ class OrdersService {
          END ASC,
          o.created_at DESC NULLS LAST,
          o.id DESC`,
-      [pid]
+      [pid, scoped ? whId : null]
     );
 
     let released = 0;
@@ -1504,6 +1545,7 @@ class OrdersService {
         orderId: orderIdStr,
         trim_excess: true,
         marketplace: orow.marketplace ?? null,
+        ...(scoped ? { warehouse_id: whId } : {}),
         ...meta
       };
       const unreserveFn = (prodId, qty, _oidLabel, extraMeta = {}) =>
