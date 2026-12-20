@@ -337,6 +337,7 @@ function collectSearchHaystack(row, extra = null) {
   const values = [
     row?.productName,
     row?.sku,
+    row?.supplySku,
     row?.barcode,
     extra?.name,
     extra?.sku,

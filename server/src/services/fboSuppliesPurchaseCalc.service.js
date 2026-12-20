@@ -176,6 +176,7 @@ function ensureProductRow(rowMap, key, init) {
       supplyItemIds: [],
       productName: init.productName,
       sku: init.sku,
+      supplySku: init.supplySku || null,
       barcode: init.barcode,
       cost: init.cost,
       onHand,
@@ -247,6 +248,7 @@ function addKitLine(
     kitQty,
     kitLabel,
     kitSku,
+    kitSupplySku,
     components,
     productInfoById,
     onHandByProduct,
@@ -262,12 +264,14 @@ function addKitLine(
       kitProductId,
       productName: kitLabel,
       sku: kitSku || null,
+      supplySku: kitSupplySku || null,
       supplyQty: {},
       supplyCells: {},
       supplyItemIds: [],
     });
   }
   const header = kitHeaderMap.get(kitProductId);
+  if (!header.supplySku && kitSupplySku) header.supplySku = kitSupplySku;
   header.supplyQty[supplyId] = (Number(header.supplyQty[supplyId]) || 0) + kitQty;
   header.supplyCells[supplyId] = mergeKitHeaderCell(header.supplyCells[supplyId], {
     supplyItemId,
@@ -834,7 +838,8 @@ class FboSuppliesPurchaseCalcService {
           kitProductId: productId,
           kitQty: qty,
           kitLabel: row.product_name || kitInfo.name || row.sku || `Комплект #${productId}`,
-          kitSku: row.sku || kitInfo.sku || null,
+          kitSku: kitInfo.sku || row.sku || null,
+          kitSupplySku: row.sku || null,
           components,
           productInfoById,
           onHandByProduct,
@@ -850,7 +855,8 @@ class FboSuppliesPurchaseCalcService {
       const agg = ensureProductRow(productRowMap, key, {
         productId,
         productName: row.product_name || info?.name,
-        sku: row.sku || info?.sku,
+        sku: info?.sku || row.sku,
+        supplySku: row.sku || null,
         barcode: row.barcode,
         cost:
           productId != null
