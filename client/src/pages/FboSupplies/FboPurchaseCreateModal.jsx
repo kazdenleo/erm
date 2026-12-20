@@ -84,7 +84,6 @@ export function FboPurchaseCreateModal({
         const qty = parseDraftQty(qtyByKey[row.key]);
         const override = productOverrideByKey[row.key];
         const cost = Number(override?.cost ?? row.cost) || 0;
-        acc.onHand += Number(row.onHand) || 0;
         acc.reserved += reservedForPurchaseSupplies(row);
         acc.need += Number(row.supplyQtyTotal) || 0;
         acc.incoming += Number(row.incoming) || 0;
@@ -97,7 +96,6 @@ export function FboPurchaseCreateModal({
         return acc;
       },
       {
-        onHand: 0,
         reserved: 0,
         need: 0,
         incoming: 0,
@@ -116,6 +114,29 @@ export function FboPurchaseCreateModal({
     return rows.filter((row) => rowMatchesPurchaseSearch(row, q, productOverrideByKey[row.key]));
   }, [rows, search, productOverrideByKey]);
 
+  const markSkuCopied = (rowKey) => {
+    if (copiedSkuTimerRef.current) clearTimeout(copiedSkuTimerRef.current);
+    setCopiedSkuKey(rowKey);
+    copiedSkuTimerRef.current = setTimeout(() => {
+      setCopiedSkuKey(null);
+      copiedSkuTimerRef.current = null;
+    }, 1200);
+  };
+
+  const fillPurchasedAndCopyNextSku = async (rowKey, suggested) => {
+    onQtyChange(rowKey, String(suggested));
+    const idx = visibleRows.findIndex((row) => row.key === rowKey);
+    if (idx < 0) return;
+    for (let i = idx + 1; i < visibleRows.length; i += 1) {
+      const next = visibleRows[i];
+      const nextSku = String(productOverrideByKey[next.key]?.sku || next.sku || '').trim();
+      if (!nextSku) continue;
+      const ok = await copyTextToClipboard(nextSku);
+      if (ok) markSkuCopied(next.key);
+      return;
+    }
+  };
+
   const destWarehouses = (warehouses || []).filter((w) => w.type === 'warehouse' && !w.supplierId);
   const searchActive = Boolean(String(search || '').trim());
 
@@ -124,20 +145,9 @@ export function FboPurchaseCreateModal({
       isOpen={isOpen}
       onClose={() => !saving && onClose()}
       title="Предпросмотр закупки"
-      size="xl"
+      size="full"
     >
-      <p className="text-muted small" style={{ marginTop: 0 }}>
-        «К закупке» — сколько нужно по расчёту. «Закуплено» сначала 0: укажите, сколько купили.
-        Стрелка подставляет в «Закуплено» число из «К закупке». Строки, где эти количества
-        различаются, отмечены. Одинаковые товары схлопнуты в одну строку; позиции с 0 к закупке —
-        внизу. В документ попадут только строки с «Закуплено» больше нуля. Если купили меньше
-        расчёта, после сохранения в предварительном расчёте будут отмечены поставки, которые
-        нужно поправить.
-        {orderSend
-          ? ' «Создать закупку» не отправляет заказ поставщику. «Отправить поставщику» создаёт закупку и сразу передаёт её в API.'
-          : ''}
-      </p>
-
+      <div className="fbo-pc-preview">
       <ToastOnly message={error} />
 
       <div className="fbo-pc-preview-toolbar">
@@ -163,23 +173,17 @@ export function FboPurchaseCreateModal({
             <tr>
               <th>Товар</th>
               <th>Артикул</th>
-              <th
-                className="text-end"
-                title="Свободный остаток на складе FBO (наличие минус весь резерв)"
-              >
-                Доступно
-              </th>
-              <th
-                className="text-end"
-                title="Резерв по поставкам этой строки, не весь резерв артикула. В «Доступно» не входит."
-              >
-                Резерв
-              </th>
               <th className="text-end" title="Сумма по выбранным поставкам FBO">
-                Нужно для поставок
+                В поставку
               </th>
               <th className="text-end" title="Открытые закупки на склад FBO (в пути)">
                 В пути
+              </th>
+              <th
+                className="text-end"
+                title="Резерв по поставкам этой строки, не весь резерв артикула"
+              >
+                Резерв
               </th>
               <th className="text-end" title="Сколько нужно купить по расчёту">
                 К закупке
@@ -193,13 +197,13 @@ export function FboPurchaseCreateModal({
           <tbody>
             {rows.length === 0 ? (
               <tr>
-                <td colSpan={9} className="text-center text-muted">
+                <td colSpan={8} className="text-center text-muted">
                   Нет выбранных позиций
                 </td>
               </tr>
             ) : visibleRows.length === 0 ? (
               <tr>
-                <td colSpan={9} className="text-center text-muted">
+                <td colSpan={8} className="text-center text-muted">
                   Ничего не найдено
                 </td>
               </tr>
@@ -259,12 +263,7 @@ export function FboPurchaseCreateModal({
                           onClick={async () => {
                             const ok = await copyTextToClipboard(displaySku);
                             if (!ok) return;
-                            if (copiedSkuTimerRef.current) clearTimeout(copiedSkuTimerRef.current);
-                            setCopiedSkuKey(row.key);
-                            copiedSkuTimerRef.current = setTimeout(() => {
-                              setCopiedSkuKey(null);
-                              copiedSkuTimerRef.current = null;
-                            }, 1200);
+                            markSkuCopied(row.key);
                           }}
                         >
                           {copiedSkuKey === row.key ? 'Скопировано' : displaySku}
@@ -273,10 +272,9 @@ export function FboPurchaseCreateModal({
                         '—'
                       )}
                     </td>
-                    <td className="text-end">{row.onHand ?? 0}</td>
-                    <td className="text-end">{reservedForPurchaseSupplies(row)}</td>
                     <td className="text-end">{row.supplyQtyTotal ?? 0}</td>
                     <td className="text-end">{row.incoming ?? 0}</td>
+                    <td className="text-end">{reservedForPurchaseSupplies(row)}</td>
                     <td className="text-end">
                       <div className="fbo-pc-preview-need">
                         <strong>{suggested}</strong>
@@ -284,9 +282,9 @@ export function FboPurchaseCreateModal({
                           type="button"
                           className="fbo-pc-preview-fill"
                           disabled={saving || !mismatch}
-                          title={`Подставить ${suggested} в «Закуплено»`}
-                          aria-label={`Подставить ${suggested} в закуплено для ${displaySku || displayName}`}
-                          onClick={() => onQtyChange(row.key, String(suggested))}
+                          title={`Подставить ${suggested} в «Закуплено» и скопировать следующий артикул`}
+                          aria-label={`Подставить ${suggested} в закуплено для ${displaySku || displayName} и скопировать следующий артикул`}
+                          onClick={() => fillPurchasedAndCopyNextSku(row.key, suggested)}
                         >
                           <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
                             <path
@@ -374,10 +372,9 @@ export function FboPurchaseCreateModal({
               <th colSpan={2} className="text-end">
                 Итого
               </th>
-              <th className="text-end">{totals.onHand}</th>
-              <th className="text-end">{totals.reserved}</th>
               <th className="text-end">{totals.need}</th>
               <th className="text-end">{totals.incoming}</th>
+              <th className="text-end">{totals.reserved}</th>
               <th className="text-end">{totals.toPurchase}</th>
               <th className="text-end fbo-pc-preview-bought">
                 <strong>{totals.purchased}</strong>
@@ -461,7 +458,7 @@ export function FboPurchaseCreateModal({
         ) : null}
       </div>
 
-      <div className="d-flex justify-content-between align-items-center gap-2 flex-wrap">
+      <div className="fbo-pc-preview-actions d-flex justify-content-between align-items-center gap-2 flex-wrap">
         <div className="text-muted small">
           Позиций: {totals.lines} · Закуплено: <strong>{totals.purchased}</strong> шт.
           {totals.costSum > 0 ? <> · {fmtMoney(totals.costSum)}</> : null}
@@ -510,6 +507,7 @@ export function FboPurchaseCreateModal({
             </Button>
           ) : null}
         </div>
+      </div>
       </div>
     </Modal>
   );
