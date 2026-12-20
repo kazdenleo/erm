@@ -102,7 +102,7 @@ function sortSessionPurchaseRows(rows) {
   return out;
 }
 
-function applyRowState(calc, rowStateMaps) {
+export function applyRowState(calc, rowStateMaps) {
   const isPurchasable = (row) => row.rowType !== 'kit' && !row.isKitHeader;
   const byKey = rowStateMaps?.byKey || rowStateMaps || new Map();
   const byProductId = rowStateMaps?.byProductId || new Map();
@@ -150,11 +150,9 @@ function applyRowState(calc, rowStateMaps) {
     })
   );
 
-  const marked = markKitHeadersSupplyFix(rows, isPurchasable);
-  rows.length = 0;
-  rows.push(...marked);
+  const markedRows = markKitHeadersSupplyFix(rows, isPurchasable);
 
-  const purchasableRows = rows.filter(isPurchasable);
+  const purchasableRows = markedRows.filter(isPurchasable);
   const totals = purchasableRows.reduce(
     (acc, r) => {
       acc.toPurchaseQty += r.remainingToPurchase || 0;
@@ -176,7 +174,7 @@ function applyRowState(calc, rowStateMaps) {
 
   return {
     ...calc,
-    rows,
+    rows: markedRows,
     totals,
     allComplete,
     pendingPositions: pendingRows.length,
