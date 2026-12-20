@@ -26,6 +26,10 @@ function parseDraftQty(raw) {
   return Math.min(99999, n);
 }
 
+function previewQtyMismatch(suggested, qty) {
+  return (Number(suggested) || 0) !== (Number(qty) || 0);
+}
+
 export function FboPurchaseCreateModal({
   isOpen,
   saving,
@@ -123,10 +127,12 @@ export function FboPurchaseCreateModal({
       size="xl"
     >
       <p className="text-muted small" style={{ marginTop: 0 }}>
-        «К закупке» — сколько нужно по расчёту. В «Закуплено» укажите, сколько купили. Одинаковые
-        товары схлопнуты в одну строку; позиции с 0 к закупке — внизу. В документ попадут только
-        строки с «Закуплено» больше нуля. Если купили меньше расчёта, после сохранения в
-        предварительном расчёте будут отмечены поставки, которые нужно поправить.
+        «К закупке» — сколько нужно по расчёту. «Закуплено» сначала 0: укажите, сколько купили.
+        Стрелка подставляет в «Закуплено» число из «К закупке». Строки, где эти количества
+        различаются, отмечены. Одинаковые товары схлопнуты в одну строку; позиции с 0 к закупке —
+        внизу. В документ попадут только строки с «Закуплено» больше нуля. Если купили меньше
+        расчёта, после сохранения в предварительном расчёте будут отмечены поставки, которые
+        нужно поправить.
         {orderSend
           ? ' «Создать закупку» не отправляет заказ поставщику. «Отправить поставщику» создаёт закупку и сразу передаёт её в API.'
           : ''}
@@ -207,8 +213,12 @@ export function FboPurchaseCreateModal({
                 const displayName = override?.name || getPurchaseRowDisplayName(row);
                 const displaySku = override?.sku || row.sku || '—';
                 const lineCost = Number(override?.cost ?? row.cost) || 0;
+                const mismatch = previewQtyMismatch(suggested, qty);
                 return (
-                  <tr key={row.key}>
+                  <tr
+                    key={row.key}
+                    className={mismatch ? 'fbo-pc-preview-row-mismatch' : undefined}
+                  >
                     <td className="fbo-pc-preview-name">
                       <div className={row.rowType === 'component' ? 'fbo-pc-kit-component-name' : 'fbo-pc-plain-name'}>
                         {row.rowType === 'component' ? (
@@ -268,7 +278,28 @@ export function FboPurchaseCreateModal({
                     <td className="text-end">{row.supplyQtyTotal ?? 0}</td>
                     <td className="text-end">{row.incoming ?? 0}</td>
                     <td className="text-end">
-                      <strong>{suggested}</strong>
+                      <div className="fbo-pc-preview-need">
+                        <strong>{suggested}</strong>
+                        <button
+                          type="button"
+                          className="fbo-pc-preview-fill"
+                          disabled={saving || !mismatch}
+                          title={`Подставить ${suggested} в «Закуплено»`}
+                          aria-label={`Подставить ${suggested} в закуплено для ${displaySku || displayName}`}
+                          onClick={() => onQtyChange(row.key, String(suggested))}
+                        >
+                          <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+                            <path
+                              d="M3 8h8.2M8.2 4.5 12.5 8 8.2 11.5"
+                              fill="none"
+                              stroke="currentColor"
+                              strokeWidth="1.8"
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                            />
+                          </svg>
+                        </button>
+                      </div>
                     </td>
                     <td className="text-end fbo-pc-preview-bought">
                       <input
@@ -276,11 +307,22 @@ export function FboPurchaseCreateModal({
                         min={0}
                         max={99999}
                         step={1}
-                        className="form-control form-control-sm fbo-pc-preview-qty"
+                        className={[
+                          'form-control form-control-sm fbo-pc-preview-qty',
+                          mismatch ? 'is-mismatch' : '',
+                        ]
+                          .filter(Boolean)
+                          .join(' ')}
                         value={qtyRaw}
                         disabled={saving}
                         aria-label={`Закуплено ${displaySku || displayName}`}
-                        title={suggested > 0 ? `По расчёту: ${suggested} шт.` : undefined}
+                        title={
+                          mismatch
+                            ? `Не совпадает с расчётом: к закупке ${suggested} шт.`
+                            : suggested > 0
+                              ? `По расчёту: ${suggested} шт.`
+                              : undefined
+                        }
                         onChange={(e) => {
                           const v = e.target.value;
                           if (v === '') {
@@ -296,8 +338,13 @@ export function FboPurchaseCreateModal({
                         <div className="text-muted small">{fmtMoney(qty * lineCost)}</div>
                       ) : null}
                       {suggested > qty ? (
-                        <div className="text-muted small">
-                          в поставках не закроется: {suggested - qty}
+                        <div className="fbo-pc-preview-mismatch-note">
+                          не хватает {suggested - qty}
+                        </div>
+                      ) : null}
+                      {qty > suggested ? (
+                        <div className="fbo-pc-preview-mismatch-note">
+                          больше на {qty - suggested}
                         </div>
                       ) : null}
                     </td>
@@ -424,19 +471,29 @@ export function FboPurchaseCreateModal({
           <Button variant="secondary" onClick={onClose} disabled={saving}>
             Отмена
           </Button>
+          {totals.lines === 0 ? (
+            <Button
+              variant="secondary"
+              onClick={() => {
+                setPendingMode('create');
+                onConfirm('create');
+              }}
+              disabled={saving || rows.length === 0}
+            >
+              {saving && pendingMode === 'create' ? 'Сохранение…' : 'Отметить, что не купили'}
+            </Button>
+          ) : null}
           <Button
             variant={orderSend ? 'secondary' : 'primary'}
             onClick={() => {
               setPendingMode('create');
               onConfirm('create');
             }}
-            disabled={saving || (totals.lines === 0 && rows.length === 0)}
+            disabled={saving || totals.lines === 0}
           >
             {saving && pendingMode === 'create'
               ? 'Создание…'
-              : totals.lines === 0
-                ? 'Отметить, что не купили'
-                : `Создать закупку (${totals.purchased} шт.)`}
+              : `Создать закупку (${totals.purchased} шт.)`}
           </Button>
           {orderSend ? (
             <Button

@@ -2662,8 +2662,59 @@
   text-align: right;
 }
 
+.fbo-pc-preview-need {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.fbo-pc-preview-fill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  background: #fff;
+  color: #0f766e;
+  cursor: pointer;
+}
+
+.fbo-pc-preview-fill:hover:not(:disabled) {
+  border-color: #0f766e;
+  background: #f0fdfa;
+}
+
+.fbo-pc-preview-fill:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
 .fbo-pc-preview-table .fbo-pc-preview-bought {
   background: #f8fafc;
+}
+
+.fbo-pc-preview-table tr.fbo-pc-preview-row-mismatch td {
+  background: #fff7ed;
+}
+
+.fbo-pc-preview-table tr.fbo-pc-preview-row-mismatch .fbo-pc-preview-bought {
+  background: #ffedd5;
+}
+
+.fbo-pc-preview-qty.is-mismatch {
+  border-color: #ea580c;
+  background: #fff;
+}
+
+.fbo-pc-preview-mismatch-note {
+  color: #c2410c;
+  font-size: 12px;
+  line-height: 1.3;
+  margin-top: 2px;
 }
 
 .fbo-pc-preview-fields {

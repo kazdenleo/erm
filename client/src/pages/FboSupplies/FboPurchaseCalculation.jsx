@@ -734,7 +734,7 @@ export function FboPurchaseCalculation() {
     }
     const draft = {};
     for (const row of collapsed) {
-      draft[row.key] = String(Math.max(0, Number(row.remainingToPurchase) || 0));
+      draft[row.key] = '0';
     }
     setPurchaseDraftQty(draft);
     setPurchaseProductOverrideByKey({});
