@@ -10,6 +10,7 @@ import {
   fboReserveStatusRank,
   freePoolsReturningQueueNet,
   simulateKitReserveFromPools,
+  splitShownKitReserve,
 } from '../src/services/fboSupplyReserve.service.js';
 
 test('allocateKitReservePriority: whole first, then components', () => {
@@ -134,4 +135,53 @@ test('adjustFboReserveSplit: двигает только разницу, общ�
     adjustFboReserveSplit({ onHand: 0, incoming: 0 }, { onHand: 4, incoming: 8 }),
     { releaseOnHand: 0, releaseIncoming: 0, addOnHand: 4, addIncoming: 8 }
   );
+});
+
+test('splitShownKitReserve: резерв комплектующих без остатка не считается наличием', () => {
+  const components = [
+    { component_product_id: 1, quantity: 1 },
+    { component_product_id: 2, quantity: 1 },
+  ];
+  const shown = splitShownKitReserve({
+    wholeReserved: 0,
+    componentReserved: 1,
+    wholePhysicalLeft: { value: 8 },
+    wholeIncomingLeft: { value: 0 },
+    components,
+    componentPhysicalLeft: new Map([
+      [1, 0],
+      [2, 0],
+    ]),
+    componentFreePools: new Map([
+      [1, 0],
+      [2, 0],
+    ]),
+    componentIncomingPools: new Map([
+      [1, 0],
+      [2, 0],
+    ]),
+  });
+  assert.deepEqual(shown, { reservedFromStock: 0, reservedFromIncoming: 0 });
+});
+
+test('splitShownKitReserve: резерв целого комплекта закрывается остатком SKU', () => {
+  const wholePhysicalLeft = { value: 8 };
+  const shown = splitShownKitReserve({
+    wholeReserved: 3,
+    componentReserved: 0,
+    wholePhysicalLeft,
+    wholeIncomingLeft: { value: 0 },
+    components: [
+      { component_product_id: 1, quantity: 1 },
+      { component_product_id: 2, quantity: 1 },
+    ],
+    componentPhysicalLeft: new Map([
+      [1, 0],
+      [2, 0],
+    ]),
+    componentFreePools: new Map(),
+    componentIncomingPools: new Map(),
+  });
+  assert.deepEqual(shown, { reservedFromStock: 3, reservedFromIncoming: 0 });
+  assert.equal(wholePhysicalLeft.value, 5);
 });

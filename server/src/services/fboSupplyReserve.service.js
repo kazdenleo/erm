@@ -1826,6 +1826,76 @@ async function planKitQueueDesiredUnits(pid, queue, profileDeductionWh) {
   };
 }
 
+/**
+ * Делит уже записанный резерв комплекта на «нал» и «путь».
+ * Целый комплект закрывается остатком SKU комплекта, сборка — комплектующими.
+ * Пулы уменьшаются, чтобы следующая строка очереди не получила те же штуки.
+ */
+export function splitShownKitReserve({
+  wholeReserved = 0,
+  componentReserved = 0,
+  wholePhysicalLeft = null,
+  wholeIncomingLeft = null,
+  components = [],
+  componentPhysicalLeft = new Map(),
+  componentFreePools = new Map(),
+  componentIncomingPools = new Map(),
+} = {}) {
+  const wholeNeed = Math.max(0, Math.floor(Number(wholeReserved) || 0));
+  const compNeed = Math.max(0, Math.floor(Number(componentReserved) || 0));
+
+  const wholePhys = Math.max(0, Math.floor(Number(wholePhysicalLeft?.value) || 0));
+  const wholeFromStock = Math.min(wholeNeed, wholePhys);
+  if (wholePhysicalLeft) wholePhysicalLeft.value = wholePhys - wholeFromStock;
+
+  const wholeInc = Math.max(0, Math.floor(Number(wholeIncomingLeft?.value) || 0));
+  const wholeFromPath = Math.min(wholeNeed - wholeFromStock, wholeInc);
+  if (wholeIncomingLeft) wholeIncomingLeft.value = wholeInc - wholeFromPath;
+
+  let compFromStock = 0;
+  let compFromPath = 0;
+  if (compNeed > 0 && components.length) {
+    const creditedFree = new Map();
+    const mixed = new Map();
+    for (const c of components) {
+      const cid = Number(c.component_product_id);
+      if (!Number.isFinite(cid) || cid < 1) continue;
+      const per = Math.max(1, Math.floor(Number(c.quantity) || 1));
+      const phys = Math.max(0, Number(componentPhysicalLeft.get(cid)) || 0);
+      const credit = Math.min(compNeed * per, phys);
+      const free = Math.min(phys, (Number(componentFreePools.get(cid)) || 0) + credit);
+      creditedFree.set(cid, free);
+      mixed.set(cid, free + (Number(componentIncomingPools.get(cid)) || 0));
+      componentPhysicalLeft.set(cid, phys - credit);
+    }
+    const canFree = computeAssemblableFromComponentPoolMap(components, creditedFree);
+    const canMixed = computeAssemblableFromComponentPoolMap(components, mixed);
+    compFromStock = Math.min(compNeed, canFree);
+    compFromPath = Math.min(compNeed - compFromStock, Math.max(0, canMixed - canFree));
+    if (compFromPath > 0) {
+      takeKitsCoveredByIncomingWithStock(
+        components,
+        new Map(componentFreePools),
+        componentIncomingPools,
+        compFromPath
+      );
+    }
+  }
+
+  let reservedFromStock = wholeFromStock + compFromStock;
+  let reservedFromIncoming = wholeFromPath + compFromPath;
+  const covered = wholeNeed + compNeed;
+  const uncovered = Math.max(0, covered - reservedFromStock - reservedFromIncoming);
+  const directLeft = Math.max(0, Math.floor(Number(wholeIncomingLeft?.value) || 0));
+  const fromDirect = Math.min(uncovered, directLeft);
+  if (fromDirect > 0) {
+    if (wholeIncomingLeft) wholeIncomingLeft.value = directLeft - fromDirect;
+    reservedFromIncoming += fromDirect;
+  }
+
+  return { reservedFromStock, reservedFromIncoming };
+}
+
 function kitUnitsHeldOnNets(kitId, components, nets) {
   const whole = (nets || [])
     .filter((n) => Number(n.productId) === Number(kitId))
@@ -1908,6 +1978,11 @@ async function fboQueueAllocationAlreadyMatches(pid, queue, isKit, profileDeduct
     for (const row of queue) {
       const id = String(row.supply_item_id);
       if ((plan.desired.get(id) || 0) !== (plan.current.get(id) || 0)) return false;
+      const held = kitUnitsHeldOnNets(pid, plan.components, plan.netsByItem.get(id) || []);
+      const alloc = plan.allocByItem.get(id) || {};
+      const wantWhole = Math.max(0, Math.floor(Number(alloc.fromWhole) || 0));
+      const wantComp = Math.max(0, Math.floor(Number(alloc.fromComponents) || 0));
+      if (held.whole !== wantWhole || held.compKits !== wantComp) return false;
     }
     const metaIncoming = await incomingMetaByProductForItems(
       plan.poolPids,
@@ -2227,7 +2302,7 @@ class FboSupplyReserveService {
    * Деление «нал / путь» — по текущему наличию и открытым закупкам, не по старой meta.
    * @returns {Map<string, { reservedFromStock: number, reservedFromIncoming: number }>}
    */
-  async _computeReserveBreakdownByItem(productIds, { profileId } = {}) {
+  async _computeReserveBreakdownByItem(productIds, { profileId, scheduleIncomingBackfill = true } = {}) {
     const breakdown = new Map();
     const uniquePids = [...new Set((productIds || []).map((id) => Number(id)).filter((id) => id > 0))];
     if (!uniquePids.length) return breakdown;
@@ -2285,6 +2360,17 @@ class FboSupplyReserveService {
       }
     }
     const kitReservedByItem = await batchGetReservedKitUnitsForFboItems(kitQueueEntries);
+    const kitNetsByItem = await batchGetFboItemReserveNetByProductWarehouse(
+      kitQueueEntries.map((entry) => entry.fboSupplyItemId)
+    );
+    const kitOnHandByProductWh = await batchGetWarehouseOnHand(kitIds, fboIncomingWhs);
+    const kitPhysicalLeft = new Map();
+    for (const kitId of kitIds) {
+      const byWh = kitOnHandByProductWh.get(kitId) || new Map();
+      let physical = 0;
+      for (const qty of byWh.values()) physical += Math.max(0, Number(qty) || 0);
+      kitPhysicalLeft.set(kitId, physical);
+    }
     const incomingBackfillProducts = new Set();
     const profileDeductionWh = await getProfileFboDeductionWarehouseId(profileId);
     const labelWarehouses = new Set();
@@ -2361,47 +2447,26 @@ class FboSupplyReserveService {
 
         if (isKit) {
           const covered = kitReservedByItem.get(itemId) || 0;
-          const creditedFree = new Map();
-          const mixed = new Map();
-          for (const c of components) {
-            const cid = Number(c.component_product_id);
-            if (!Number.isFinite(cid) || cid < 1) continue;
-            const per = Math.max(1, Math.floor(Number(c.quantity) || 1));
-            const phys = componentPhysicalLeft.get(cid) || 0;
-            const credit = Math.min(covered * per, phys);
-            const free = Math.min(
-              phys,
-              (componentFreePools.get(cid) || 0) + credit
-            );
-            creditedFree.set(cid, free);
-            mixed.set(cid, free + (componentIncomingPools.get(cid) || 0));
-            componentPhysicalLeft.set(cid, phys - credit);
-          }
-          const canFree = components.length
-            ? computeAssemblableFromComponentPoolMap(components, creditedFree)
-            : 0;
-          const canMixed = components.length
-            ? computeAssemblableFromComponentPoolMap(components, mixed)
-            : 0;
-          const fromStock = Math.min(covered, canFree);
-          let fromPath = Math.min(covered - fromStock, Math.max(0, canMixed - canFree));
-          const directLeft = directIncomingPools.get(productId) || 0;
-          const fromDirect = Math.min(covered - fromStock - fromPath, directLeft);
-          if (fromDirect > 0) {
-            directIncomingPools.set(productId, directLeft - fromDirect);
-            fromPath += fromDirect;
-          }
-          if (fromPath > 0 && components.length) {
-            takeKitsCoveredByIncomingWithStock(
-              components,
-              new Map(componentFreePools),
-              componentIncomingPools,
-              fromPath
-            );
-          }
+          const held = kitUnitsHeldOnNets(productId, components, kitNetsByItem.get(itemId) || []);
+          const wholeReserved = Math.min(covered, held.whole);
+          const componentReserved = Math.max(0, covered - wholeReserved);
+          const wholePhysicalLeft = { value: kitPhysicalLeft.get(productId) || 0 };
+          const wholeIncomingLeft = { value: directIncomingPools.get(productId) || 0 };
+          const shownKit = splitShownKitReserve({
+            wholeReserved,
+            componentReserved,
+            wholePhysicalLeft,
+            wholeIncomingLeft,
+            components,
+            componentPhysicalLeft,
+            componentFreePools,
+            componentIncomingPools,
+          });
+          kitPhysicalLeft.set(productId, wholePhysicalLeft.value);
+          directIncomingPools.set(productId, wholeIncomingLeft.value);
           breakdown.set(itemId, {
-            reservedFromStock: fromStock,
-            reservedFromIncoming: fromPath,
+            reservedFromStock: shownKit.reservedFromStock,
+            reservedFromIncoming: shownKit.reservedFromIncoming,
           });
           if (qty > covered) {
             const still = qty - covered;
@@ -2431,8 +2496,10 @@ class FboSupplyReserveService {
         }
       }
     }
-    for (const productId of incomingBackfillProducts) {
-      scheduleFboIncomingBackfill(productId, profileId);
+    if (scheduleIncomingBackfill !== false) {
+      for (const productId of incomingBackfillProducts) {
+        scheduleFboIncomingBackfill(productId, profileId);
+      }
     }
     return breakdown;
   }
@@ -2621,51 +2688,12 @@ class FboSupplyReserveService {
       ),
     ];
 
-    const sourceWarehouseIds = await getFboSourceWarehouseIds(profileId);
-    const kitFlags = await batchIsKitProductIds(productIds);
-    const kitIdsForIncoming = productIds.filter((id) => kitFlags.get(id) === true);
-    const kitCompsForIncoming = await batchGetKitComponentsMap(kitIdsForIncoming);
-    const incomingLookupIds = [...productIds];
-    for (const comps of kitCompsForIncoming.values()) {
-      for (const c of comps) incomingLookupIds.push(Number(c.component_product_id));
-    }
-    const incomingByProduct = await batchGetIncomingPoolForFboProducts(incomingLookupIds, {
-      warehouseIds: sourceWarehouseIds,
+    // Тот же разбор, что в карточке: «нал» только если резерв лежит на складе списания.
+    // Открытие списка само резерв не пишет.
+    const breakdown = await this._computeReserveBreakdownByItem(productIds, {
+      profileId,
+      scheduleIncomingBackfill: false,
     });
-
-    const hasIncoming = [...incomingByProduct.values()].some((v) => (Number(v) || 0) > 0);
-
-    /** @type {Map<string, { reservedFromStock: number, reservedFromIncoming: number }>} */
-    let breakdown;
-    if (hasIncoming) {
-      // «Путь» зависит от FIFO по всем активным поставкам товара — полный разбор.
-      // Для комплектов учитываются открытые закупки комплектующих на склад FBO.
-      breakdown = await this._computeReserveBreakdownByItem(productIds, { profileId });
-    } else {
-      // Нет ожидаемых поступлений — только hard из журнала по строкам страницы.
-      const [netReservedByItem, kitReservedPage] = await Promise.all([
-        getNetReservedForFboItemsBatch(productIds),
-        batchGetReservedKitUnitsForFboItems(
-          allItems
-            .filter((it) => kitFlags.get(Number(it.productId)) === true)
-            .map((it) => ({
-              kitProductId: Number(it.productId),
-              fboSupplyItemId: it.id,
-              lineQty: it.quantity,
-            }))
-        ),
-      ]);
-      breakdown = new Map();
-      for (const it of allItems) {
-        const itemId = String(it.id);
-        const pid = Number(it.productId);
-        const reservedFromStock =
-          kitFlags.get(pid) === true
-            ? kitReservedPage.get(itemId) || 0
-            : netReservedByItem.get(itemId) || 0;
-        breakdown.set(itemId, { reservedFromStock, reservedFromIncoming: 0 });
-      }
-    }
 
     const totalsBySupply = new Map();
     for (const item of allItems) {
@@ -2802,10 +2830,39 @@ class FboSupplyReserveService {
         });
         if (plan) {
           const ordered = [...queue].sort(compareFboSupplyChronological);
+          // Сначала снимаем резерв, который склад уже не держит или который должен
+          // переехать с комплектующих на целый комплект. Иначе строка остаётся
+          // «закрытой» пустым резервом и целые комплекты на полке не занимает.
+          const netsByItem = await batchGetFboItemReserveNetByProductWarehouse(plan.itemIds);
+          for (const row of ordered) {
+            const itemId = String(row.supply_item_id);
+            const nets = (netsByItem.get(itemId) || []).map((net) => ({ ...net }));
+            const held = kitUnitsHeldOnNets(pid, plan.components, nets);
+            const alloc = plan.allocByItem.get(itemId) || {};
+            const wantWhole = Math.max(0, Math.floor(Number(alloc.fromWhole) || 0));
+            const wantComp = Math.max(0, Math.floor(Number(alloc.fromComponents) || 0));
+            if (held.whole === wantWhole && held.compKits === wantComp) continue;
+            await releaseKitReserveDownToPlan({
+              kitId: pid,
+              row,
+              components: plan.components,
+              nets,
+              extraMeta: unreserveMeta,
+              fromWhole: wantWhole,
+              fromComponents: wantComp,
+            }).catch((err) => logFboReserveFailure(`kit release item ${row.supply_item_id}`, err));
+          }
+          const heldAfterRelease = await batchGetReservedKitUnitsForFboItems(
+            ordered.map((row) => ({
+              kitProductId: pid,
+              fboSupplyItemId: row.supply_item_id,
+              lineQty: row.quantity,
+            }))
+          );
           for (const row of ordered) {
             const itemId = String(row.supply_item_id);
             const lineQty = Math.max(0, parseInt(row.quantity, 10) || 0);
-            const held = Math.max(0, Number(plan.current.get(itemId)) || 0);
+            const held = Math.max(0, Number(heldAfterRelease.get(itemId)) || 0);
             const gap = Math.max(0, lineQty - held);
             if (gap < 1) continue;
             const rowWh = resolveFboDeductionWarehouseIdForRow(
