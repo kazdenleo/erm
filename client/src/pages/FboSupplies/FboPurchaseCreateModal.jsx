@@ -85,13 +85,24 @@ export function FboPurchaseCreateModal({
         acc.need += Number(row.supplyQtyTotal) || 0;
         acc.incoming += Number(row.incoming) || 0;
         const suggested = Number(row.remainingToPurchase ?? row.toPurchase) || 0;
-        acc.toPurchase += qty;
+        acc.toPurchase += suggested;
+        acc.purchased += qty;
         acc.costSum += Math.round(qty * cost * 100) / 100;
         if (qty > 0) acc.lines += 1;
         if (suggested > qty) acc.shortfall += suggested - qty;
         return acc;
       },
-      { onHand: 0, reserved: 0, need: 0, incoming: 0, toPurchase: 0, costSum: 0, lines: 0, shortfall: 0 }
+      {
+        onHand: 0,
+        reserved: 0,
+        need: 0,
+        incoming: 0,
+        toPurchase: 0,
+        purchased: 0,
+        costSum: 0,
+        lines: 0,
+        shortfall: 0,
+      }
     );
   }, [rows, qtyByKey, productOverrideByKey]);
 
@@ -112,10 +123,10 @@ export function FboPurchaseCreateModal({
       size="xl"
     >
       <p className="text-muted small" style={{ marginTop: 0 }}>
-        Проверьте количества. Одинаковые товары схлопнуты в одну строку; позиции с 0 к закупке —
-        внизу. В документ попадут только строки с количеством больше нуля. Если поставите меньше
-        расчёта, после сохранения в предварительном расчёте будут отмечены поставки, которые нужно
-        поправить.
+        «К закупке» — сколько нужно по расчёту. В «Закуплено» укажите, сколько купили. Одинаковые
+        товары схлопнуты в одну строку; позиции с 0 к закупке — внизу. В документ попадут только
+        строки с «Закуплено» больше нуля. Если купили меньше расчёта, после сохранения в
+        предварительном расчёте будут отмечены поставки, которые нужно поправить.
         {orderSend
           ? ' «Создать закупку» не отправляет заказ поставщику. «Отправить поставщику» создаёт закупку и сразу передаёт её в API.'
           : ''}
@@ -164,20 +175,25 @@ export function FboPurchaseCreateModal({
               <th className="text-end" title="Открытые закупки на склад FBO (в пути)">
                 В пути
               </th>
-              <th className="text-end">Итого к закупке</th>
+              <th className="text-end" title="Сколько нужно купить по расчёту">
+                К закупке
+              </th>
+              <th className="text-end fbo-pc-preview-bought" title="Сколько реально купили у поставщика">
+                Закуплено
+              </th>
               <th style={{ width: 44 }} />
             </tr>
           </thead>
           <tbody>
             {rows.length === 0 ? (
               <tr>
-                <td colSpan={8} className="text-center text-muted">
+                <td colSpan={9} className="text-center text-muted">
                   Нет выбранных позиций
                 </td>
               </tr>
             ) : visibleRows.length === 0 ? (
               <tr>
-                <td colSpan={8} className="text-center text-muted">
+                <td colSpan={9} className="text-center text-muted">
                   Ничего не найдено
                 </td>
               </tr>
@@ -252,6 +268,9 @@ export function FboPurchaseCreateModal({
                     <td className="text-end">{row.supplyQtyTotal ?? 0}</td>
                     <td className="text-end">{row.incoming ?? 0}</td>
                     <td className="text-end">
+                      <strong>{suggested}</strong>
+                    </td>
+                    <td className="text-end fbo-pc-preview-bought">
                       <input
                         type="number"
                         min={0}
@@ -260,7 +279,7 @@ export function FboPurchaseCreateModal({
                         className="form-control form-control-sm fbo-pc-preview-qty"
                         value={qtyRaw}
                         disabled={saving}
-                        aria-label={`К закупке ${displaySku || displayName}`}
+                        aria-label={`Закуплено ${displaySku || displayName}`}
                         title={suggested > 0 ? `По расчёту: ${suggested} шт.` : undefined}
                         onChange={(e) => {
                           const v = e.target.value;
@@ -312,8 +331,9 @@ export function FboPurchaseCreateModal({
               <th className="text-end">{totals.reserved}</th>
               <th className="text-end">{totals.need}</th>
               <th className="text-end">{totals.incoming}</th>
-              <th className="text-end">
-                <strong>{totals.toPurchase}</strong>
+              <th className="text-end">{totals.toPurchase}</th>
+              <th className="text-end fbo-pc-preview-bought">
+                <strong>{totals.purchased}</strong>
                 <div className="text-muted small fw-normal">{fmtMoney(totals.costSum)}</div>
               </th>
               <th />
@@ -396,7 +416,7 @@ export function FboPurchaseCreateModal({
 
       <div className="d-flex justify-content-between align-items-center gap-2 flex-wrap">
         <div className="text-muted small">
-          Позиций: {totals.lines} · Всего: <strong>{totals.toPurchase}</strong> шт.
+          Позиций: {totals.lines} · Закуплено: <strong>{totals.purchased}</strong> шт.
           {totals.costSum > 0 ? <> · {fmtMoney(totals.costSum)}</> : null}
           {totals.shortfall > 0 ? <> · не закроется в поставках: {totals.shortfall} шт.</> : null}
         </div>
@@ -416,7 +436,7 @@ export function FboPurchaseCreateModal({
               ? 'Создание…'
               : totals.lines === 0
                 ? 'Отметить, что не купили'
-                : `Создать закупку (${totals.toPurchase} шт.)`}
+                : `Создать закупку (${totals.purchased} шт.)`}
           </Button>
           {orderSend ? (
             <Button
@@ -429,7 +449,7 @@ export function FboPurchaseCreateModal({
             >
               {saving && pendingMode === 'send'
                 ? 'Отправка…'
-                : `Отправить поставщику (${totals.toPurchase} шт.)`}
+                : `Отправить поставщику (${totals.purchased} шт.)`}
             </Button>
           ) : null}
         </div>

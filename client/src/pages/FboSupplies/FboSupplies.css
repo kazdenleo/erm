@@ -2662,6 +2662,10 @@
   text-align: right;
 }
 
+.fbo-pc-preview-table .fbo-pc-preview-bought {
+  background: #f8fafc;
+}
+
 .fbo-pc-preview-fields {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
