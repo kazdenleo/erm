@@ -84,12 +84,14 @@ export function FboPurchaseCreateModal({
         acc.reserved += reservedForPurchaseSupplies(row);
         acc.need += Number(row.supplyQtyTotal) || 0;
         acc.incoming += Number(row.incoming) || 0;
+        const suggested = Number(row.remainingToPurchase ?? row.toPurchase) || 0;
         acc.toPurchase += qty;
         acc.costSum += Math.round(qty * cost * 100) / 100;
         if (qty > 0) acc.lines += 1;
+        if (suggested > qty) acc.shortfall += suggested - qty;
         return acc;
       },
-      { onHand: 0, reserved: 0, need: 0, incoming: 0, toPurchase: 0, costSum: 0, lines: 0 }
+      { onHand: 0, reserved: 0, need: 0, incoming: 0, toPurchase: 0, costSum: 0, lines: 0, shortfall: 0 }
     );
   }, [rows, qtyByKey, productOverrideByKey]);
 
@@ -111,7 +113,9 @@ export function FboPurchaseCreateModal({
     >
       <p className="text-muted small" style={{ marginTop: 0 }}>
         Проверьте количества. Одинаковые товары схлопнуты в одну строку; позиции с 0 к закупке —
-        внизу. В документ попадут только строки с количеством больше нуля.
+        внизу. В документ попадут только строки с количеством больше нуля. Если поставите меньше
+        расчёта, после сохранения в предварительном расчёте будут отмечены поставки, которые нужно
+        поправить.
         {orderSend
           ? ' «Создать закупку» не отправляет заказ поставщику. «Отправить поставщику» создаёт закупку и сразу передаёт её в API.'
           : ''}
@@ -272,6 +276,11 @@ export function FboPurchaseCreateModal({
                       {qty > 0 && lineCost > 0 ? (
                         <div className="text-muted small">{fmtMoney(qty * lineCost)}</div>
                       ) : null}
+                      {suggested > qty ? (
+                        <div className="text-muted small">
+                          в поставках не закроется: {suggested - qty}
+                        </div>
+                      ) : null}
                     </td>
                     <td className="text-center">
                       {typeof onReplaceProduct === 'function' ? (
@@ -389,6 +398,7 @@ export function FboPurchaseCreateModal({
         <div className="text-muted small">
           Позиций: {totals.lines} · Всего: <strong>{totals.toPurchase}</strong> шт.
           {totals.costSum > 0 ? <> · {fmtMoney(totals.costSum)}</> : null}
+          {totals.shortfall > 0 ? <> · не закроется в поставках: {totals.shortfall} шт.</> : null}
         </div>
         <div className="d-flex gap-2 flex-wrap">
           <Button variant="secondary" onClick={onClose} disabled={saving}>
@@ -400,11 +410,13 @@ export function FboPurchaseCreateModal({
               setPendingMode('create');
               onConfirm('create');
             }}
-            disabled={saving || totals.lines === 0}
+            disabled={saving || (totals.lines === 0 && rows.length === 0)}
           >
             {saving && pendingMode === 'create'
               ? 'Создание…'
-              : `Создать закупку (${totals.toPurchase} шт.)`}
+              : totals.lines === 0
+                ? 'Отметить, что не купили'
+                : `Создать закупку (${totals.toPurchase} шт.)`}
           </Button>
           {orderSend ? (
             <Button

@@ -911,6 +911,7 @@ class FboSuppliesController {
         organizationId: body.organizationId ?? resolveOrganizationIdFromRequest(req),
         warehouseId: body.warehouseId,
         items: body.items,
+        declined: body.declined,
         note: body.note,
         maxWaitDays: body.maxWaitDays,
         userId,

@@ -112,7 +112,12 @@ function applyRowState(calc, rowStateMaps) {
     const pid = Number(row.productId);
     productRowCount.set(pid, (productRowCount.get(pid) || 0) + 1);
   }
-  const lookupCtx = { byKey, byProductId, productRowCount };
+  const lookupCtx = {
+    byKey,
+    byProductId,
+    unboughtByProductId: rowStateMaps?.unboughtByProductId || new Map(),
+    productRowCount,
+  };
 
   const rows = sortSessionPurchaseRows(
     (calc.rows || []).map((row) => {
@@ -120,12 +125,15 @@ function applyRowState(calc, rowStateMaps) {
       return {
         ...row,
         purchasedQty: 0,
+        unboughtQty: 0,
         remainingToPurchase: 0,
+        needsSupplyFix: false,
         lineCostTotal: 0,
         purchaseComplete: true,
       };
     }
     const purchasedQty = resolvePurchasedQty(row, lookupCtx);
+    const unboughtQty = resolveUnboughtQty(row, lookupCtx);
     const needQty = Math.max(0, Number(row.toPurchase) || 0);
     const remainingToPurchase = Math.max(0, needQty - purchasedQty);
     const cost = Number(row.cost) || 0;
@@ -133,12 +141,18 @@ function applyRowState(calc, rowStateMaps) {
     return {
       ...row,
       purchasedQty,
+      unboughtQty,
       remainingToPurchase,
+      needsSupplyFix: unboughtQty > 0 && remainingToPurchase > 0,
       lineCostTotal,
       purchaseComplete: needQty === 0 || remainingToPurchase === 0,
     };
     })
   );
+
+  const marked = markKitHeadersSupplyFix(rows, isPurchasable);
+  rows.length = 0;
+  rows.push(...marked);
 
   const purchasableRows = rows.filter(isPurchasable);
   const totals = purchasableRows.reduce(
@@ -158,31 +172,70 @@ function applyRowState(calc, rowStateMaps) {
   );
   const hadNeed = purchasableRows.some((r) => (Number(r.toPurchase) || 0) > 0);
   const allComplete = hadNeed && pendingRows.length === 0;
+  const supplyFixPositions = purchasableRows.filter((r) => r.needsSupplyFix).length;
 
-  return { ...calc, rows, totals, allComplete, pendingPositions: pendingRows.length };
+  return {
+    ...calc,
+    rows,
+    totals,
+    allComplete,
+    pendingPositions: pendingRows.length,
+    supplyFixPositions,
+  };
 }
 
 async function loadRowStateMap(sessionId) {
   const r = await query(
-    `SELECT row_key, product_id, purchased_qty
+    `SELECT row_key, product_id, purchased_qty, unbought_qty
      FROM fbo_purchase_calc_row_state
      WHERE session_id = $1`,
     [sessionId]
   );
   const byKey = new Map();
   const byProductId = new Map();
+  const unboughtByProductId = new Map();
   for (const row of r.rows || []) {
     const purchasedQty = Number(row.purchased_qty) || 0;
+    const unboughtQty = Number(row.unbought_qty) || 0;
     byKey.set(String(row.row_key), {
       purchasedQty,
+      unboughtQty,
       productId: row.product_id != null ? Number(row.product_id) : null,
     });
     const pid = row.product_id != null ? Number(row.product_id) : null;
     if (pid != null && pid > 0) {
       byProductId.set(pid, (byProductId.get(pid) || 0) + purchasedQty);
+      unboughtByProductId.set(pid, (unboughtByProductId.get(pid) || 0) + unboughtQty);
     }
   }
-  return { byKey, byProductId };
+  return { byKey, byProductId, unboughtByProductId };
+}
+
+function markKitHeadersSupplyFix(rows, isPurchasable) {
+  const groups = [];
+  let current = null;
+  for (const row of rows || []) {
+    if (row.rowType === 'kit' || row.isKitHeader) {
+      current = { header: row, components: [] };
+      groups.push(current);
+      continue;
+    }
+    if (row.rowType === 'component' && current) {
+      current.components.push(row);
+      continue;
+    }
+    current = null;
+  }
+  const headerKeys = new Set();
+  for (const g of groups) {
+    if (g.header && g.components.some((c) => isPurchasable(c) && c.needsSupplyFix)) {
+      headerKeys.add(g.header.key);
+    }
+  }
+  if (!headerKeys.size) return rows;
+  return rows.map((row) =>
+    headerKeys.has(row.key) ? { ...row, needsSupplyFix: true } : row
+  );
 }
 
 function resolvePurchasedQty(row, { byKey, byProductId, productRowCount }) {
@@ -200,6 +253,54 @@ function resolvePurchasedQty(row, { byKey, byProductId, productRowCount }) {
     return Math.max(0, Number(byProductId.get(pid)) || 0);
   }
   return 0;
+}
+
+function resolveUnboughtQty(row, { byKey, unboughtByProductId, productRowCount }) {
+  const direct = byKey.get(String(row.key));
+  if (direct) return Math.max(0, Number(direct.unboughtQty) || 0);
+
+  const pid = row.productId != null ? Number(row.productId) : null;
+  if (!pid || pid < 1) return 0;
+
+  const legacyKey = `p:${pid}`;
+  const legacy = byKey.get(legacyKey);
+  if (legacy) return Math.max(0, Number(legacy.unboughtQty) || 0);
+
+  if ((productRowCount.get(pid) || 0) === 1) {
+    return Math.max(0, Number(unboughtByProductId?.get(pid)) || 0);
+  }
+  return 0;
+}
+
+function normalizeDeclinedItems(declined) {
+  const out = [];
+  for (const it of Array.isArray(declined) ? declined : []) {
+    const rowKey = String(it?.rowKey ?? it?.row_key ?? '').trim();
+    const productId = parseInt(it?.productId ?? it?.product_id, 10);
+    const quantity = Math.max(0, parseInt(it?.quantity, 10) || 0);
+    if (!rowKey || !productId || Number.isNaN(productId) || quantity < 1) continue;
+    out.push({ rowKey, productId, quantity });
+  }
+  return out;
+}
+
+async function addUnboughtQty(client, sessionId, items) {
+  for (const li of items || []) {
+    const qty = Math.max(0, parseInt(li?.quantity, 10) || 0);
+    const rowKey = String(li?.rowKey || '').trim();
+    const productId = Number(li?.productId);
+    if (!rowKey || !Number.isFinite(productId) || productId < 1 || qty < 1) continue;
+    await client.query(
+      `INSERT INTO fbo_purchase_calc_row_state (session_id, row_key, product_id, purchased_qty, unbought_qty)
+       VALUES ($1, $2, $3, 0, $4)
+       ON CONFLICT (session_id, row_key)
+       DO UPDATE SET
+         product_id = COALESCE(EXCLUDED.product_id, fbo_purchase_calc_row_state.product_id),
+         unbought_qty = fbo_purchase_calc_row_state.unbought_qty + EXCLUDED.unbought_qty,
+         updated_at = CURRENT_TIMESTAMP`,
+      [sessionId, rowKey, productId, qty]
+    );
+  }
 }
 
 async function assertSessionInProfile(client, sessionId, profileId) {
@@ -491,6 +592,7 @@ class FboPurchaseCalcSessionService {
     supplyLabel,
     linkItems,
     reserveLines,
+    declined = [],
   }) {
     const byProduct = new Map();
     for (const li of linkItems) {
@@ -592,6 +694,7 @@ class FboPurchaseCalcSessionService {
       sku: li.sku || '',
       targets: reserveLines[index]?.targets || [],
     }));
+    const declinedItems = normalizeDeclinedItems(declined);
     const purchases = [];
 
     for (const ok of successful) {
@@ -696,6 +799,20 @@ class FboPurchaseCalcSessionService {
       });
     }
 
+    const leftover = remaining
+      .filter((row) => (Number(row.quantity) || 0) > 0)
+      .map((row) => ({
+        rowKey: row.rowKey,
+        productId: row.productId,
+        quantity: Number(row.quantity) || 0,
+      }));
+    if (declinedItems.length || leftover.length) {
+      await transaction(async (client) => {
+        await assertSessionInProfile(client, sid, pid);
+        await addUnboughtQty(client, sid, [...declinedItems, ...leftover]);
+      });
+    }
+
     const after = await this.getSessionView(sid, { profileId: pid });
     return {
       purchaseId: purchases[0]?.id ?? null,
@@ -720,6 +837,7 @@ class FboPurchaseCalcSessionService {
       organizationId,
       warehouseId,
       items = [],
+      declined = [],
       note,
       userId,
       profileId,
@@ -734,18 +852,19 @@ class FboPurchaseCalcSessionService {
     }
     const sid = parseInt(sessionId, 10);
     const supId = parseInt(supplierId, 10);
+    const declinedItems = normalizeDeclinedItems(declined);
     if (!sid || Number.isNaN(sid)) {
       const err = new Error('Некорректный ID сессии');
       err.statusCode = 400;
       throw err;
     }
-    if (!supId || Number.isNaN(supId)) {
-      const err = new Error('Выберите поставщика');
+    if ((!Array.isArray(items) || items.length === 0) && !declinedItems.length) {
+      const err = new Error('Выберите хотя бы одну позицию');
       err.statusCode = 400;
       throw err;
     }
-    if (!Array.isArray(items) || items.length === 0) {
-      const err = new Error('Выберите хотя бы одну позицию');
+    if ((!supId || Number.isNaN(supId)) && Array.isArray(items) && items.length > 0) {
+      const err = new Error('Выберите поставщика');
       err.statusCode = 400;
       throw err;
     }
@@ -767,6 +886,16 @@ class FboPurchaseCalcSessionService {
     }
 
     const rowByKey = new Map((view.calc.rows || []).map((r) => [r.key, r]));
+    const cappedDeclined = [];
+    for (const it of declinedItems) {
+      const row = rowByKey.get(it.rowKey);
+      if (!row) continue;
+      const remaining = Math.max(0, Number(row.remainingToPurchase) || 0);
+      const quantity = Math.min(it.quantity, remaining);
+      if (quantity > 0) cappedDeclined.push({ ...it, quantity });
+    }
+    declinedItems.length = 0;
+    declinedItems.push(...cappedDeclined);
     const purchaseLines = [];
     const linkItems = [];
     const reserveLines = [];
@@ -807,9 +936,26 @@ class FboPurchaseCalcSessionService {
     }
 
     if (!purchaseLines.length) {
-      const err = new Error('Нет валидных позиций для закупки');
-      err.statusCode = 400;
-      throw err;
+      if (!declinedItems.length) {
+        const err = new Error('Нет валидных позиций для закупки');
+        err.statusCode = 400;
+        throw err;
+      }
+      await transaction(async (client) => {
+        await assertSessionInProfile(client, sid, pid);
+        await addUnboughtQty(client, sid, declinedItems);
+        await client.query(
+          `UPDATE fbo_purchase_calc_sessions SET updated_at = CURRENT_TIMESTAMP WHERE id = $1`,
+          [sid]
+        );
+      });
+      const afterDecline = await this.getSessionView(sid, { profileId: pid });
+      return {
+        purchaseId: null,
+        session: afterDecline.session,
+        calc: afterDecline.calc,
+        purchaseLinks: afterDecline.purchaseLinks,
+      };
     }
 
     const supplyLabel = (view.session.supplyIds || []).join(', ');
@@ -836,6 +982,7 @@ class FboPurchaseCalcSessionService {
           supplyLabel,
           linkItems,
           reserveLines,
+          declined: declinedItems,
         });
       }
     }
@@ -868,6 +1015,7 @@ class FboPurchaseCalcSessionService {
           [sid, li.rowKey, li.productId, li.quantity]
         );
       }
+      await addUnboughtQty(client, sid, declinedItems);
 
       if (purchaseId) {
         await client.query(

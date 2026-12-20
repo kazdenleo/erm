@@ -2506,7 +2506,7 @@ async function reduceCalcPurchasedByProductDropInTx(client, purchaseId, droppedB
     if (sessionId) {
       await client.query(
         `DELETE FROM fbo_purchase_calc_row_state
-         WHERE session_id = $1 AND purchased_qty <= 0`,
+         WHERE session_id = $1 AND purchased_qty <= 0 AND COALESCE(unbought_qty, 0) <= 0`,
         [sessionId]
       );
     }
@@ -5894,7 +5894,7 @@ class PurchasesService {
           }
           await client.query(
             `DELETE FROM fbo_purchase_calc_row_state
-             WHERE session_id = $1 AND purchased_qty <= 0`,
+             WHERE session_id = $1 AND purchased_qty <= 0 AND COALESCE(unbought_qty, 0) <= 0`,
             [sessionId]
           );
           await client.query(

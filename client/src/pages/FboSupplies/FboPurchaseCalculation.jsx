@@ -18,6 +18,9 @@ import {
   expandCollapsedPurchaseItems,
   filterPurchaseRows,
   filterPurchaseRowsBySupplier,
+  filterPurchaseRowsNeedingSupplyFix,
+  rowNeedsSupplyFix,
+  shortfallCollapsedPurchaseItems,
   getPurchaseRowDisplayName,
   isPurchasablePurchaseRow,
   kitUnitsToComponentQty,
@@ -170,6 +173,7 @@ export function FboPurchaseCalculation() {
   const [restoringCell, setRestoringCell] = useState(null);
   const [search, setSearch] = useState('');
   const [suppliesOpen, setSuppliesOpen] = useState(false);
+  const [filterSupplyFix, setFilterSupplyFix] = useState(false);
 
   const load = useCallback(async () => {
     if (!sessionIdFromUrl && !supplyIds.length) {
@@ -260,10 +264,19 @@ export function FboPurchaseCalculation() {
     [calc?.rows, filterSupplierId]
   );
 
-  const visibleRows = useMemo(
-    () => filterPurchaseRows(supplierFilteredRows, search),
-    [supplierFilteredRows, search]
+  const supplyFixRows = useMemo(
+    () => (calc?.rows || []).filter((r) => isPurchasablePurchaseRow(r) && rowNeedsSupplyFix(r)),
+    [calc?.rows]
   );
+
+  useEffect(() => {
+    if (filterSupplyFix && supplyFixRows.length === 0) setFilterSupplyFix(false);
+  }, [filterSupplyFix, supplyFixRows.length]);
+
+  const visibleRows = useMemo(() => {
+    const searched = filterPurchaseRows(supplierFilteredRows, search);
+    return filterSupplyFix ? filterPurchaseRowsNeedingSupplyFix(searched) : searched;
+  }, [supplierFilteredRows, search, filterSupplyFix]);
 
   const visibleSelectableRows = useMemo(
     () => visibleRows.filter(isRowSelectable),
@@ -704,6 +717,15 @@ export function FboPurchaseCalculation() {
     );
   }, [purchaseOpen, purchasePreviewRows, purchaseDraftQty, purchaseProductOverrideByKey]);
 
+  const selectedPurchaseDeclined = useMemo(() => {
+    if (!purchaseOpen) return [];
+    return shortfallCollapsedPurchaseItems(
+      purchasePreviewRows,
+      purchaseDraftQty,
+      purchaseProductOverrideByKey
+    );
+  }, [purchaseOpen, purchasePreviewRows, purchaseDraftQty, purchaseProductOverrideByKey]);
+
   const openPurchaseModal = () => {
     const collapsed = collapsePurchaseRowsByProduct(selectedPurchaseRows, {});
     if (!collapsed.length) {
@@ -779,11 +801,11 @@ export function FboPurchaseCalculation() {
       setPurchaseModalErr('Сессия расчёта не найдена');
       return;
     }
-    if (!selectedPurchaseItems.length) {
-      setPurchaseModalErr('Укажите количество больше нуля хотя бы по одной позиции');
+    if (!selectedPurchaseItems.length && !selectedPurchaseDeclined.length) {
+      setPurchaseModalErr('Укажите количество или отметьте, что позиции не купили');
       return;
     }
-    if (!createSupplierId) {
+    if (selectedPurchaseItems.length && !createSupplierId) {
       setPurchaseModalErr('Выберите поставщика');
       return;
     }
@@ -809,17 +831,24 @@ export function FboPurchaseCalculation() {
     setSuccessMsg(null);
     try {
       const res = await fboSuppliesApi.createPurchaseFromCalcSession(sid, {
-        supplierId: Number(createSupplierId),
+        supplierId: createSupplierId ? Number(createSupplierId) : null,
         organizationId: Number(createOrganizationId),
         warehouseId: Number(createWarehouseId),
         items: selectedPurchaseItems,
+        declined: selectedPurchaseDeclined,
         ...(waitDays != null ? { maxWaitDays: waitDays } : {}),
       });
       setSession(res.session);
       setPurchaseLinks(res.purchaseLinks || []);
-      setCalc(applyCalcRows(res.calc, { withProgress: true }));
+      const nextCalc = applyCalcRows(res.calc, { withProgress: true });
+      setCalc(nextCalc);
       setSelectedRowKeys(new Set());
       setPurchaseOpen(false);
+      const fixCount = (nextCalc.rows || []).filter(rowNeedsSupplyFix).length;
+      if (fixCount > 0) {
+        setSuppliesOpen(true);
+        setFilterSupplyFix(true);
+      }
       const pid = res.purchaseId ?? res.purchase?.id;
       const pending = (res.calc?.rows || []).filter(isRowPendingPurchase).length;
       if (Array.isArray(res.purchases) && res.purchases.length) {
@@ -831,9 +860,22 @@ export function FboPurchaseCalculation() {
           .map((u) => `${u.sku || u.productId} — ${u.missing} шт.`)
           .join(', ');
         setSuccessMsg(
-          short
-            ? `Отправлено поставщику: ${sent}. Не уложилось в срок: ${short}`
-            : `Отправлено поставщику: ${sent}.`
+          [
+            short
+              ? `Отправлено поставщику: ${sent}. Не уложилось в срок: ${short}`
+              : `Отправлено поставщику: ${sent}.`,
+            fixCount > 0
+              ? `В поставках осталось поправить ${fixCount} поз.: уменьшите или уберите то, что не купили.`
+              : '',
+          ]
+            .filter(Boolean)
+            .join(' ')
+        );
+      } else if (fixCount > 0) {
+        setSuccessMsg(
+          pid
+            ? `Закупка №${pid} создана. В поставках осталось поправить ${fixCount} поз.: уменьшите или уберите то, что не купили.`
+            : `Отмечено, что часть позиций не купили. В поставках осталось поправить ${fixCount} поз.`
         );
       } else if (res.session?.status === 'completed') {
         setSuccessMsg(
@@ -984,6 +1026,23 @@ export function FboPurchaseCalculation() {
         ) : null}
       </div>
 
+      {supplyFixRows.length > 0 ? (
+        <div className="alert alert-warning" style={{ marginBottom: 12 }}>
+          В поставках осталось {supplyFixRows.length} поз., которые не закрыты закупкой.
+          Раскройте поставки и уменьшите или уберите эти позиции.
+          <button
+            type="button"
+            className="btn btn-link btn-sm p-0 ms-2"
+            onClick={() => {
+              setFilterSupplyFix((on) => !on);
+              setSuppliesOpen(true);
+            }}
+          >
+            {filterSupplyFix ? 'Показать все позиции' : 'Показать только их'}
+          </button>
+        </div>
+      ) : null}
+
       {purchaseLinks.length > 0 ? (
         <div className="fbo-packing-hint" style={{ marginBottom: 12 }}>
           <strong>Закупки по этому расчёту:</strong>{' '}
@@ -1050,15 +1109,17 @@ export function FboPurchaseCalculation() {
               </tr>
             </thead>
             <tbody ref={rowsBodyRef} onBlur={handleRowsBlur}>
-              {(search.trim() || filterSupplierId) && !visibleRows.length ? (
+              {(search.trim() || filterSupplierId || filterSupplyFix) && !visibleRows.length ? (
                 <tr>
                   <td
                     colSpan={9 + (suppliesOpen ? calc.supplies.length : 0)}
                     className="text-center text-muted"
                   >
-                    {search.trim()
-                      ? 'Ничего не найдено'
-                      : 'Нет товаров выбранного поставщика в этом расчёте'}
+                    {filterSupplyFix
+                      ? 'Нет позиций, которые нужно поправить в поставках'
+                      : search.trim()
+                        ? 'Ничего не найдено'
+                        : 'Нет товаров выбранного поставщика в этом расчёте'}
                   </td>
                 </tr>
               ) : null}
@@ -1072,7 +1133,10 @@ export function FboPurchaseCalculation() {
                 <tr
                   key={row.key}
                   className={[
-                    row.purchaseComplete && !isKitHeader ? 'fbo-item-row--complete' : '',
+                    row.purchaseComplete && !isKitHeader && !rowNeedsSupplyFix(row)
+                      ? 'fbo-item-row--complete'
+                      : '',
+                    rowNeedsSupplyFix(row) ? 'fbo-pc-row-supply-fix' : '',
                     checked ? 'fbo-pc-row-selected' : '',
                     isKitHeader ? 'fbo-pc-kit-header-row' : '',
                     isComponent ? 'fbo-pc-kit-component-row' : '',
@@ -1274,6 +1338,11 @@ export function FboPurchaseCalculation() {
                     ) : (
                       <>
                         <strong>{row.remainingToPurchase ?? row.toPurchase}</strong>
+                        {rowNeedsSupplyFix(row) ? (
+                          <div className="fbo-pc-supply-fix-note">
+                            не купили {Math.max(0, Number(row.unboughtQty) || 0)} — поправьте поставки
+                          </div>
+                        ) : null}
                         {row.isKitComponentRow && row.perKit > 1 ? (
                           <div className="text-muted small">{row.perKit} шт./компл.</div>
                         ) : null}

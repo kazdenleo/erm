@@ -136,11 +136,16 @@ export function mergePurchasedProgress(rows, prevRows = []) {
   const purchasedByKey = new Map(
     (prevRows || []).map((r) => [r.key, Math.max(0, Number(r.purchasedQty) || 0)])
   );
+  const unboughtByKey = new Map(
+    (prevRows || []).map((r) => [r.key, Math.max(0, Number(r.unboughtQty) || 0)])
+  );
   const purchasedByProduct = new Map();
+  const unboughtByProduct = new Map();
   for (const r of prevRows || []) {
     if (!r?.productId) continue;
     const pid = Number(r.productId);
     purchasedByProduct.set(pid, (purchasedByProduct.get(pid) || 0) + (Number(r.purchasedQty) || 0));
+    unboughtByProduct.set(pid, (unboughtByProduct.get(pid) || 0) + (Number(r.unboughtQty) || 0));
   }
   const productRowCount = new Map();
   for (const row of rows || []) {
@@ -149,12 +154,14 @@ export function mergePurchasedProgress(rows, prevRows = []) {
     productRowCount.set(pid, (productRowCount.get(pid) || 0) + 1);
   }
 
-  return rows.map((row) => {
+  const merged = rows.map((row) => {
     if (!isPurchasablePurchaseRow(row)) {
       return {
         ...row,
         purchasedQty: 0,
+        unboughtQty: 0,
         remainingToPurchase: 0,
+        needsSupplyFix: false,
         lineCostTotal: 0,
         purchaseComplete: true,
       };
@@ -172,6 +179,19 @@ export function mergePurchasedProgress(rows, prevRows = []) {
     if (!purchasedQty) {
       purchasedQty = Math.max(0, Number(row.purchasedQty) || 0);
     }
+    let unboughtQty = Math.max(0, Number(unboughtByKey.get(row.key)) || 0);
+    if (!unboughtQty && row.productId) {
+      const pid = Number(row.productId);
+      const legacyKey = `p:${pid}`;
+      if (unboughtByKey.has(legacyKey)) {
+        unboughtQty = Math.max(0, Number(unboughtByKey.get(legacyKey)) || 0);
+      } else if ((productRowCount.get(pid) || 0) === 1) {
+        unboughtQty = Math.max(0, Number(unboughtByProduct.get(pid)) || 0);
+      }
+    }
+    if (!unboughtQty) {
+      unboughtQty = Math.max(0, Number(row.unboughtQty) || 0);
+    }
     const needQty = Math.max(0, Number(row.toPurchase) || 0);
     const remainingToPurchase = Math.max(0, needQty - purchasedQty);
     const cost = Number(row.cost) || 0;
@@ -179,10 +199,25 @@ export function mergePurchasedProgress(rows, prevRows = []) {
       ...row,
       purchasedQty,
       remainingToPurchase,
+      unboughtQty,
+      needsSupplyFix: unboughtQty > 0 && remainingToPurchase > 0,
       lineCostTotal: Math.round(remainingToPurchase * cost * 100) / 100,
       purchaseComplete: needQty === 0 || remainingToPurchase === 0,
     };
   });
+  return markKitHeadersSupplyFix(merged);
+}
+
+function markKitHeadersSupplyFix(rows) {
+  const groups = partitionPurchaseGroups(rows);
+  const headerKeys = new Set();
+  for (const g of groups) {
+    if (g.header && groupNeedsSupplyFix(g)) headerKeys.add(g.header.key);
+  }
+  if (!headerKeys.size) return rows;
+  return rows.map((row) =>
+    headerKeys.has(row.key) ? { ...row, needsSupplyFix: true } : row
+  );
 }
 
 /** Позиция уходит вниз только когда во всех поставках 0 (и к закупке тоже 0). */
@@ -246,19 +281,36 @@ function compareGroupsBySku(a, b) {
  * Очищенные группы (все поставки = 0) вниз, внутри активных/очищенных — по артикулу.
  * Комплектующие остаются под своим комплектом и тоже сортируются по артикулу.
  */
+function groupNeedsSupplyFix(group) {
+  const rows = group?.header ? group.components || [] : group?.components || [];
+  return rows.some((row) => rowNeedsSupplyFix(row));
+}
+
+export function rowNeedsSupplyFix(row) {
+  if (!row) return false;
+  if (row.rowType === 'kit' || row.isKitHeader) return row.needsSupplyFix === true;
+  if (row.needsSupplyFix === true) return true;
+  const unbought = Math.max(0, Number(row.unboughtQty) || 0);
+  const remaining = Math.max(0, Number(row.remainingToPurchase ?? row.toPurchase) || 0);
+  return unbought > 0 && remaining > 0;
+}
+
 export function sortPurchaseRowsWithProgress(rows) {
   const groups = partitionPurchaseGroups(rows);
+  const fix = [];
   const active = [];
   const cleared = [];
   for (const g of groups) {
-    if (groupFullyCleared(g)) cleared.push(g);
+    if (groupNeedsSupplyFix(g)) fix.push(g);
+    else if (groupFullyCleared(g)) cleared.push(g);
     else active.push(g);
   }
+  fix.sort(compareGroupsBySku);
   active.sort(compareGroupsBySku);
   cleared.sort(compareGroupsBySku);
 
   const out = [];
-  for (const g of [...active, ...cleared]) {
+  for (const g of [...fix, ...active, ...cleared]) {
     if (g.header) out.push(g.header);
     out.push(...[...g.components].sort(comparePurchaseRowsBySku));
   }
@@ -329,6 +381,17 @@ export function filterPurchaseRowsBySupplier(rows, supplierId) {
     }
     const row = g.components[0];
     if (row && rowSupplierId(row) === filterSid) out.push(row);
+  }
+  return out;
+}
+
+/** Строки, где после недозакупки ещё нужно поправить количество в поставках. Комплект остаётся целиком. */
+export function filterPurchaseRowsNeedingSupplyFix(rows) {
+  const out = [];
+  for (const g of partitionPurchaseGroups(rows)) {
+    if (!groupNeedsSupplyFix(g)) continue;
+    if (g.header) out.push(g.header, ...g.components);
+    else out.push(...g.components);
   }
   return out;
 }
@@ -488,6 +551,41 @@ export function expandCollapsedPurchaseItems(collapsedRows, qtyByKey, overrideBy
       const first = items.find((it) => it.rowKey === String(parts[0].rowKey));
       if (first) first.quantity += left;
       else items.push({ rowKey: String(parts[0].rowKey), productId, quantity: left });
+    }
+  }
+  return items;
+}
+
+/**
+ * Сколько исходных строк не закрыли закупкой в предпросмотре.
+ * Сначала закрываем remaining по FIFO, остаток каждой части — недозакупка.
+ * @returns {{ rowKey: string, productId: number, quantity: number }[]}
+ */
+export function shortfallCollapsedPurchaseItems(collapsedRows, qtyByKey, overrideByKey = {}) {
+  const items = [];
+  for (const row of Array.isArray(collapsedRows) ? collapsedRows : []) {
+    const raw = qtyByKey?.[row.key];
+    let left =
+      raw === '' || raw == null
+        ? 0
+        : Math.max(0, Math.min(99999, Math.floor(Number(raw)) || 0));
+    const productId = Number(overrideByKey?.[row.key]?.productId ?? row.productId);
+    if (!Number.isFinite(productId) || productId < 1) continue;
+    const parts =
+      Array.isArray(row.sourceParts) && row.sourceParts.length
+        ? row.sourceParts
+        : (row.sourceKeys || [row.key]).map((rowKey) => ({
+            rowKey,
+            remaining: Math.max(0, Number(row.remainingToPurchase ?? row.toPurchase) || 0),
+          }));
+    for (const part of parts) {
+      const rowKey = String(part?.rowKey || '').trim();
+      if (!rowKey) continue;
+      const rem = Math.max(0, Number(part?.remaining) || 0);
+      const take = Math.min(left, rem);
+      left -= take;
+      const short = rem - take;
+      if (short > 0) items.push({ rowKey, productId, quantity: short });
     }
   }
   return items;
