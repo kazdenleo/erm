@@ -11,7 +11,6 @@ import {
   sourceEntryUnitQty,
   isSourceEntrySupplierSubmitted,
 } from './orderSupplierSubmitScope.js';
-import { computeProcurementDeficit } from './orderProcurementCoverage.js';
 
 function normalizeProductId(v) {
   const n = Number(v);
@@ -53,6 +52,59 @@ async function resolveOrderDbId(profileId, marketplace, orderId) {
 }
 
 /**
+ * source_orders.quantity — уже посчитанный дефицит (потребность минус резерв со склада).
+ * Повторно вычитать тот же резерв нельзя: заказ 10 при 1 шт на складе должен дать 9, не 8.
+ * Если резерв успел вырасти после расчёта, оставляем только ещё не закрытый остаток потребности.
+ */
+export function pendingQtyCoveredByOnHandReserve({
+  plannedQty = 0,
+  needQty = null,
+  reservedOnHand = 0,
+} = {}) {
+  const planned = Math.max(0, Math.floor(Number(plannedQty) || 0));
+  if (planned <= 0) return 0;
+  const need = Math.floor(Number(needQty));
+  if (!Number.isFinite(need) || need <= 0) return planned;
+  const reserved = Math.max(0, Math.floor(Number(reservedOnHand) || 0));
+  const stillNeeded = Math.max(0, need - reserved);
+  return Math.min(planned, stillNeeded);
+}
+
+/**
+ * Потребность заказа по товару закупки: сам товар или комплектующая комплекта.
+ */
+async function orderProductNeedQty(orderDbId, productId) {
+  const oid = Number(orderDbId);
+  const prod = normalizeProductId(productId);
+  if (!Number.isFinite(oid) || oid < 1 || !prod) return null;
+
+  const r = await query(
+    `SELECT COALESCE(quantity, 1)::int AS order_qty, product_id
+     FROM orders
+     WHERE id = $1`,
+    [oid]
+  );
+  const row = r.rows?.[0];
+  if (!row) return null;
+
+  const orderQty = Math.max(1, parseInt(row.order_qty, 10) || 1);
+  const orderProductId = Number(row.product_id);
+  if (orderProductId === prod) return orderQty;
+  if (!Number.isFinite(orderProductId) || orderProductId < 1) return null;
+
+  const kit = await query(
+    `SELECT COALESCE(quantity, 1)::int AS per_kit
+     FROM kit_components
+     WHERE kit_product_id = $1 AND component_product_id = $2
+     LIMIT 1`,
+    [orderProductId, prod]
+  );
+  if (!kit.rows?.[0]) return null;
+  const perKit = Math.max(1, parseInt(kit.rows[0].per_kit, 10) || 1);
+  return orderQty * perKit;
+}
+
+/**
  * Сколько ещё нужно отправить поставщику по source_orders с учётом on_hand-резерва.
  * Резерв «с входящего» дефицит не закрывает (как в autoProcurement).
  */
@@ -74,23 +126,46 @@ export async function pendingQtyAfterOnHandReserve({
 
   let pending = 0;
   for (const ent of entries) {
-    const need = sourceEntryUnitQty(ent);
+    const planned = sourceEntryUnitQty(ent);
     const orderDbId = await resolveOrderDbId(profileId, ent.marketplace, ent.orderId);
     if (!orderDbId) {
-      pending += need;
+      pending += planned;
       continue;
     }
+    const needQty = await orderProductNeedQty(orderDbId, prod);
     const metaMap = await queryOrderProductReserveMetaMap(prod, [orderDbId]);
     const meta = metaMap.get(orderDbId) || { fromOnHand: 0 };
     const reservedOnHand = Math.max(0, Math.floor(Number(meta.fromOnHand) || 0));
-    const coverage = computeProcurementDeficit({
-      quantityNeeded: need,
-      quantityReserved: reservedOnHand,
-      quantityPurchased: 0,
+    pending += pendingQtyCoveredByOnHandReserve({
+      plannedQty: planned,
+      needQty,
+      reservedOnHand,
     });
-    pending += coverage.deficit;
   }
   return pending;
+}
+
+/**
+ * Уменьшить quantity в source_orders до остатка, который ещё не закрыт резервом со склада.
+ * Иначе перед Basket_Add количество снова берётся из source_orders и урезка пропадает.
+ */
+async function trimSourceOrdersToOnHandReserve(sourceOrders, { profileId, productId } = {}) {
+  const entries = parseSourceOrdersEntries(sourceOrders);
+  const next = [];
+  for (const ent of entries) {
+    if (isSourceEntrySupplierSubmitted(ent)) {
+      next.push(ent);
+      continue;
+    }
+    const left = await pendingQtyAfterOnHandReserve({
+      profileId,
+      productId,
+      sourceOrders: [ent],
+      fallbackQty: sourceEntryUnitQty(ent),
+    });
+    if (left > 0) next.push({ ...ent, quantity: left });
+  }
+  return next;
 }
 
 /**
@@ -137,10 +212,16 @@ export async function filterLinesNotCoveredByOnHandReserve(
     }
 
     if (pending < expected) {
+      const trimmedSources = await trimSourceOrdersToOnHandReserve(sourceOrders, {
+        profileId,
+        productId,
+      });
       out.push({
         ...line,
         expected_quantity: pending,
         quantity: pending,
+        source_orders: trimmedSources,
+        sourceOrders: trimmedSources,
       });
     } else {
       out.push(line);
