@@ -130,6 +130,7 @@ export function FboSupplyDetail() {
   const [itemSearchQuery, setItemSearchQuery] = useState('');
   const [replaceCtx, setReplaceCtx] = useState(null);
   const [replaceSaving, setReplaceSaving] = useState(false);
+  const [deletingItemId, setDeletingItemId] = useState(null);
   const [, setActivityTick] = useState(0);
   const selectAllItemsRef = useRef(null);
   const autoPlacementSyncAttemptedRef = useRef(null);
@@ -458,6 +459,28 @@ export function FboSupplyDetail() {
       currentSku: item.sku,
       defaultQty: Math.max(1, Number(item.quantity) || 1),
     });
+  };
+
+  const handleDeleteSupplyItem = async (item) => {
+    if (!canEditSupplyComposition || !item?.id || deletingItemId) return;
+    const packed = Number(statsByItemId.get(String(item.id))?.packed) || 0;
+    const label = item.sku || item.productName || item.name || 'товар';
+    const msg =
+      packed > 0
+        ? `Удалить ${label} из поставки? В грузоместах упаковано ${packed} шт. — эти позиции будут сняты.`
+        : `Удалить ${label} из поставки?`;
+    if (!(await appConfirm(msg))) return;
+
+    setDeletingItemId(item.id);
+    setErr(null);
+    try {
+      const data = await fboSuppliesApi.updateSupplyItem(id, item.id, 0);
+      await handleItemQuantitySaved(data);
+    } catch (e) {
+      setErr(e.response?.data?.message || e.message || 'Не удалось удалить товар');
+    } finally {
+      setDeletingItemId(null);
+    }
   };
 
   const handleReplaceConfirm = async ({ productId, quantity }) => {
@@ -1582,6 +1605,19 @@ export function FboSupplyDetail() {
                       >
                         🏷️
                       </Button>
+                      {canEditSupplyComposition ? (
+                        <Button
+                          variant="secondary"
+                          size="small"
+                          className="btn-icon btn-icon-only btn-delete"
+                          title="Удалить товар из поставки"
+                          aria-label="Удалить товар из поставки"
+                          disabled={deletingItemId != null}
+                          onClick={() => handleDeleteSupplyItem(it)}
+                        >
+                          🗑️
+                        </Button>
+                      ) : null}
                     </div>
                   </td>
                 </tr>

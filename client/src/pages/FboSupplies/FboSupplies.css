@@ -619,6 +619,11 @@
   gap: 6px;
 }
 
+.fbo-supply-items-actions__btns .btn-delete {
+  color: #dc2626;
+  border-color: #fecaca;
+}
+
 .fbo-supply-deduct {
   display: flex;
   align-items: center;
