@@ -2196,6 +2196,62 @@ function logFboReserveFailure(context, err) {
   console.warn(`[FBO reserve] ${context}: ${msg}`);
 }
 
+/**
+ * Снимает резерв строк, которых уже нет в активной очереди товара.
+ * Вызывать до раскладки: иначе освободившиеся штуки не попадут в другие поставки.
+ */
+async function releaseInactiveFboReserveForProduct({ pid, isKit, allItemIds, unreserveMeta }) {
+  // Резерв комплектующих (meta.kit_product_id) не трогаем при пересчёте одиночного SKU —
+  // иначе rebalanceReservesForProduct(компонент) снимает резерв активных строк комплекта.
+  // LEFT JOIN: строки поставки могли удалить, а нетто в журнале остаётся — иначе хвост вечный.
+  const orphanR = isKit
+    ? await query(
+        `SELECT DISTINCT sm.meta->>'fbo_supply_item_id' AS item_id,
+                sm.meta->>'fbo_supply_id' AS supply_id
+         FROM stock_movements sm
+         WHERE sm.meta->>'kit_product_id' = $1
+           AND sm.type IN ('reserve', 'unreserve')
+           AND sm.meta ? 'fbo_supply_item_id'
+           AND sm.meta->>'fbo_supply_item_id' ~ '^[0-9]+$'`,
+        [String(pid)]
+      )
+    : await query(
+        `SELECT DISTINCT sm.meta->>'fbo_supply_item_id' AS item_id,
+                sm.meta->>'fbo_supply_id' AS supply_id
+         FROM stock_movements sm
+         LEFT JOIN fbo_supply_items si ON si.id = (sm.meta->>'fbo_supply_item_id')::bigint
+         WHERE sm.product_id = $1
+           AND (si.id IS NULL OR si.product_id = $1)
+           AND sm.type IN ('reserve', 'unreserve')
+           AND sm.meta ? 'fbo_supply_item_id'
+           AND sm.meta->>'fbo_supply_item_id' ~ '^[0-9]+$'`,
+        [pid]
+      );
+  const orphanItemIds = (orphanR.rows || [])
+    .filter((or) => !allItemIds.has(String(or.item_id)))
+    .map((or) => String(or.item_id));
+  const orphanNetsByItem = await batchGetFboItemReserveNetByProductWarehouse(orphanItemIds);
+  let released = 0;
+  for (const or of orphanR.rows || []) {
+    if (allItemIds.has(String(or.item_id))) continue;
+    const nets = orphanNetsByItem.get(String(or.item_id)) || [];
+    for (const { productId, warehouseId, net } of nets) {
+      if (net <= 0) continue;
+      await applyFboReserveDelta({
+        productId,
+        warehouseId,
+        supplyId: or.supply_id,
+        supplyItemId: or.item_id,
+        delta: -net,
+        reason: 'Снятие резерва FBO (строка неактивна)',
+        extraMeta: unreserveMeta,
+      }).catch((err) => logFboReserveFailure(`orphan item ${or.item_id}`, err));
+      released += net;
+    }
+  }
+  return released;
+}
+
 async function applyKitFboReserve(
   kitProductId,
   lineQty,
@@ -2960,6 +3016,15 @@ class FboSupplyReserveService {
     const isKit = await isKitProductId(pid);
     const profileDeductionWh = await getProfileFboDeductionWarehouseId(profileId);
 
+    // Сначала снимаем резерв удалённых и неактивных строк. Иначе раскладка
+    // видит эти штуки занятыми, а после снятия свободный товар уже не раздаётся.
+    await releaseInactiveFboReserveForProduct({
+      pid,
+      isKit,
+      allItemIds,
+      unreserveMeta,
+    });
+
     let nonKitPlan = null;
     const allocationMatches = isKit
       ? await fboQueueAllocationAlreadyMatches(pid, queue, true, profileDeductionWh).catch((err) => {
@@ -3162,53 +3227,6 @@ class FboSupplyReserveService {
       }
     }
 
-    // Снятие «осиротевшего» резерва только в рамках текущего товара.
-    // Резерв комплектующих (meta.kit_product_id) не трогаем при пересчёте одиночного SKU —
-    // иначе rebalanceReservesForProduct(компонент) снимает резерв активных строк комплекта.
-    // LEFT JOIN: строки поставки могли удалить, а нетто в журнале остаётся — иначе хвост вечный.
-    const orphanR = isKit
-      ? await query(
-          `SELECT DISTINCT sm.meta->>'fbo_supply_item_id' AS item_id,
-                  sm.meta->>'fbo_supply_id' AS supply_id
-           FROM stock_movements sm
-           WHERE sm.meta->>'kit_product_id' = $1
-             AND sm.type IN ('reserve', 'unreserve')
-             AND sm.meta ? 'fbo_supply_item_id'
-             AND sm.meta->>'fbo_supply_item_id' ~ '^[0-9]+$'`,
-          [String(pid)]
-        )
-      : await query(
-          `SELECT DISTINCT sm.meta->>'fbo_supply_item_id' AS item_id,
-                  sm.meta->>'fbo_supply_id' AS supply_id
-           FROM stock_movements sm
-           LEFT JOIN fbo_supply_items si ON si.id = (sm.meta->>'fbo_supply_item_id')::bigint
-           WHERE sm.product_id = $1
-             AND (si.id IS NULL OR si.product_id = $1)
-             AND sm.type IN ('reserve', 'unreserve')
-             AND sm.meta ? 'fbo_supply_item_id'
-             AND sm.meta->>'fbo_supply_item_id' ~ '^[0-9]+$'`,
-          [pid]
-        );
-    const orphanItemIds = (orphanR.rows || [])
-      .filter((or) => !allItemIds.has(String(or.item_id)))
-      .map((or) => String(or.item_id));
-    const orphanNetsByItem = await batchGetFboItemReserveNetByProductWarehouse(orphanItemIds);
-    for (const or of orphanR.rows || []) {
-      if (allItemIds.has(String(or.item_id))) continue;
-      const nets = orphanNetsByItem.get(String(or.item_id)) || [];
-      for (const { productId, warehouseId, net } of nets) {
-        if (net <= 0) continue;
-        await applyFboReserveDelta({
-          productId,
-          warehouseId,
-          supplyId: or.supply_id,
-          supplyItemId: or.item_id,
-          delta: -net,
-          reason: 'Снятие резерва FBO (строка неактивна)',
-          extraMeta: unreserveMeta,
-        }).catch((err) => logFboReserveFailure(`orphan item ${or.item_id}`, err));
-      }
-    }
   }
 
   async rebalanceReservesForSupply(supplyId, { profileId, skipMarketplaceSync = false } = {}) {

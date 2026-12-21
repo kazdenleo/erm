@@ -2622,6 +2622,7 @@ async function mergeMarketplaceItemsIntoSupply(
   let updated = 0;
   let unchanged = 0;
   let removed = 0;
+  const removedProductIds = new Set();
   let shrinkPacked = 0;
 
   const applyMatch = async (row, mpItem) => {
@@ -2669,6 +2670,8 @@ async function mergeMarketplaceItemsIntoSupply(
       continue;
     }
     await query(`DELETE FROM fbo_supply_items WHERE id = $1`, [row.id]);
+    const removedPid = Number(row.product_id);
+    if (Number.isFinite(removedPid) && removedPid > 0) removedProductIds.add(removedPid);
     removed += 1;
   }
 
@@ -2731,6 +2734,11 @@ async function mergeMarketplaceItemsIntoSupply(
   );
 
   await fboSupplyReserveService.rebalanceReservesForSupply(supplyId, { profileId }).catch(() => {});
+  for (const removedPid of removedProductIds) {
+    await fboSupplyReserveService
+      .rebalanceReservesForProduct(removedPid, { profileId })
+      .catch(() => {});
+  }
   const sync = await syncSupplyStatusForPacking(supplyId);
   const updatedSupply = await fboSuppliesService.getById(supplyId, { profileId });
 
