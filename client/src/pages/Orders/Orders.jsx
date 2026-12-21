@@ -367,6 +367,23 @@ function orderCanAddToOpenShipment(first) {
   return orderSupportsFbsShipment(first.marketplace);
 }
 
+function OrderShipmentNameCell({ name, closed }) {
+  const raw = String(name || '').trim();
+  if (!raw) return null;
+  const parts = raw.split(/\s·\s/);
+  const head = parts[0] || raw;
+  const tail = parts.slice(1).join(' · ');
+  return (
+    <div className="orders-shipment-cell" title={raw}>
+      <span className="orders-shipment-cell__name">
+        {closed ? '✓ ' : ''}
+        {head}
+      </span>
+      {tail ? <span className="orders-shipment-cell__id">{tail}</span> : null}
+    </div>
+  );
+}
+
 function orderRowHasAnyAction(first) {
   if (first.status === 'new') return true;
   if (first.status === 'in_procurement') return true;
@@ -3793,7 +3810,7 @@ export function Orders() {
                   </button>
                 </th>
                 <th className="orders-col-qty">Количество</th>
-                <th>Цена</th>
+                <th className="orders-col-price">Цена</th>
                 {showStickerColumn ? <th>Стикер</th> : null}
                 {showShipmentColumn ? <th>Отгрузка</th> : null}
                 <th className="orders-col-actions">Действия</th>
@@ -4110,7 +4127,7 @@ export function Orders() {
                       />
                     )}
                   </td>
-                  <td>{priceDisplay}</td>
+                  <td className="orders-col-price">{priceDisplay}</td>
                   {showStickerColumn ? (
                     <td className="orders-col-sticker" title={stickerTitle !== '—' ? stickerTitle : ''}>
                       <OrderStickerDisplay order={stickerOrder} groupOrders={stickerGroup} />
@@ -4119,10 +4136,10 @@ export function Orders() {
                   {showShipmentColumn && first.status === 'assembled' ? (
                     <td className="orders-col-shipment" title={first.localShipmentName || ''}>
                       {first.localShipmentName ? (
-                        <span>
-                          {first.localShipmentClosed ? '✓ ' : ''}
-                          {first.localShipmentName}
-                        </span>
+                        <OrderShipmentNameCell
+                          name={first.localShipmentName}
+                          closed={first.localShipmentClosed}
+                        />
                       ) : orderSupportsFbsShipment(first.marketplace) ? (
                         <span className="text-muted">—</span>
                       ) : (

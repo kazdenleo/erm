@@ -6,7 +6,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Button } from '../common/Button/Button';
 import { Modal } from '../common/Modal/Modal';
 import { marketplaceReturnClaimsApi } from '../../services/marketplaceReturnClaims.api';
-import { MARKETPLACE_TABLE_BADGES } from '../../constants/marketplaceUi';
+import { MARKETPLACE_RETURN_BADGES, MARKETPLACE_TABLE_BADGES } from '../../constants/marketplaceUi';
 import { normalizeMarketplaceForUI } from '../../utils/orderListGroupKey';
 import '../../pages/Returns/Returns.css';
 
@@ -302,7 +302,7 @@ export function MarketplaceReturnClaimsPanel({ embedded = false }) {
             Все МП
             <span className="erp-filter-btn__count">{mpTotalPending}</span>
           </button>
-          {MARKETPLACE_TABLE_BADGES.map((b) => {
+          {MARKETPLACE_RETURN_BADGES.map((b) => {
             const key = b.code;
             const cnt = mpCounts[key] ?? 0;
             return (

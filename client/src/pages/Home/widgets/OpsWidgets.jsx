@@ -10,7 +10,7 @@ import { productsApi } from '../../../services/products.api.js';
 import { ordersApi } from '../../../services/orders.api';
 import { questionsApi } from '../../../services/questions.api';
 import { marketplaceReturnsApi } from '../../../services/marketplaceReturns.api';
-import { MARKETPLACE_TABLE_BADGES } from '../../../constants/marketplaceUi';
+import { MARKETPLACE_RETURN_BADGES } from '../../../constants/marketplaceUi';
 import { cachedLoad, errorMessage, formatQty, formatRub, formatRubAmountInt } from './widgetUtils';
 
 /** Плашка «Нужно обработать»: новые + на сборке (ещё не «Собран») */
@@ -200,7 +200,7 @@ export function ReturnsWidget({ user }) {
           <div className="widget-subheading">Готовы к выдаче</div>
         </div>
         <div className="home-returns-combined-mp" role="list" aria-label="По маркетплейсам">
-          {MARKETPLACE_TABLE_BADGES.map((mp) => (
+          {MARKETPLACE_RETURN_BADGES.map((mp) => (
             <div key={mp.code} className="home-returns-mp-cell" role="listitem">
               <div className="home-returns-mp-label">{mp.shortLabel}</div>
               <div className="widget-numbers text-white home-returns-mp-count">

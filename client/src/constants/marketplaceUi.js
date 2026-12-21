@@ -8,6 +8,9 @@ export const MARKETPLACE_TABLE_BADGES = [
   { name: 'Ручной', code: 'manual', badgeClass: 'manual', shortLabel: 'РУЧ' },
 ];
 
+/** Возвраты бывают только с маркетплейсов. */
+export const MARKETPLACE_RETURN_BADGES = MARKETPLACE_TABLE_BADGES.filter((b) => b.code !== 'manual');
+
 export function normalizeMarketplaceUiCode(marketplace) {
   const m = String(marketplace ?? '')
     .trim()
