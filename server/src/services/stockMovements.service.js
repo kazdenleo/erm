@@ -16,6 +16,7 @@ import {
   stockMovementWarehouseStrictSql
 } from '../constants/netReservedStockSql.js';
 import { syncProductQuantityFromWarehouseStock } from './productWarehouseQuantity.service.js';
+import { shouldRecalcReserveAfterStockMovement } from '../utils/stockMovementReserveRecalc.js';
 
 function formatProductLabelForStockError(product, productId) {
   const sku = product?.sku != null ? String(product.sku).trim() : '';
@@ -426,12 +427,8 @@ class StockMovementsService {
       metaObj.skip_marketplace_sync === 'true' ||
       metaObj.fbo_bulk_rebalance === true ||
       metaObj.fbo_bulk_shipment === true;
-    const skipSideEffects =
-      skipMpSync ||
-      metaObj.skip_stock_side_effects === true ||
-      metaObj.skip_stock_side_effects === 'true';
 
-    if (type !== 'reserve' && type !== 'unreserve' && !skipSideEffects) {
+    if (shouldRecalcReserveAfterStockMovement(type, metaObj)) {
       try {
         const { default: fboSupplyReserveService } = await import('./fboSupplyReserve.service.js');
         // Сначала поставки: резерв с полки не больше наличия, «в пути» — не больше закупки.
@@ -2905,6 +2902,33 @@ class StockMovementsService {
         }
       }
 
+      if (shouldRecalcReserveAfterStockMovement('transfer', metaObj)) {
+        try {
+          const { default: fboSupplyReserveService } = await import('./fboSupplyReserve.service.js');
+          await fboSupplyReserveService.onSupplyStockEvent(pid, toId, {
+            profileId: prodProfileId,
+            immediate: true,
+          });
+        } catch {
+          /* ignore */
+        }
+        try {
+          const { default: ordersService } = await import('./orders.service.js');
+          await ordersService.trimExcessReservesForProduct(pid, {
+            reason: reason || undefined,
+            meta: { from_stock_movement_type: 'transfer' },
+          });
+        } catch {
+          /* ignore */
+        }
+        try {
+          const { default: ordersService } = await import('./orders.service.js');
+          await ordersService.ensureReservesForProductIfSupplyAvailable(pid);
+        } catch {
+          /* ignore */
+        }
+      }
+
       return {
         ok: true,
         productId: pid,
@@ -3301,6 +3325,33 @@ class StockMovementsService {
           organizationId: orgId,
         });
 
+        if (shouldRecalcReserveAfterStockMovement('opening_balance', metaBase)) {
+          try {
+            const { default: fboSupplyReserveService } = await import('./fboSupplyReserve.service.js');
+            await fboSupplyReserveService.onSupplyStockEvent(pid, primaryWarehouseId, {
+              profileId: profId,
+              immediate: true,
+            });
+          } catch {
+            /* ignore */
+          }
+          try {
+            const { default: ordersService } = await import('./orders.service.js');
+            await ordersService.trimExcessReservesForProduct(pid, {
+              reason: resetReason,
+              meta: { from_stock_movement_type: 'opening_balance' },
+            });
+          } catch {
+            /* ignore */
+          }
+          try {
+            const { default: ordersService } = await import('./orders.service.js');
+            await ordersService.ensureReservesForProductIfSupplyAvailable(pid);
+          } catch {
+            /* ignore */
+          }
+        }
+
         const available = Math.max(0, onHandN + incomingN - (netReserved || reservedN));
 
         return {
@@ -3525,6 +3576,18 @@ class StockMovementsService {
         await ordersService.trimExcessReservesForProduct(idNum, {
           reason: shipmentReason || undefined,
           meta: { from_stock_movement_type: 'shipment' }
+        });
+      } catch {
+        /* ignore */
+      }
+    }
+
+    if (shouldRecalcReserveAfterStockMovement('shipment', metaObj)) {
+      try {
+        const { default: fboSupplyReserveService } = await import('./fboSupplyReserve.service.js');
+        await fboSupplyReserveService.onSupplyStockEvent(idNum, result.warehouseId, {
+          profileId: profId,
+          immediate: true,
         });
       } catch {
         /* ignore */
