@@ -191,8 +191,6 @@ export function FboSupplyItemGeneralQty({
         reservedFromIncoming={incoming}
         unreserved={gap}
         planned={planned}
-        sourceOnHand={item?.sourceOnHand ?? item?.source_on_hand}
-        sourceIncoming={item?.sourceIncoming ?? item?.source_incoming}
       />
     </div>
   );
