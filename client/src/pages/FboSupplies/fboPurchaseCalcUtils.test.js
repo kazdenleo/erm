@@ -3,6 +3,7 @@ import {
   expandCollapsedPurchaseItems,
   filterPurchaseRowsNeedingSupplyFix,
   mergePurchasedProgress,
+  recalcPurchaseRows,
   rowNeedsSupplyFix,
   shortfallCollapsedPurchaseItems,
 } from './fboPurchaseCalcUtils';
@@ -82,6 +83,119 @@ describe('недозакупка в расчёте FBO', () => {
     expect(component.remainingToPurchase).toBe(0);
     expect(rowNeedsSupplyFix(component)).toBe(false);
     expect(rowNeedsSupplyFix(rows.find((r) => r.key === 'kit:1'))).toBe(false);
+  });
+
+  test('общий остаток комплектующей не обнуляет закупку по всем комплектам', () => {
+    const rows = recalcPurchaseRows([
+      {
+        key: 'kit:772:p:217',
+        productId: 217,
+        kitProductId: 772,
+        rowType: 'component',
+        supplyQty: { 1: 34 },
+        stockForPurchase: 38,
+        onHand: 0,
+        incoming: 0,
+      },
+      {
+        key: 'kit:790:p:217',
+        productId: 217,
+        kitProductId: 790,
+        rowType: 'component',
+        supplyQty: { 2: 2 },
+        stockForPurchase: 38,
+        onHand: 0,
+        incoming: 0,
+      },
+      {
+        key: 'kit:791:p:217',
+        productId: 217,
+        kitProductId: 791,
+        rowType: 'component',
+        supplyQty: { 3: 2 },
+        stockForPurchase: 38,
+        onHand: 0,
+        incoming: 0,
+      },
+      {
+        key: 'kit:803:p:217',
+        productId: 217,
+        kitProductId: 803,
+        rowType: 'component',
+        supplyQty: { 4: 2 },
+        stockForPurchase: 38,
+        onHand: 0,
+        incoming: 0,
+      },
+      {
+        key: 'kit:712:p:217',
+        productId: 217,
+        kitProductId: 712,
+        rowType: 'component',
+        supplyQty: { 5: 1 },
+        stockForPurchase: 38,
+        onHand: 0,
+        incoming: 0,
+      },
+      {
+        key: 'kit:757:p:217',
+        productId: 217,
+        kitProductId: 757,
+        rowType: 'component',
+        supplyQty: { 6: 4 },
+        stockForPurchase: 38,
+        onHand: 0,
+        incoming: 0,
+      },
+    ]);
+    const byKey = Object.fromEntries(rows.map((row) => [row.key, row.toPurchase]));
+    expect(byKey['kit:712:p:217']).toBe(0);
+    expect(byKey['kit:757:p:217']).toBe(0);
+    expect(byKey['kit:772:p:217']).toBe(1);
+    expect(byKey['kit:790:p:217']).toBe(2);
+    expect(byKey['kit:791:p:217']).toBe(2);
+    expect(byKey['kit:803:p:217']).toBe(2);
+    expect(rows.reduce((sum, row) => sum + row.toPurchase, 0)).toBe(7);
+
+    const collapsed = collapsePurchaseRowsByProduct(
+      mergePurchasedProgress(rows, [])
+    );
+    expect(collapsed).toHaveLength(1);
+    expect(collapsed[0].supplyQtyTotal).toBe(45);
+    expect(collapsed[0].remainingToPurchase).toBe(7);
+  });
+
+  test('отдельная строка и комплекты делят один остаток артикула', () => {
+    const rows = recalcPurchaseRows([
+      {
+        key: 'p:295',
+        productId: 295,
+        rowType: 'plain',
+        supplyQty: { 1: 2 },
+        stockForPurchase: 0,
+        onHand: 0,
+        incoming: 20,
+      },
+      {
+        key: 'kit:294:p:295',
+        productId: 295,
+        kitProductId: 294,
+        rowType: 'component',
+        supplyQty: { 1: 24 },
+        stockForPurchase: 0,
+        onHand: 0,
+        incoming: 20,
+      },
+    ]);
+    const byKey = Object.fromEntries(rows.map((row) => [row.key, row.toPurchase]));
+    expect(byKey['p:295']).toBe(0);
+    expect(byKey['kit:294:p:295']).toBe(6);
+    expect(rows.reduce((sum, row) => sum + row.toPurchase, 0)).toBe(6);
+
+    const collapsed = collapsePurchaseRowsByProduct(mergePurchasedProgress(rows, []));
+    expect(collapsed).toHaveLength(1);
+    expect(collapsed[0].supplyQtyTotal).toBe(26);
+    expect(collapsed[0].remainingToPurchase).toBe(6);
   });
 
   test('комплект остаётся в фильтре, если комплектующую не купили', () => {

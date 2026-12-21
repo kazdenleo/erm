@@ -4,6 +4,7 @@
  * «Путь» под резервом — сколько из строки закрыто открытой закупкой.
  * «К закупке» = max(0, в поставках − stockForPurchase − в пути), где stockForPurchase =
  * свободные + резерв этих поставок (чтобы не закупать уже зарезервированное под них).
+ * Один артикул в нескольких строках делит общий остаток и путь, а не получает их целиком.
  */
 
 /** Резерв строк этой позиции. Не общий резерв артикула по всему расчёту. */
@@ -73,6 +74,34 @@ export function computeSupplyComponentQtyTotal(row) {
   return total;
 }
 
+function isSharedStockPurchaseRow(row) {
+  return Boolean(row) && row.rowType !== 'kit' && !row.isKitHeader && row.productId != null;
+}
+
+function purchaseStockPool(row) {
+  const onHand = Number(row.onHand) || 0;
+  const stockForPurchase = Math.max(
+    onHand,
+    Number(row.stockForPurchase != null ? row.stockForPurchase : onHand) || 0
+  );
+  const incoming = Number(row.incoming) || 0;
+  return {
+    stockForPurchase,
+    incoming,
+    pool: Math.max(0, stockForPurchase + incoming),
+  };
+}
+
+function withPurchaseNeed(row, available) {
+  const cost = Number(row.cost) || 0;
+  const toPurchase = Math.max(0, (Number(row.supplyQtyTotal) || 0) - Math.max(0, Number(available) || 0));
+  return {
+    ...row,
+    toPurchase,
+    lineCostTotal: Math.round(toPurchase * cost * 100) / 100,
+  };
+}
+
 export function recalcPurchaseRow(row) {
   if (row.rowType === 'kit' || row.isKitHeader) {
     const supplyQtyTotal = Object.values(row.supplyQty || {}).reduce(
@@ -88,29 +117,55 @@ export function recalcPurchaseRow(row) {
   }
   const supplyQty = { ...(row.supplyQty || {}) };
   const supplyQtyTotal = computeSupplyComponentQtyTotal({ ...row, supplyQty });
-  const onHand = Number(row.onHand) || 0;
-  const stockForPurchase = Math.max(
-    onHand,
-    Number(row.stockForPurchase != null ? row.stockForPurchase : onHand) || 0
-  );
-  const incoming = Number(row.incoming) || 0;
-  const cost = Number(row.cost) || 0;
+  const { stockForPurchase, incoming } = purchaseStockPool(row);
   const reservedForSupplies = reservedForPurchaseSupplies(row);
-  const toPurchase = Math.max(0, supplyQtyTotal - stockForPurchase - incoming);
-  const lineCostTotal = Math.round(toPurchase * cost * 100) / 100;
-  return {
-    ...row,
-    supplyQty,
-    supplyQtyTotal,
-    stockForPurchase,
-    reservedForSupplies,
-    toPurchase,
-    lineCostTotal,
-  };
+  return withPurchaseNeed(
+    {
+      ...row,
+      supplyQty,
+      supplyQtyTotal,
+      stockForPurchase,
+      reservedForSupplies,
+    },
+    stockForPurchase + incoming
+  );
+}
+
+/** Делит общий остаток и путь одного артикула между всеми его строками. */
+function allocateSharedPurchaseStock(rows) {
+  const byPid = new Map();
+  rows.forEach((row, index) => {
+    if (!isSharedStockPurchaseRow(row)) return;
+    const pid = Number(row.productId);
+    if (!Number.isFinite(pid) || pid < 1) return;
+    if (!byPid.has(pid)) byPid.set(pid, []);
+    byPid.get(pid).push(index);
+  });
+
+  const next = rows.slice();
+  for (const indexes of byPid.values()) {
+    if (indexes.length <= 1) continue;
+    const ordered = indexes.slice().sort((ia, ib) => {
+      const a = next[ia];
+      const b = next[ib];
+      const ka = Number(a.kitProductId) || 0;
+      const kb = Number(b.kitProductId) || 0;
+      if (ka !== kb) return ka - kb;
+      return String(a.key || '').localeCompare(String(b.key || ''));
+    });
+    let remaining = purchaseStockPool(next[ordered[0]]).pool;
+    for (const index of ordered) {
+      const need = Math.max(0, Number(next[index].supplyQtyTotal) || 0);
+      const take = Math.min(need, remaining);
+      remaining -= take;
+      next[index] = withPurchaseNeed(next[index], take);
+    }
+  }
+  return next;
 }
 
 export function recalcPurchaseRows(rows) {
-  return rows.map(recalcPurchaseRow);
+  return allocateSharedPurchaseStock((rows || []).map(recalcPurchaseRow));
 }
 
 export function isPurchasablePurchaseRow(row) {

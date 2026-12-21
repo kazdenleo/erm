@@ -380,14 +380,13 @@ function finalizePurchaseRow(r) {
 }
 
 /**
- * Один и тот же комплектующий в нескольких комплектах: наличие/путь делим по строкам,
- * чтобы «к закупке» не занижалось двойным учётом остатка.
+ * Один артикул в нескольких строках расчёта: комплекты и отдельная поставка
+ * делят общее наличие и путь, а не получают их целиком.
  */
-function allocateSharedStockAcrossComponentRows(rawRows) {
+export function allocateSharedStockAcrossProductRows(rawRows) {
   const byPid = new Map();
   for (const r of rawRows) {
-    const isComp = r.rowType === 'component' || (r.kitSources?.length ?? 0) > 0;
-    if (!isComp || r.productId == null) continue;
+    if (r?.rowType === 'kit' || r?.isKitHeader || r?.productId == null) continue;
     const pid = Number(r.productId);
     if (!Number.isFinite(pid) || pid < 1) continue;
     if (!byPid.has(pid)) byPid.set(pid, []);
@@ -546,7 +545,7 @@ function buildPurchaseDisplayRows(kitHeaderMap, productRowMap) {
       rowType: hasKitSources || r.rowType === 'component' ? 'component' : r.rowType || 'plain',
     };
   });
-  allocateSharedStockAcrossComponentRows(rawRows);
+  allocateSharedStockAcrossProductRows(rawRows);
 
   const productRows = rawRows.map((r) => finalizePurchaseRow(r));
 
