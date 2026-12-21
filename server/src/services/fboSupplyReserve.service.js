@@ -1699,6 +1699,80 @@ export function simulateKitReserveFromPools(sim, wanted, allocOut = null) {
   return alloc.kitsToReserve;
 }
 
+function poolQty(pools, productId) {
+  if (!pools) return 0;
+  if (typeof pools.get === 'function') return Math.max(0, Number(pools.get(productId)) || 0);
+  return Math.max(0, Number(pools[productId]) || 0);
+}
+
+/**
+ * Добор резерва строки комплекта.
+ * Уже лежащие на строке комплектующие входят в расчёт: свободная вторая деталь
+ * закрывает комплект, даже если первая деталь целиком в резерве этой строки.
+ * После полных комплектов свободные штуки комплектующих закрепляются за строкой
+ * до её количества.
+ */
+export function planKitLineReserveTopUp({
+  lineQty,
+  components = [],
+  heldWhole = 0,
+  heldPieces = null,
+  freeWholeOnHand = 0,
+  freeWholeIncoming = 0,
+  freeOnHand = null,
+  freeIncoming = null,
+} = {}) {
+  const qty = Math.max(0, parseInt(lineQty, 10) || 0);
+  const wholeHeld = Math.min(qty, Math.max(0, Math.floor(Number(heldWhole) || 0)));
+  const addWhole = Math.min(
+    Math.max(0, qty - wholeHeld),
+    Math.max(0, Math.floor(Number(freeWholeOnHand) || 0)) +
+      Math.max(0, Math.floor(Number(freeWholeIncoming) || 0))
+  );
+  const slots = Math.max(0, qty - wholeHeld - addWhole);
+  const addByComponent = new Map();
+  if (slots < 1 || !components.length) {
+    return { addWhole, addByComponent, slots };
+  }
+
+  const combinedPools = new Map();
+  for (const component of components) {
+    const cid = Number(component.component_product_id);
+    if (!Number.isFinite(cid) || cid < 1) continue;
+    const held = poolQty(heldPieces, cid);
+    const onHand = poolQty(freeOnHand, cid);
+    const incoming = poolQty(freeIncoming, cid);
+    combinedPools.set(cid, held + onHand + incoming);
+    addByComponent.set(cid, 0);
+  }
+
+  const heldCompKits = computeAssemblableFromComponentPoolMap(
+    components,
+    new Map(
+      [...addByComponent.keys()].map((cid) => [cid, poolQty(heldPieces, cid)])
+    )
+  );
+  const assemblable = computeAssemblableFromComponentPoolMap(components, combinedPools);
+  const completeTarget = Math.min(slots, Math.max(heldCompKits, assemblable));
+
+  for (const component of components) {
+    const cid = Number(component.component_product_id);
+    if (!Number.isFinite(cid) || cid < 1) continue;
+    const per = Math.max(1, Math.floor(Number(component.quantity) || 1));
+    const held = poolQty(heldPieces, cid);
+    const free = poolQty(freeOnHand, cid) + poolQty(freeIncoming, cid);
+    const needForComplete = Math.max(0, completeTarget * per - held);
+    const takeComplete = Math.min(needForComplete, free);
+    const heldAfter = held + takeComplete;
+    const freeLeft = free - takeComplete;
+    const needPartial = Math.max(0, slots * per - heldAfter);
+    const takePartial = Math.min(needPartial, freeLeft);
+    addByComponent.set(cid, takeComplete + takePartial);
+  }
+
+  return { addWhole, addByComponent, slots, completeTarget };
+}
+
 /** Нетто reserve_from_incoming очереди FBO по товарам на складах списания. */
 async function incomingMetaByProductForItems(productIds, warehouseIds, itemIds) {
   const pids = [...new Set((productIds || []).map((id) => Number(id)).filter((id) => id > 0))];
@@ -1812,9 +1886,38 @@ async function planKitQueueDesiredUnits(pid, queue, profileDeductionWh) {
     desired.set(itemId, units);
     allocByItem.set(itemId, alloc);
   }
+  // Полные комплекты уже разложены. Оставшиеся свободные комплектующие
+  // закрепляем за строками, которым ещё не хватает штук до количества.
+  const desiredPiecesByItem = new Map();
+  for (const row of queue) {
+    const itemId = String(row.supply_item_id);
+    const lineQty = Math.max(0, parseInt(row.quantity, 10) || 0);
+    const alloc = allocByItem.get(itemId) || {};
+    const fromWhole = Math.max(0, Math.floor(Number(alloc.fromWhole) || 0));
+    const fromComp = Math.max(0, Math.floor(Number(alloc.fromComponents) || 0));
+    const slots = Math.max(0, lineQty - fromWhole);
+    const pieces = new Map();
+    for (const component of components) {
+      const cid = Number(component.component_product_id);
+      if (!Number.isFinite(cid) || cid < 1) continue;
+      const per = Math.max(1, Math.floor(Number(component.quantity) || 1));
+      const assigned = fromComp * per;
+      let need = Math.max(0, slots * per - assigned);
+      const onHand = Math.max(0, Number(componentPools.get(cid)) || 0);
+      const takeOnHand = Math.min(need, onHand);
+      componentPools.set(cid, onHand - takeOnHand);
+      need -= takeOnHand;
+      const incoming = Math.max(0, Number(componentIncomingPools.get(cid)) || 0);
+      const takeIncoming = Math.min(need, incoming);
+      componentIncomingPools.set(cid, incoming - takeIncoming);
+      pieces.set(cid, assigned + takeOnHand + takeIncoming);
+    }
+    desiredPiecesByItem.set(itemId, pieces);
+  }
   return {
     desired,
     allocByItem,
+    desiredPiecesByItem,
     current,
     components,
     poolPids,
@@ -1923,6 +2026,7 @@ async function releaseKitReserveDownToPlan({
   extraMeta,
   fromWhole = 0,
   fromComponents = 0,
+  desiredPieces = null,
 }) {
   const reason = fboReserveReason('rebalance', row.fbo_supply_id, row.external_shipment_number);
   const itemId = String(row.supply_item_id);
@@ -1958,7 +2062,11 @@ async function releaseKitReserveDownToPlan({
     const have = nets
       .filter((n) => Number(n.productId) === cid)
       .reduce((sum, n) => sum + (Number(n.net) || 0), 0);
-    const extra = have - plannedCompKits * per;
+    const plannedPieces =
+      desiredPieces instanceof Map && desiredPieces.has(cid)
+        ? Math.max(0, Math.floor(Number(desiredPieces.get(cid)) || 0))
+        : plannedCompKits * per;
+    const extra = have - plannedPieces;
     if (extra > 0) await releasePieces(cid, extra);
   }
   const wholeHave = nets
@@ -1984,6 +2092,17 @@ async function fboQueueAllocationAlreadyMatches(pid, queue, isKit, profileDeduct
       const wantWhole = Math.max(0, Math.floor(Number(alloc.fromWhole) || 0));
       const wantComp = Math.max(0, Math.floor(Number(alloc.fromComponents) || 0));
       if (held.whole !== wantWhole || held.compKits !== wantComp) return false;
+      const wantPieces = plan.desiredPiecesByItem?.get(id);
+      if (wantPieces) {
+        for (const component of plan.components || []) {
+          const cid = Number(component.component_product_id);
+          if (!Number.isFinite(cid) || cid < 1) continue;
+          const have = (plan.netsByItem.get(id) || [])
+            .filter((net) => Number(net.productId) === cid)
+            .reduce((sum, net) => sum + Math.max(0, Number(net.net) || 0), 0);
+          if (have !== (wantPieces.get(cid) || 0)) return false;
+        }
+      }
     }
     const metaIncoming = await incomingMetaByProductForItems(
       plan.poolPids,
@@ -2079,29 +2198,66 @@ function logFboReserveFailure(context, err) {
 
 async function applyKitFboReserve(
   kitProductId,
-  kitsWanted,
+  lineQty,
   { supplyId, supplyItemId, stockWarehouseIds, deductionWarehouseId, label, applyMeta = {} }
 ) {
   const kitId = Number(kitProductId);
-  const wanted = Math.max(0, parseInt(kitsWanted, 10) || 0);
+  const wanted = Math.max(0, parseInt(lineQty, 10) || 0);
   if (!Number.isFinite(kitId) || kitId < 1 || wanted <= 0) return 0;
 
   const whCandidates = buildWarehouseCandidates(deductionWarehouseId, stockWarehouseIds);
   const poolWhs = whCandidates;
+  if (!poolWhs.length) return 0;
 
-  const breakdown =
-    poolWhs.length > 0
-      ? await computeKitReservableBreakdownForWarehouseIds(kitId, poolWhs)
-      : { wholeReserveAvail: 0, fromComponents: 0, physicalOnHand: 0 };
-  const alloc = allocateKitReservePriority(wanted, breakdown, { allowIncoming: true });
-  if (alloc.kitsToReserve <= 0) return 0;
+  const components = await getKitComponents(kitId);
+  const productIds = [
+    kitId,
+    ...components.map((c) => Number(c.component_product_id)).filter((id) => id > 0),
+  ];
+  const snapshots = await loadSupplySnapshots(productIds, poolWhs);
+  const wholeFree = sumFreePoolsFromSnapshots(kitId, poolWhs, snapshots);
+  const freeOnHand = new Map();
+  const freeIncoming = new Map();
+  for (const component of components) {
+    const cid = Number(component.component_product_id);
+    if (!Number.isFinite(cid) || cid < 1) continue;
+    const pools = sumFreePoolsFromSnapshots(cid, poolWhs, snapshots);
+    freeOnHand.set(cid, pools.onHand);
+    freeIncoming.set(cid, pools.incoming);
+  }
+
+  const netsByItem = supplyItemId
+    ? await batchGetFboItemReserveNetByProductWarehouse([String(supplyItemId)])
+    : new Map();
+  const nets = netsByItem.get(String(supplyItemId)) || [];
+  const held = kitUnitsHeldOnNets(kitId, components, nets);
+  const heldPieces = new Map();
+  for (const component of components) {
+    const cid = Number(component.component_product_id);
+    if (!Number.isFinite(cid) || cid < 1) continue;
+    const have = nets
+      .filter((net) => Number(net.productId) === cid)
+      .reduce((sum, net) => sum + Math.max(0, Number(net.net) || 0), 0);
+    heldPieces.set(cid, have);
+  }
+
+  const topUp = planKitLineReserveTopUp({
+    lineQty: wanted,
+    components,
+    heldWhole: held.whole,
+    heldPieces,
+    freeWholeOnHand: wholeFree.onHand,
+    freeWholeIncoming: wholeFree.incoming,
+    freeOnHand,
+    freeIncoming,
+  });
 
   const reason = `Резерв FBO (${label})`;
 
-  if (alloc.fromWhole > 0) {
+  if (topUp.addWhole > 0) {
     await applySplitReserveAcrossWarehouses({
       productId: kitId,
-      need: alloc.fromWhole,
+      need: topUp.addWhole,
       warehouses: whCandidates,
       supplyId,
       supplyItemId,
@@ -2109,34 +2265,31 @@ async function applyKitFboReserve(
       extraMeta: {
         kit_product_id: kitId,
         kit_reserve_scope: 'whole',
-        kit_reserve_from_whole: alloc.fromWhole,
+        kit_reserve_from_whole: topUp.addWhole,
         kit_reserve_from_components: 0,
         ...applyMeta,
       },
     });
   }
 
-  if (alloc.fromComponents > 0) {
-    const components = await getKitComponents(kitId);
-    const compQtyMap = buildKitComponentQtyMap(components, alloc.fromComponents);
-    for (const [compId, compQty] of compQtyMap) {
-      await applySplitReserveAcrossWarehouses({
-        productId: compId,
-        need: compQty,
-        warehouses: whCandidates,
-        supplyId,
-        supplyItemId,
-        reason,
-        extraMeta: {
-          kit_product_id: kitId,
-          kit_reserve_scope: 'component',
-          kit_reserve_from_whole: 0,
-          kit_reserve_from_components: alloc.fromComponents,
-          kit_units: alloc.fromComponents,
-          ...applyMeta,
-        },
-      });
-    }
+  for (const [compId, compQty] of topUp.addByComponent) {
+    if (compQty < 1) continue;
+    await applySplitReserveAcrossWarehouses({
+      productId: compId,
+      need: compQty,
+      warehouses: whCandidates,
+      supplyId,
+      supplyItemId,
+      reason,
+      extraMeta: {
+        kit_product_id: kitId,
+        kit_reserve_scope: 'component',
+        kit_reserve_from_whole: 0,
+        kit_reserve_from_components: topUp.completeTarget || 0,
+        kit_units: topUp.completeTarget || 0,
+        ...applyMeta,
+      },
+    });
   }
 
   return getReservedKitUnitsForFboItem(kitId, supplyItemId, wanted);
@@ -2842,7 +2995,20 @@ class FboSupplyReserveService {
             const alloc = plan.allocByItem.get(itemId) || {};
             const wantWhole = Math.max(0, Math.floor(Number(alloc.fromWhole) || 0));
             const wantComp = Math.max(0, Math.floor(Number(alloc.fromComponents) || 0));
-            if (held.whole === wantWhole && held.compKits === wantComp) continue;
+            const wantPieces = plan.desiredPiecesByItem?.get(itemId);
+            const piecesMatch = !(plan.components || []).some((component) => {
+              const cid = Number(component.component_product_id);
+              if (!Number.isFinite(cid) || cid < 1) return false;
+              const have = nets
+                .filter((net) => Number(net.productId) === cid)
+                .reduce((sum, net) => sum + Math.max(0, Number(net.net) || 0), 0);
+              const want =
+                wantPieces instanceof Map && wantPieces.has(cid)
+                  ? Math.max(0, Math.floor(Number(wantPieces.get(cid)) || 0))
+                  : wantComp * Math.max(1, Math.floor(Number(component.quantity) || 1));
+              return have !== want;
+            });
+            if (held.whole === wantWhole && held.compKits === wantComp && piecesMatch) continue;
             await releaseKitReserveDownToPlan({
               kitId: pid,
               row,
@@ -2851,6 +3017,7 @@ class FboSupplyReserveService {
               extraMeta: unreserveMeta,
               fromWhole: wantWhole,
               fromComponents: wantComp,
+              desiredPieces: plan.desiredPiecesByItem?.get(itemId) || null,
             }).catch((err) => logFboReserveFailure(`kit release item ${row.supply_item_id}`, err));
           }
           const heldAfterRelease = await batchGetReservedKitUnitsForFboItems(
@@ -2865,12 +3032,29 @@ class FboSupplyReserveService {
             const lineQty = Math.max(0, parseInt(row.quantity, 10) || 0);
             const held = Math.max(0, Number(heldAfterRelease.get(itemId)) || 0);
             const gap = Math.max(0, lineQty - held);
-            if (gap < 1) continue;
             const rowWh = resolveFboDeductionWarehouseIdForRow(
               profileDeductionWh,
               row.deduction_warehouse_id
             );
-            await applyKitFboReserve(pid, gap, {
+            const netsNow = (
+              await batchGetFboItemReserveNetByProductWarehouse([itemId])
+            ).get(itemId) || [];
+            const piecesShort = (plan.components || []).some((component) => {
+              const cid = Number(component.component_product_id);
+              const per = Math.max(1, Math.floor(Number(component.quantity) || 1));
+              const want = plan.desiredPiecesByItem?.get(itemId)?.get(cid);
+              const target =
+                want != null
+                  ? Math.max(0, Math.floor(Number(want) || 0))
+                  : Math.max(0, lineQty - (kitUnitsHeldOnNets(pid, plan.components, netsNow).whole || 0)) *
+                    per;
+              const have = netsNow
+                .filter((net) => Number(net.productId) === cid)
+                .reduce((sum, net) => sum + Math.max(0, Number(net.net) || 0), 0);
+              return have < target;
+            });
+            if (gap < 1 && !piecesShort) continue;
+            await applyKitFboReserve(pid, lineQty, {
               supplyId: row.fbo_supply_id,
               supplyItemId: row.supply_item_id,
               stockWarehouseIds: rowWh != null ? [rowWh] : [],
@@ -3703,6 +3887,21 @@ class FboSupplyReserveService {
       console.log(
         `[FBO purchase reserve] товар ${productId}: зарезервировано ${reservedNow} из ${wanted}`
       );
+    }
+    // Закупка комплектующей пишет резерв только на неё. Комплект на карточке
+    // считается по полному составу, поэтому сразу добираем остальные детали.
+    const touched = [
+      ...new Set(
+        (lines || [])
+          .map((line) => Number(line?.productId))
+          .filter((id) => Number.isFinite(id) && id > 0)
+      ),
+    ];
+    for (const productId of touched) {
+      await this.onSupplyStockEvent(productId, purchaseWh, {
+        profileId,
+        immediate: true,
+      }).catch((err) => logFboReserveFailure(`purchase kit rebalance product ${productId}`, err));
     }
     return [...reservedByProduct.entries()].map(([productId, quantity]) => ({ productId, quantity }));
   }

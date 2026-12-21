@@ -9,6 +9,7 @@ import {
   adjustFboReserveSplit,
   fboReserveStatusRank,
   freePoolsReturningQueueNet,
+  planKitLineReserveTopUp,
   simulateKitReserveFromPools,
   splitShownKitReserve,
 } from '../src/services/fboSupplyReserve.service.js';
@@ -62,6 +63,75 @@ test('freePoolsReturningQueueNet: свой резерв с пути возвра
     freePoolsReturningQueueNet({ onHand: 20, incoming: 0, reserved: 20 }, 20),
     { onHand: 20, incoming: 0 }
   );
+});
+
+test('planKitLineReserveTopUp: уже закреплённая деталь добирает вторую', () => {
+  const components = [
+    { component_product_id: 16, quantity: 1 },
+    { component_product_id: 22, quantity: 1 },
+  ];
+  const plan = planKitLineReserveTopUp({
+    lineQty: 4,
+    components,
+    heldPieces: new Map([
+      [16, 4],
+      [22, 0],
+    ]),
+    freeOnHand: new Map([
+      [16, 0],
+      [22, 0],
+    ]),
+    freeIncoming: new Map([
+      [16, 0],
+      [22, 42],
+    ]),
+  });
+  assert.equal(plan.addByComponent.get(16), 0);
+  assert.equal(plan.addByComponent.get(22), 4);
+  assert.equal(plan.completeTarget, 4);
+});
+
+test('planKitLineReserveTopUp: свободная деталь закрепляется, даже если комплект ещё неполный', () => {
+  const components = [
+    { component_product_id: 16, quantity: 1 },
+    { component_product_id: 24, quantity: 1 },
+  ];
+  const plan = planKitLineReserveTopUp({
+    lineQty: 2,
+    components,
+    freeOnHand: new Map([
+      [16, 0],
+      [24, 10],
+    ]),
+    freeIncoming: new Map([
+      [16, 0],
+      [24, 0],
+    ]),
+  });
+  assert.equal(plan.addByComponent.get(16), 0);
+  assert.equal(plan.addByComponent.get(24), 2);
+  assert.equal(plan.completeTarget, 0);
+});
+
+test('planKitLineReserveTopUp: уже полный резерв строки больше не добирает', () => {
+  const components = [
+    { component_product_id: 1, quantity: 1 },
+    { component_product_id: 2, quantity: 2 },
+  ];
+  const plan = planKitLineReserveTopUp({
+    lineQty: 3,
+    components,
+    heldPieces: new Map([
+      [1, 3],
+      [2, 6],
+    ]),
+    freeOnHand: new Map([
+      [1, 5],
+      [2, 5],
+    ]),
+  });
+  assert.equal(plan.addByComponent.get(1), 0);
+  assert.equal(plan.addByComponent.get(2), 0);
 });
 
 test('simulateKitReserveFromPools: комплектующие в пути закрывают очередь FIFO', () => {
