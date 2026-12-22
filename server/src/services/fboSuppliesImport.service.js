@@ -1779,6 +1779,8 @@ function resolveYmPlacementCluster(req, target) {
     req?.placement_cluster,
     req?.placementClusterName,
     req?.placement_cluster_name,
+    target?.name,
+    target?.warehouseName,
   ];
   for (const c of candidates) {
     if (c != null && String(c).trim() !== '') return String(c).trim();

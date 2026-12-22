@@ -1096,7 +1096,17 @@ export function FboPurchaseCalculation() {
                 {suppliesOpen
                   ? calc.supplies.map((s) => (
                       <th key={s.id} className="fbo-pc-supply-col" title={s.columnTitle || s.label}>
-                        {s.label}
+                        <span className="fbo-pc-supply-head">
+                          {s.marketplaceLabel ? (
+                            <span className="fbo-pc-supply-mp">{s.marketplaceLabel}</span>
+                          ) : null}
+                          <span className="fbo-pc-supply-cluster">
+                            {s.placementCluster || s.label}
+                          </span>
+                          {s.externalShipmentNumber ? (
+                            <span className="fbo-pc-supply-num">{s.externalShipmentNumber}</span>
+                          ) : null}
+                        </span>
                       </th>
                     ))
                   : null}

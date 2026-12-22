@@ -25,6 +25,44 @@ function normalizeSupplyIds(ids) {
   return out;
 }
 
+function trimText(value) {
+  return value != null ? String(value).trim() : '';
+}
+
+export function marketplaceShortLabel(marketplace) {
+  const key = trimText(marketplace).toLowerCase();
+  if (key === 'ym' || key === 'yandex' || key === 'yandex_market') return 'ЯМ';
+  if (key === 'wb' || key === 'wildberries') return 'WB';
+  if (key === 'ozon') return 'Ozon';
+  return key;
+}
+
+/** Кластер размещения: у Яндекса его часто нет, тогда берём склад назначения. */
+export function resolvePurchaseCalcPlacementCluster(row) {
+  const cluster = trimText(row?.placement_cluster ?? row?.placementCluster);
+  if (cluster) return cluster;
+  const mp = trimText(row?.marketplace).toLowerCase();
+  const warehouse = trimText(row?.marketplace_warehouse_name ?? row?.marketplaceWarehouseName);
+  if ((mp === 'ym' || mp === 'yandex' || mp === 'yandex_market') && warehouse) return warehouse;
+  return '';
+}
+
+export function formatPurchaseCalcSupplyLabel({
+  marketplace,
+  placementCluster,
+  externalShipmentNumber,
+  name,
+  id,
+} = {}) {
+  const parts = [
+    marketplaceShortLabel(marketplace) || null,
+    trimText(placementCluster) || null,
+    trimText(externalShipmentNumber) || null,
+  ].filter(Boolean);
+  if (parts.length) return parts.join(' · ');
+  return trimText(name) || (id != null ? `Поставка #${id}` : 'Поставка');
+}
+
 async function loadOurWarehouse(profileId, warehouseId) {
   const id = Number(warehouseId);
   const pid = normalizeProfileId(profileId);
@@ -705,8 +743,8 @@ class FboSuppliesPurchaseCalcService {
     }
 
     const suppliesR = await query(
-      `SELECT s.id, s.external_shipment_number, s.name, s.placement_cluster,
-              s.organization_id, o.name AS organization_name
+      `SELECT s.id, s.marketplace, s.external_shipment_number, s.name, s.placement_cluster,
+              s.marketplace_warehouse_name, s.organization_id, o.name AS organization_name
        FROM fbo_supplies s
        LEFT JOIN organizations o ON o.id = s.organization_id
        WHERE s.id = ANY($1::bigint[])
@@ -721,17 +759,20 @@ class FboSuppliesPurchaseCalcService {
     }
 
     const supplies = (suppliesR.rows || []).map((row) => {
-      const placementCluster =
-        row.placement_cluster != null ? String(row.placement_cluster).trim() : '';
-      const shipment =
-        row.external_shipment_number != null ? String(row.external_shipment_number).trim() : '';
-      const name = row.name != null ? String(row.name).trim() : '';
-      const label =
-        placementCluster ||
-        shipment ||
-        name ||
-        `Поставка #${row.id}`;
+      const marketplace = trimText(row.marketplace).toLowerCase() || null;
+      const placementCluster = resolvePurchaseCalcPlacementCluster(row);
+      const shipment = trimText(row.external_shipment_number);
+      const name = trimText(row.name);
+      const marketplaceLabel = marketplaceShortLabel(marketplace);
+      const label = formatPurchaseCalcSupplyLabel({
+        marketplace,
+        placementCluster,
+        externalShipmentNumber: shipment,
+        name,
+        id: row.id,
+      });
       const titleParts = [
+        marketplaceLabel || null,
         placementCluster ? `Кластер: ${placementCluster}` : null,
         shipment ? `№ ${shipment}` : null,
         name || null,
@@ -740,7 +781,10 @@ class FboSuppliesPurchaseCalcService {
       return {
         id: row.id,
         label,
+        marketplace,
+        marketplaceLabel: marketplaceLabel || null,
         placementCluster: placementCluster || null,
+        marketplaceWarehouseName: trimText(row.marketplace_warehouse_name) || null,
         externalShipmentNumber: row.external_shipment_number,
         name: row.name,
         organizationId: row.organization_id,
