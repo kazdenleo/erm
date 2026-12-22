@@ -137,7 +137,7 @@
 }
 
 .orders-page .orders-table col.orders-col-sticker {
-  width: 5.5rem;
+  width: 8rem;
 }
 
 .orders-page .orders-table col.orders-col-shipment {
@@ -617,7 +617,11 @@ a.orders-product-cell-text.order-detail-product-link:hover {
 }
 
 /* Колонка «Действия»: иконки в одну строку без внутренней прокрутки */
+.orders-page .orders-table th.orders-col-actions,
+.orders-page .orders-table td.orders-col-actions,
 .orders-col-actions {
+  width: 8.75rem;
+  min-width: 8.75rem;
   vertical-align: middle;
   white-space: nowrap;
   overflow: hidden;
@@ -758,6 +762,16 @@ a.orders-product-cell-text.order-detail-product-link:hover {
   cursor: pointer;
   text-decoration: underline;
   padding: 0;
+}
+
+.orders-page .orders-table th.orders-col-sticker,
+.orders-page .orders-table td.orders-col-sticker {
+  width: 8rem;
+  min-width: 8rem;
+  white-space: nowrap;
+  overflow: hidden;
+  vertical-align: middle;
+  box-sizing: border-box;
 }
 
 .orders-col-sticker .order-sticker-display {

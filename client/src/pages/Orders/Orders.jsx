@@ -3812,7 +3812,7 @@ export function Orders() {
                 </th>
                 <th className="orders-col-qty">Количество</th>
                 <th className="orders-col-price">Цена</th>
-                {showStickerColumn ? <th>Стикер</th> : null}
+                {showStickerColumn ? <th className="orders-col-sticker">Стикер</th> : null}
                 {showShipmentColumn ? <th>Отгрузка</th> : null}
                 <th className="orders-col-actions">Действия</th>
               </tr>
