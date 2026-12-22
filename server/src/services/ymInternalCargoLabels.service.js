@@ -49,7 +49,14 @@ function wrapLabelLine(text, maxChars) {
     current = word;
   }
   if (current) lines.push(current);
-  return lines.slice(0, 2);
+  if (lines.length <= 2) return lines;
+  return [lines[0], lines.slice(1).join(' ')];
+}
+
+function fitFontSize(text, maxWidthPx, maxPx, minPx) {
+  const value = String(text || '');
+  const byWidth = Math.floor(maxWidthPx / Math.max(1, value.length * 0.62));
+  return Math.max(minPx, Math.min(maxPx, byWidth));
 }
 
 function isYmSupply(supply) {
@@ -57,7 +64,7 @@ function isYmSupply(supply) {
   return mp === 'ym' || mp === 'yandex' || mp.includes('yandex');
 }
 
-async function renderYmInternalCargoLabelPng(supply, cargo) {
+export async function renderYmInternalCargoLabelPng(supply, cargo) {
   const barcode = String(cargo?.barcode || '').trim();
   const boxNo = parseYmInternalCargoBoxNo(barcode, supply.id);
   if (!boxNo) {
@@ -68,35 +75,52 @@ async function renderYmInternalCargoLabelPng(supply, cargo) {
 
   const W = Math.round(YM_INTERNAL_LABEL_WIDTH_MM * PX_PER_MM);
   const H = Math.round(YM_INTERNAL_LABEL_HEIGHT_MM * PX_PER_MM);
-  const pad = Math.round(1.6 * PX_PER_MM);
+  const pad = Math.round(1.4 * PX_PER_MM);
   const supplyNo = ymSupplyNumber(supply);
   const city = ymSupplyCity(supply) || 'Город не указан';
-  const cityLines = wrapLabelLine(city, 28);
+  const boxLabel = `Короб ${boxNo}`;
+  const supplyLabel = `№ ${supplyNo}`;
+  const innerW = W - pad * 2;
+  const boxFs = fitFontSize(boxLabel, Math.round(innerW * 0.42), 36, 24);
+  const supplyFs = fitFontSize(supplyLabel, innerW - Math.round(boxLabel.length * boxFs * 0.62) - 12, 30, 20);
+  const cityMaxChars = Math.max(12, Math.floor(innerW / (22 * 0.58)));
+  const cityLines = wrapLabelLine(city, cityMaxChars);
+  const cityFs = Math.min(
+    24,
+    ...cityLines.map((line) => fitFontSize(line, innerW, 24, 16))
+  );
+  const barcodeTextFs = fitFontSize(barcode, innerW, 24, 16);
   const fontCss = getLabelSvgFontFaceCss();
 
   const barcodeBuf = await bwipjs.toBuffer({
     bcid: 'code128',
     text: barcode,
-    scale: 3,
-    height: 10,
+    scale: 4,
+    height: 12,
     includetext: false,
     paddingwidth: 0,
     paddingheight: 0,
   });
-  const barcodeW = W - pad * 2;
-  const barcodeH = Math.round(11 * PX_PER_MM);
-  const barcodeTop = H - pad - barcodeH - 28;
+  const barcodeW = innerW;
+  const barcodeH = Math.round(13 * PX_PER_MM);
+  const barcodeTop = Math.round((H - barcodeH) / 2);
   const barcodeFitted = await sharp(barcodeBuf)
     .resize({ width: barcodeW, height: barcodeH, fit: 'fill', kernel: sharp.kernel.nearest })
     .png()
     .toBuffer();
+
+  const headerY = pad + supplyFs;
+  const cityStartY = headerY + Math.round(cityFs * 1.15);
   const citySvg = cityLines
     .map(
       (line, index) =>
-        `<text x="${W / 2}" y="${pad + 52 + index * 16}" font-family="${LABEL_FONT_FAMILY}" font-size="13"
+        `<text x="${W / 2}" y="${cityStartY + index * Math.round(cityFs * 1.12)}" font-family="${LABEL_FONT_FAMILY}" font-size="${cityFs}"
         font-weight="700" text-anchor="middle" fill="#000">${escXml(line)}</text>`
     )
     .join('\n  ');
+  const captionFs = 20;
+  const captionY = barcodeTop - 10;
+  const barcodeTextY = Math.min(H - pad, barcodeTop + barcodeH + barcodeTextFs + 6);
 
   const svg = `<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}">
@@ -104,14 +128,14 @@ async function renderYmInternalCargoLabelPng(supply, cargo) {
 ${fontCss}
   ]]></style></defs>
   <rect width="100%" height="100%" fill="#fff"/>
-  <text x="${pad}" y="${pad + 16}" font-family="${LABEL_FONT_FAMILY}" font-size="13"
-        font-weight="700" text-anchor="start" fill="#000">№ ${escXml(supplyNo)}</text>
-  <text x="${W - pad}" y="${pad + 16}" font-family="${LABEL_FONT_FAMILY}" font-size="16"
-        font-weight="700" text-anchor="end" fill="#000">Короб ${boxNo}</text>
+  <text x="${pad}" y="${headerY}" font-family="${LABEL_FONT_FAMILY}" font-size="${supplyFs}"
+        font-weight="700" text-anchor="start" fill="#000">${escXml(supplyLabel)}</text>
+  <text x="${W - pad}" y="${headerY}" font-family="${LABEL_FONT_FAMILY}" font-size="${boxFs}"
+        font-weight="700" text-anchor="end" fill="#000">${escXml(boxLabel)}</text>
   ${citySvg}
-  <text x="${W / 2}" y="${barcodeTop - 6}" font-family="${LABEL_FONT_FAMILY}" font-size="11"
-        text-anchor="middle" fill="#000">ШК грузоместа</text>
-  <text x="${W / 2}" y="${H - pad + 2}" font-family="${LABEL_FONT_FAMILY}" font-size="12"
+  <text x="${W / 2}" y="${captionY}" font-family="${LABEL_FONT_FAMILY}" font-size="${captionFs}"
+        font-weight="700" text-anchor="middle" fill="#000">ШК грузоместа</text>
+  <text x="${W / 2}" y="${barcodeTextY}" font-family="${LABEL_FONT_FAMILY}" font-size="${barcodeTextFs}"
         font-weight="700" text-anchor="middle" fill="#000">${escXml(barcode)}</text>
 </svg>`;
 
