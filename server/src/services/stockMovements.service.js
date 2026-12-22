@@ -17,6 +17,7 @@ import {
 } from '../constants/netReservedStockSql.js';
 import { syncProductQuantityFromWarehouseStock } from './productWarehouseQuantity.service.js';
 import { shouldRecalcReserveAfterStockMovement } from '../utils/stockMovementReserveRecalc.js';
+import { outstandingShipmentQty } from '../utils/outstandingShipmentQty.js';
 
 function formatProductLabelForStockError(product, productId) {
   const sku = product?.sku != null ? String(product.sku).trim() : '';
@@ -3379,6 +3380,7 @@ class StockMovementsService {
     productId,
     {
       shipQty: shipQtyRaw,
+      lineQty: lineQtyRaw = null,
       unreserveReason,
       shipmentReason,
       meta = {},
@@ -3387,7 +3389,11 @@ class StockMovementsService {
     } = {}
   ) {
     const idNum = typeof productId === 'string' ? parseInt(productId, 10) : Number(productId);
-    const shipQty = Math.max(0, Math.floor(Number(shipQtyRaw) || 0));
+    let shipQty = Math.max(0, Math.floor(Number(shipQtyRaw) || 0));
+    const lineQty =
+      lineQtyRaw != null && lineQtyRaw !== ''
+        ? Math.max(0, Math.floor(Number(lineQtyRaw) || 0))
+        : null;
     if (!idNum || Number.isNaN(idNum) || shipQty <= 0) {
       return { skipped: true, shipQty: 0, release: 0 };
     }
@@ -3444,6 +3450,26 @@ class StockMovementsService {
       }
       netForOrder = Math.max(0, Math.floor(Number(netForOrder) || 0));
 
+      // Повторная проверка под блокировкой: параллельное закрытие и синк не должны списать заказ дважды.
+      if (lineQty != null && ((Number.isFinite(orderDbIdNum) && orderDbIdNum >= 1) || mpOrderId)) {
+        const orderKey =
+          Number.isFinite(orderDbIdNum) && orderDbIdNum >= 1 ? String(orderDbIdNum) : String(mpOrderId);
+        const shippedR = await client.query(
+          `SELECT COALESCE(SUM(CASE WHEN type = 'shipment' THEN -quantity_change ELSE 0 END), 0)::int AS shipped
+           FROM stock_movements
+           WHERE product_id = $1
+             AND type = 'shipment'
+             AND ${stockMovementMetaOrderKeySql('')} = $2`,
+          [idNum, orderKey]
+        );
+        const alreadyShipped = Math.max(0, Number(shippedR.rows?.[0]?.shipped) || 0);
+        shipQty = outstandingShipmentQty(lineQty, alreadyShipped, netForOrder);
+      }
+
+      if (shipQty <= 0) {
+        await client.query('COMMIT');
+        result = { skipped: true, release: 0, warehouseId, newWh: null };
+      } else {
       if (requireReserve && netForOrder < shipQty) {
         const err = new Error(
           `Недостаточно резерва для отгрузки: зарезервировано ${netForOrder}, к отгрузке ${shipQty}`
@@ -3555,11 +3581,16 @@ class StockMovementsService {
 
       await client.query('COMMIT');
       result = { release, unreserveMovement, shipmentMovement, warehouseId, newWh };
+      }
     } catch (e) {
       await client.query('ROLLBACK');
       throw e;
     } finally {
       client.release();
+    }
+
+    if (result?.skipped) {
+      return { skipped: true, shipQty: 0, release: 0 };
     }
 
     try {

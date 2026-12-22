@@ -4,7 +4,7 @@
  */
 
 import fetch from 'node-fetch';
-import { query } from '../config/database.js';
+import { query, getClient } from '../config/database.js';
 import { ORDER_PRODUCT_LATERAL_SUBQUERY_SQL } from '../constants/orderProductMatchSql.js';
 import repositoryFactory from '../config/repository-factory.js';
 import stockMovementsService, { runWithProductStockLock } from './stockMovements.service.js';
@@ -2480,6 +2480,7 @@ class OrdersService {
 
     await stockMovementsService.applyOrderAssemblyShipment(pid, {
       shipQty,
+      lineQty,
       unreserveReason: `Отгрузка: снятие резерва по заказу ${orderIdStr}`.trim(),
       shipmentReason: `Отгрузка: списание наличия по заказу ${orderIdStr}`.trim(),
       meta: metaBase,
@@ -2489,10 +2490,104 @@ class OrdersService {
     if (opts.touchedProductIds instanceof Set) opts.touchedProductIds.add(pid);
   }
 
-  async _withKitAssemblyStockLocks(kitProductId, fn) {
-    // Сериализация — в applyOrderAssemblyShipment (xact_lock в одной транзакции).
-    // Внешний runWithProductStockLock давал deadlock: два соединения, один product_id.
-    return fn();
+  async _withOrderShipmentStockLock(orderDbId, fn) {
+    const oid = Number(orderDbId);
+    if (!Number.isFinite(oid) || oid < 1) return fn();
+    const lockClient = await getClient();
+    await lockClient.query(`SET lock_timeout = '60s'`);
+    try {
+      await lockClient.query(`SELECT pg_advisory_lock(hashtext('ord-ship:' || $1::text))`, [oid]);
+    } catch (e) {
+      try {
+        await lockClient.query(`SET lock_timeout = DEFAULT`);
+      } catch {
+        /* ignore */
+      }
+      try {
+        lockClient.release();
+      } catch {
+        /* ignore */
+      }
+      const msg = String(e?.message || e || '');
+      if (/lock_timeout|canceling statement due to lock timeout/i.test(msg)) {
+        const err = new Error('Списание заказа временно занято другим процессом. Повторите через несколько секунд.');
+        err.statusCode = 409;
+        throw err;
+      }
+      throw e;
+    }
+    try {
+      await lockClient.query(`SET lock_timeout = DEFAULT`);
+    } catch {
+      /* ignore */
+    }
+    try {
+      return await fn();
+    } finally {
+      try {
+        await lockClient.query(`SELECT pg_advisory_unlock_all()`);
+      } catch {
+        /* ignore */
+      }
+      try {
+        lockClient.release();
+      } catch {
+        /* ignore */
+      }
+    }
+  }
+
+  async _withKitAssemblyStockLocks(kitProductId, orderDbId, fn) {
+    // План комплекта считается до списания целого SKU и комплектующих — их product_id разные,
+    // поэтому одной блокировки товара мало. Ключ заказа не пересекается с lock product_id.
+    const kitId = Number(kitProductId);
+    const oid = Number(orderDbId);
+    if (!Number.isFinite(kitId) || kitId < 1 || !Number.isFinite(oid) || oid < 1) return fn();
+    const lockClient = await getClient();
+    await lockClient.query(`SET lock_timeout = '60s'`);
+    try {
+      await lockClient.query(
+        `SELECT pg_advisory_lock(hashtext('kit-ord-ship:' || $1::text || ':' || $2::text))`,
+        [kitId, oid]
+      );
+    } catch (e) {
+      try {
+        await lockClient.query(`SET lock_timeout = DEFAULT`);
+      } catch {
+        /* ignore */
+      }
+      try {
+        lockClient.release();
+      } catch {
+        /* ignore */
+      }
+      const msg = String(e?.message || e || '');
+      if (/lock_timeout|canceling statement due to lock timeout/i.test(msg)) {
+        const err = new Error('Списание комплекта временно занято другим процессом. Повторите через несколько секунд.');
+        err.statusCode = 409;
+        throw err;
+      }
+      throw e;
+    }
+    try {
+      await lockClient.query(`SET lock_timeout = DEFAULT`);
+    } catch {
+      /* ignore */
+    }
+    try {
+      return await fn();
+    } finally {
+      try {
+        await lockClient.query(`SELECT pg_advisory_unlock_all()`);
+      } catch {
+        /* ignore */
+      }
+      try {
+        lockClient.release();
+      } catch {
+        /* ignore */
+      }
+    }
   }
 
   /**
@@ -2503,7 +2598,8 @@ class OrdersService {
     const kitId = Number(kitProductId);
     if (!Number.isFinite(kitId) || kitId < 1) return;
 
-    return this._withKitAssemblyStockLocks(kitId, () =>
+    const orderDbId = orderRowDbId(orderRow);
+    return this._withKitAssemblyStockLocks(kitId, orderDbId, () =>
       this._applyAssemblyStockForKitOrderLocked(orderRow, kitId, opts)
     );
   }
@@ -2514,6 +2610,8 @@ class OrdersService {
 
     const orderDbId = orderRowDbId(orderRow);
     if (!orderDbId) return;
+    // После ожидания блокировки план пересчитывается заново: параллельный проход мог уже списать комплект.
+    if (await this.isOrderFullyShipped(orderRow)) return;
 
     const kitQty = Math.max(1, parseInt(orderRow.quantity, 10) || 1);
     const metaBase = await this._assemblyMetaForOrderProduct(orderRow, kitId);
@@ -2550,6 +2648,7 @@ class OrdersService {
     if (wholeUnitsToShip > 0) {
       await stockMovementsService.applyOrderAssemblyShipment(kitId, {
         shipQty: wholeUnitsToShip,
+        lineQty: wholeUnitsToShip,
         unreserveReason: `Отгрузка: снятие резерва комплекта по заказу ${orderIdStr}`.trim(),
         shipmentReason: `Отгрузка: списание комплекта (1 SKU) по заказу ${orderIdStr}`.trim(),
         meta: metaBase,
@@ -2624,6 +2723,14 @@ class OrdersService {
    */
   async _applyAssemblyStockForOrderRow(orderRow, opts = {}) {
     if (!repositoryFactory.isUsingPostgreSQL() || !orderRow) return;
+    const orderDbId = orderRowDbId(orderRow);
+    if (!orderDbId) return;
+    return this._withOrderShipmentStockLock(orderDbId, () =>
+      this._applyAssemblyStockForOrderRowLocked(orderRow, opts)
+    );
+  }
+
+  async _applyAssemblyStockForOrderRowLocked(orderRow, opts = {}) {
     const orderDbId = orderRowDbId(orderRow);
     if (!orderDbId) return;
 

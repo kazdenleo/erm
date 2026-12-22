@@ -1292,6 +1292,25 @@ async function closeShipment(
 
   await saveLocalShipments(shipmentsToSave);
 
+  // Статус сразу: поставка уже закрыта, а списание остатков по заказам идёт следом и может занять минуты.
+  const effectiveProfileId = shipToClose.profileId ?? profileId ?? null;
+  if (stockOrderIdsNoCancelled.length > 0 && shipToClose.marketplace) {
+    try {
+      const { default: ordersService } = await import('./orders.service.js');
+      const earlyStatus = await ordersService.markShipmentOrdersAsShipped(
+        shipToClose.marketplace,
+        [...stockOrderIdsNoCancelled],
+        effectiveProfileId
+      );
+      logger.info(
+        `[Shipments] Закрытие ${shipmentId}: статус до списания — обновлено ${earlyStatus?.updated ?? 0}, ` +
+          `пропущено ${earlyStatus?.skipped ?? 0}, не найдено ${earlyStatus?.notFound ?? 0}`
+      );
+    } catch (e) {
+      logger.warn(`[Shipments] Закрытие ${shipmentId}: статус до списания:`, e?.message || e);
+    }
+  }
+
   if (shipToClose.marketplace === 'wildberries') {
     const wbCloseCtx = {
       shipmentId,
@@ -1322,9 +1341,8 @@ async function closeShipment(
   }
 
   // Остатки — по всем заказам, что были в поставке (в т.ч. убранным как «в пути»/«отгружен»),
-  // кроме явно снятых при закрытии и отменённых; затем → внутренний «Отгружен».
+  // кроме явно снятых при закрытии и отменённых. Статус уже выставлен выше; повтор — страховка.
   let stockClose = null;
-  const effectiveProfileId = shipToClose.profileId ?? profileId ?? null;
   if (stockOrderIdsNoCancelled.length > 0 && shipToClose.marketplace) {
     stockClose = await finalizeShipmentCloseStock({
       shipmentId,
