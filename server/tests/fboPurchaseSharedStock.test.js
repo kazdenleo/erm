@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { allocateSharedStockAcrossProductRows } from '../src/services/fboSuppliesPurchaseCalc.service.js';
+import {
+  allocateSharedStockAcrossProductRows,
+  coveredComponentQtyByWholeKits,
+} from '../src/services/fboSuppliesPurchaseCalc.service.js';
 
 test('комплекты делят общий остаток комплектующей', () => {
   const rows = [
@@ -84,4 +87,64 @@ test('одна строка артикула сохраняет полный о�
 
   allocateSharedStockAcrossProductRows(rows);
   assert.equal(rows[0]._availableForPurchase, undefined);
+});
+
+test('готовые комплекты закрывают потребность в комплектующих', () => {
+  assert.equal(
+    coveredComponentQtyByWholeKits({
+      rowType: 'component',
+      kitProductId: 409,
+      perKit: 1,
+      supplyQty: { 229: 5, 236: 1 },
+      wholeKitAvailable: 12,
+    }),
+    6
+  );
+  assert.equal(
+    coveredComponentQtyByWholeKits({
+      rowType: 'component',
+      kitProductId: 344,
+      perKit: 2,
+      supplyQty: { 226: 4, 232: 4 },
+      supplyCells: {
+        226: { isKitComponent: true, quantity: 2, perKit: 2 },
+        232: { isKitComponent: true, quantity: 2, perKit: 2 },
+      },
+      wholeKitAvailable: 3,
+    }),
+    6
+  );
+});
+
+test('комплект с готовыми комплектами не забирает общий остаток комплектующей', () => {
+  const rows = [
+    {
+      key: 'kit:409:p:539',
+      rowType: 'component',
+      productId: 539,
+      kitProductId: 409,
+      perKit: 1,
+      supplyQty: { 1: 6 },
+      stockForPurchase: 2,
+      incoming: 0,
+      wholeKitAvailable: 6,
+    },
+    {
+      key: 'kit:500:p:539',
+      rowType: 'component',
+      productId: 539,
+      kitProductId: 500,
+      perKit: 1,
+      supplyQty: { 2: 4 },
+      stockForPurchase: 2,
+      incoming: 0,
+      wholeKitAvailable: 0,
+    },
+  ];
+
+  allocateSharedStockAcrossProductRows(rows);
+
+  const byKey = Object.fromEntries(rows.map((row) => [row.key, row._availableForPurchase]));
+  assert.equal(byKey['kit:409:p:539'], 6);
+  assert.equal(byKey['kit:500:p:539'], 2);
 });

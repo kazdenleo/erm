@@ -1,6 +1,7 @@
 /**
  * Расчёт закупки по выбранным поставкам FBO.
  * Комплекты в поставке раскрываются в комплектующие (закупаем детали, не SKU комплекта).
+ * Готовые комплекты на складе списания закрывают поставку: детали под них не закупаем.
  */
 
 import { query } from '../config/database.js';
@@ -163,6 +164,20 @@ function rowPerKitFromCells(row) {
   return max;
 }
 
+/**
+ * Сколько штук комплектующей закрывают готовые комплекты.
+ * Комплект на складе списания уже можно отдать в поставку, детали под него не закупаем.
+ */
+export function coveredComponentQtyByWholeKits(row) {
+  if (!row || (row.rowType !== 'component' && row.kitProductId == null)) return 0;
+  const kitsAvailable = Math.max(0, Math.floor(Number(row.wholeKitAvailable) || 0));
+  if (kitsAvailable <= 0) return 0;
+  const perKit = Math.max(1, Number(row.perKit) || rowPerKitFromCells(row) || 1);
+  const componentNeed = Math.max(0, computeSupplyComponentQtyTotal(row));
+  const kitNeed = Math.floor(componentNeed / perKit);
+  return Math.min(kitNeed, kitsAvailable) * perKit;
+}
+
 function ensureProductRow(rowMap, key, init) {
   if (!rowMap.has(key)) {
     const onHand = Math.max(0, Number(init.onHand) || 0);
@@ -255,6 +270,7 @@ function addKitLine(
     availableForPurchaseByProduct,
     incomingByProduct,
     incomingTotalByProduct,
+    wholeKitAvailable = 0,
   }
 ) {
   if (!kitHeaderMap.has(kitProductId)) {
@@ -268,9 +284,14 @@ function addKitLine(
       supplyQty: {},
       supplyCells: {},
       supplyItemIds: [],
+      wholeKitAvailable: Math.max(0, Math.floor(Number(wholeKitAvailable) || 0)),
     });
   }
   const header = kitHeaderMap.get(kitProductId);
+  header.wholeKitAvailable = Math.max(
+    Number(header.wholeKitAvailable) || 0,
+    Math.max(0, Math.floor(Number(wholeKitAvailable) || 0))
+  );
   if (!header.supplySku && kitSupplySku) header.supplySku = kitSupplySku;
   header.supplyQty[supplyId] = (Number(header.supplyQty[supplyId]) || 0) + kitQty;
   header.supplyCells[supplyId] = mergeKitHeaderCell(header.supplyCells[supplyId], {
@@ -305,6 +326,8 @@ function addKitLine(
     agg.kitProductId = kitProductId;
     agg.parentKey = header.key;
     agg.kitSources = [{ kitProductId, label: kitLabel }];
+    agg.wholeKitAvailable = Math.max(0, Math.floor(Number(wholeKitAvailable) || 0));
+    agg.perKit = Math.max(1, Number(perKit) || 1);
     const prevQty = agg.supplyQty[supplyId] || 0;
     agg.supplyQty[supplyId] = prevQty + componentQty;
     agg.supplyCells[supplyId] = mergeSupplyCell(agg.supplyCells[supplyId], {
@@ -329,13 +352,14 @@ function finalizeKitHeaderRow(header) {
     rowType: 'kit',
     isKitHeader: true,
     supplyQtyTotal,
-    onHand: null,
+    onHand: Math.max(0, Math.floor(Number(header.wholeKitAvailable) || 0)),
     incoming: null,
     cost: null,
     toPurchase: 0,
     lineCostTotal: 0,
     perKit: null,
     isKitComponentRow: false,
+    wholeKitAvailable: Math.max(0, Math.floor(Number(header.wholeKitAvailable) || 0)),
   };
 }
 
@@ -357,10 +381,11 @@ function finalizePurchaseRow(r) {
     0,
     Number(r.stockForPurchase != null ? r.stockForPurchase : r.onHand) || 0
   );
+  const coveredByWholeKits = coveredComponentQtyByWholeKits({ ...r, perKit });
   const available =
     r._availableForPurchase != null
       ? Math.max(0, Number(r._availableForPurchase) || 0)
-      : stockForPurchase + (Number(r.incoming) || 0);
+      : stockForPurchase + (Number(r.incoming) || 0) + coveredByWholeKits;
   const toPurchase = Math.max(0, r.supplyQtyTotal - available);
   const lineCostTotal = Math.round(toPurchase * r.cost * 100) / 100;
   const incoming = Number(r.incoming) || 0;
@@ -374,6 +399,7 @@ function finalizePurchaseRow(r) {
     incoming,
     incomingTotal,
     reservedForSupplies,
+    coveredByWholeKits,
     toPurchase,
     lineCostTotal,
   };
@@ -409,11 +435,12 @@ export function allocateSharedStockAcrossProductRows(rawRows) {
     });
     let remaining = pool;
     for (const r of rows) {
-      // need ≈ supplyQtyTotal до finalize
-      const need = Math.max(0, computeSupplyComponentQtyTotal(r));
+      // Готовые комплекты закрывают свою строку и не забирают общий остаток комплектующих.
+      const covered = coveredComponentQtyByWholeKits(r);
+      const need = Math.max(0, computeSupplyComponentQtyTotal(r) - covered);
       const take = Math.min(need, remaining);
       remaining -= take;
-      r._availableForPurchase = take;
+      r._availableForPurchase = covered + take;
     }
   }
 }
@@ -774,11 +801,15 @@ class FboSuppliesPurchaseCalcService {
     const availableForPurchaseByProduct = new Map();
     const incomingByProduct = new Map();
     const incomingTotalByProduct = new Map();
+    const wholeKitAvailableByKit = new Map();
     for (const stockPid of stockProductIds) {
       onHandByProduct.set(stockPid, 0);
       availableForPurchaseByProduct.set(stockPid, 0);
       incomingByProduct.set(stockPid, 0);
       incomingTotalByProduct.set(stockPid, 0);
+    }
+    for (const kitId of kitIdsWithComponents) {
+      wholeKitAvailableByKit.set(kitId, 0);
     }
     if (stockProductIds.length) {
       const [available, totalIncR] = await Promise.all([
@@ -819,6 +850,23 @@ class FboSuppliesPurchaseCalcService {
         incomingByProduct.set(stockPid, Math.max(0, Number(cell?.incoming) || 0));
       }
     }
+    if (kitIdsWithComponents.length) {
+      const kitAvailable = await fboSupplyReserveService.getAvailableStockAndIncomingForPurchaseCalc(
+        kitIdsWithComponents,
+        {
+          profileId: pid,
+          warehouseId: fboWh.id,
+          excludeSupplyIds: ids,
+        }
+      );
+      for (const kitId of kitIdsWithComponents) {
+        const cell = kitAvailable.get(kitId);
+        const kits =
+          Math.max(0, Number(cell?.availableForPurchase) || 0) +
+          Math.max(0, Number(cell?.incoming) || 0);
+        wholeKitAvailableByKit.set(kitId, kits);
+      }
+    }
 
     const kitHeaderMap = new Map();
     const productRowMap = new Map();
@@ -845,6 +893,7 @@ class FboSuppliesPurchaseCalcService {
           availableForPurchaseByProduct,
           incomingByProduct,
           incomingTotalByProduct,
+          wholeKitAvailable: wholeKitAvailableByKit.get(productId) || 0,
         });
         continue;
       }

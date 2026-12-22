@@ -2960,6 +2960,11 @@
   font-weight: 600;
 }
 
+.fbo-pc-kit-header-name .text-muted {
+  font-weight: 400;
+  margin-left: 6px;
+}
+
 .fbo-pc-kit-header-name .badge {
   flex-shrink: 0;
 }

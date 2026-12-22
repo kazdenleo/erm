@@ -50,6 +50,30 @@ export function sumSupplyQty(supplyQty = {}) {
   return Object.values(supplyQty).reduce((s, v) => s + (Number(v) || 0), 0);
 }
 
+function rowPerKit(row) {
+  let max = Math.max(1, Number(row?.perKit) || 1);
+  for (const cell of Object.values(row?.supplyCells || {})) {
+    if (cell?.isKitComponent && cell.perKit) {
+      max = Math.max(max, Number(cell.perKit) || 1);
+    }
+  }
+  return max;
+}
+
+/**
+ * Сколько штук комплектующей закрывают готовые комплекты на складе списания.
+ * Эти комплекты уже можно отдать в поставку, детали под них не закупаем.
+ */
+export function coveredComponentQtyByWholeKits(row) {
+  if (!row || (row.rowType !== 'component' && row.kitProductId == null)) return 0;
+  const kitsAvailable = Math.max(0, Math.floor(Number(row.wholeKitAvailable) || 0));
+  if (kitsAvailable <= 0) return 0;
+  const perKit = rowPerKit(row);
+  const componentNeed = Math.max(0, computeSupplyComponentQtyTotal(row));
+  const kitNeed = Math.floor(componentNeed / perKit);
+  return Math.min(kitNeed, kitsAvailable) * perKit;
+}
+
 /** Сумма потребности в штуках комплектующего (не в комплектах). */
 export function computeSupplyComponentQtyTotal(row) {
   const supplyQty = row.supplyQty || {};
@@ -119,6 +143,11 @@ export function recalcPurchaseRow(row) {
   const supplyQtyTotal = computeSupplyComponentQtyTotal({ ...row, supplyQty });
   const { stockForPurchase, incoming } = purchaseStockPool(row);
   const reservedForSupplies = reservedForPurchaseSupplies(row);
+  const coveredByWholeKits = coveredComponentQtyByWholeKits({
+    ...row,
+    supplyQty,
+    supplyQtyTotal,
+  });
   return withPurchaseNeed(
     {
       ...row,
@@ -126,8 +155,9 @@ export function recalcPurchaseRow(row) {
       supplyQtyTotal,
       stockForPurchase,
       reservedForSupplies,
+      coveredByWholeKits,
     },
-    stockForPurchase + incoming
+    stockForPurchase + incoming + coveredByWholeKits
   );
 }
 
@@ -155,10 +185,14 @@ function allocateSharedPurchaseStock(rows) {
     });
     let remaining = purchaseStockPool(next[ordered[0]]).pool;
     for (const index of ordered) {
-      const need = Math.max(0, Number(next[index].supplyQtyTotal) || 0);
+      const covered = coveredComponentQtyByWholeKits(next[index]);
+      const need = Math.max(0, (Number(next[index].supplyQtyTotal) || 0) - covered);
       const take = Math.min(need, remaining);
       remaining -= take;
-      next[index] = withPurchaseNeed(next[index], take);
+      next[index] = withPurchaseNeed(
+        { ...next[index], coveredByWholeKits: covered },
+        covered + take
+      );
     }
   }
   return next;

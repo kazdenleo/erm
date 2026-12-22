@@ -1168,6 +1168,14 @@ export function FboPurchaseCalculation() {
                         <span className="fbo-pc-name" title={getPurchaseRowDisplayName(row)}>
                           {getPurchaseRowDisplayName(row)}
                         </span>
+                        {Number(row.wholeKitAvailable) > 0 ? (
+                          <span
+                            className="text-muted small"
+                            title="Готовые комплекты на складе списания. Они закрывают поставку, комплектующие под них не закупаются."
+                          >
+                            готовых {Number(row.wholeKitAvailable)}
+                          </span>
+                        ) : null}
                       </div>
                     ) : (
                       <div
@@ -1320,7 +1328,13 @@ export function FboPurchaseCalculation() {
                     : null}
                   <td>
                     {isKitHeader ? (
-                      '—'
+                      Number(row.wholeKitAvailable) > 0 ? (
+                        <span title="Готовые комплекты, доступные этим поставкам">
+                          {Number(row.wholeKitAvailable)}
+                        </span>
+                      ) : (
+                        '—'
+                      )
                     ) : (
                       <>
                         {reservedForPurchaseSupplies(row)}

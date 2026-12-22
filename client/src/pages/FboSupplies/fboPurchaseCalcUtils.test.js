@@ -198,6 +198,42 @@ describe('недозакупка в расчёте FBO', () => {
     expect(collapsed[0].remainingToPurchase).toBe(6);
   });
 
+  test('готовые комплекты убирают закупку комплектующих', () => {
+    const rows = recalcPurchaseRows([
+      {
+        key: 'kit:409:p:539',
+        productId: 539,
+        kitProductId: 409,
+        rowType: 'component',
+        perKit: 1,
+        supplyQty: { 229: 5, 236: 1 },
+        stockForPurchase: 0,
+        onHand: 0,
+        incoming: 0,
+        wholeKitAvailable: 12,
+      },
+      {
+        key: 'kit:344:p:474',
+        productId: 474,
+        kitProductId: 344,
+        rowType: 'component',
+        perKit: 2,
+        supplyQty: { 226: 4, 232: 4 },
+        supplyCells: {
+          226: { isKitComponent: true, quantity: 2, perKit: 2 },
+          232: { isKitComponent: true, quantity: 2, perKit: 2 },
+        },
+        stockForPurchase: 0,
+        onHand: 0,
+        incoming: 0,
+        wholeKitAvailable: 3,
+      },
+    ]);
+    const byKey = Object.fromEntries(rows.map((row) => [row.key, row.toPurchase]));
+    expect(byKey['kit:409:p:539']).toBe(0);
+    expect(byKey['kit:344:p:474']).toBe(2);
+  });
+
   test('комплект остаётся в фильтре, если комплектующую не купили', () => {
     const rows = mergePurchasedProgress(
       [
