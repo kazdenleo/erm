@@ -15,7 +15,7 @@ async function makeA4Pdf(pageCount) {
 }
 
 describe('ymCargoLabelsPrint', () => {
-  test('splits Market A4 PDF into one 75x120 page per cargo label', async () => {
+  test('splits Market A4 PDF into one upright 75x120 page per cargo label', async () => {
     const pages = await buildYmThermalCargoLabelPages(await makeA4Pdf(5));
     expect(pages).toHaveLength(5);
     for (const buf of pages) {

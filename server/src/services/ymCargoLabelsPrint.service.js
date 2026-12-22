@@ -1,11 +1,11 @@
 /**
  * Ярлыки грузомест Маркета приходят листом A4, по одному грузоместу на страницу.
- * Термопринтер коробов печатает ленту 75×120 и из многостраничного PDF берёт только первый лист.
- * Готовим каждую страницу отдельно: обрезаем поля A4, кладём ярлык на 75×120
- * и поворачиваем так же, как этикетки коробов Ozon — иначе Print Helper печатает лист боком.
+ * Термопринтер печатает ленту 120×75 (в программе это 75×120) и из многостраничного PDF
+ * берёт только первый лист. Готовим каждую страницу отдельно: обрезаем поля A4
+ * и кладём ярлык вдоль этикетки, без поворота — так же, как остальные этикетки 120×75.
  */
 
-import { PDFDocument, degrees } from 'pdf-lib';
+import { PDFDocument } from 'pdf-lib';
 
 const MM_TO_PT = 72 / 25.4;
 
@@ -37,7 +37,7 @@ function cropForPage(page) {
 }
 
 /**
- * Одна страница ярлыка Маркета → PDF 75×120 для термопринтера коробов.
+ * Одна страница ярлыка Маркета → PDF 75×120, текст вдоль этикетки 120×75.
  * @param {import('pdf-lib').PDFDocument} src
  * @param {number} pageIndex
  * @returns {Promise<Buffer>}
@@ -52,24 +52,19 @@ async function buildThermalPage(src, pageIndex) {
   const embedded = await out.embedPage(srcPage, crop);
   const page = out.addPage([YM_THERMAL_WIDTH_PT, YM_THERMAL_HEIGHT_PT]);
 
-  // Поворот на 90° по часовой: высота ярлыка ложится поперёк ленты 75 мм.
+  // Без поворота: этикетка 120×75 в программе — страница 75 мм шириной и 120 мм высотой.
   const scale = Math.min(
-    (YM_THERMAL_WIDTH_PT - 2 * PAGE_MARGIN_PT) / srcH,
-    (YM_THERMAL_HEIGHT_PT - 2 * PAGE_MARGIN_PT) / srcW
+    (YM_THERMAL_WIDTH_PT - 2 * PAGE_MARGIN_PT) / srcW,
+    (YM_THERMAL_HEIGHT_PT - 2 * PAGE_MARGIN_PT) / srcH
   );
   const drawW = srcW * scale;
   const drawH = srcH * scale;
-  const boxW = drawH;
-  const boxH = drawW;
-  const left = (YM_THERMAL_WIDTH_PT - boxW) / 2;
-  const bottom = (YM_THERMAL_HEIGHT_PT - boxH) / 2;
 
   page.drawPage(embedded, {
-    x: left,
-    y: bottom + boxH,
+    x: (YM_THERMAL_WIDTH_PT - drawW) / 2,
+    y: (YM_THERMAL_HEIGHT_PT - drawH) / 2,
     width: drawW,
     height: drawH,
-    rotate: degrees(-90),
   });
 
   return Buffer.from(await out.save());
