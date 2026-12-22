@@ -1,8 +1,8 @@
 /**
- * Прогноз закупки по продажам FBS
+ * Прогноз закупки: расход за период → срок запаса и потребность на период закупки.
  */
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { PageTitle } from '../../../components/layout/PageTitle/PageTitle';
 import { Button } from '../../../components/common/Button/Button';
@@ -18,8 +18,9 @@ import {
 } from '../../../utils/stockDestinationDefaults';
 import { procurementForecastApi } from '../../../services/procurementForecast.api';
 import { purchasesApi } from '../../../services/purchases.api';
-import { LowStockPanel } from '../LowStockPanel';
+import { LOW_STOCK_URGENCY, daysLeftLabel } from '../LowStockPanel';
 import { toastSuccess } from '../../../utils/uiFeedback.js';
+import '../StockLevels.css';
 import './ProcurementForecast.css';
 
 function formatYmd(d) {
@@ -38,6 +39,7 @@ function defaultSalesRange(days = 7) {
 }
 
 const SALES_PERIOD_PRESETS = [7, 14, 28];
+const ALERT_OPTIONS = [2, 5, 7, 10, 14, 21, 30, 45];
 
 function daysInclusiveYmd(fromYmd, toYmd) {
   if (!fromYmd || !toYmd) return null;
@@ -54,8 +56,18 @@ function formatQty(n) {
   return new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 0 }).format(Math.round(n));
 }
 
+function formatRate(n) {
+  return new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 }).format(Number(n) || 0);
+}
+
 function formatCoef(n) {
   return new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 }).format(Number(n) || 0);
+}
+
+function formatDay(ymd) {
+  if (!ymd) return '';
+  const [y, m, d] = String(ymd).split('-');
+  return y && m && d ? `${d}.${m}.${y}` : '';
 }
 
 function parseCost(raw) {
@@ -98,12 +110,77 @@ function sumKnownCosts(rows, qtyOf) {
   };
 }
 
+function isAlertUrgency(urgency) {
+  return urgency === 'out' || urgency === 'critical' || urgency === 'soon';
+}
+
+function downloadCsv(rows) {
+  const head = [
+    'Артикул',
+    'Товар',
+    'Поставщик',
+    'Срочность',
+    'Расход в день',
+    'Свободно',
+    'В пути',
+    'Хватит, дней',
+    'Закончится',
+    'Закупить',
+  ];
+  const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const lines = [head.map(esc).join(';')];
+  for (const it of rows) {
+    lines.push(
+      [
+        it.productSku,
+        it.productName,
+        it.supplierName,
+        LOW_STOCK_URGENCY[it.urgency]?.label || (it.urgency === 'ok' ? 'Хватает' : it.urgency),
+        String(it.dailyRate).replace('.', ','),
+        it.available,
+        it.incoming,
+        it.daysLeft != null ? String(it.daysLeft).replace('.', ',') : '',
+        formatDay(it.runOutDate),
+        it.toPurchase,
+      ]
+        .map(esc)
+        .join(';')
+    );
+  }
+  const blob = new Blob([`\uFEFF${lines.join('\r\n')}`], { type: 'text/csv;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `prognoz-zakupki-${new Date().toISOString().slice(0, 10)}.csv`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+function readInitialAlertDays(searchParams) {
+  const n = parseInt(searchParams.get('alertDays'), 10);
+  return ALERT_OPTIONS.includes(n) ? n : 14;
+}
+
+function readInitialPeriodDays(searchParams) {
+  const n = parseInt(searchParams.get('periodDays'), 10);
+  return Number.isFinite(n) && n >= 1 && n <= 120 ? n : 7;
+}
+
+function readInitialProcurementDays(searchParams) {
+  const n = parseInt(searchParams.get('procurementDays'), 10);
+  return Number.isFinite(n) && n >= 1 && n <= 365 ? n : 7;
+}
+
+function wantsAlertView(searchParams) {
+  return searchParams.get('tab') === 'low' || searchParams.get('urgency') === 'alert';
+}
+
 export function ProcurementForecast() {
-  const initialRange = useMemo(() => defaultSalesRange(7), []);
   const [searchParams, setSearchParams] = useSearchParams();
-  const activeTab = searchParams.get('tab') === 'low' ? 'low' : 'forecast';
+  const initialPeriodDays = useMemo(() => readInitialPeriodDays(searchParams), []);
+  const initialRange = useMemo(() => defaultSalesRange(initialPeriodDays), [initialPeriodDays]);
   const { organizations } = useOrganizations();
-  const { warehouses } = useWarehouses();
+  const { warehouses, loading: warehousesLoading } = useWarehouses();
   const { suppliers } = useSuppliers();
   const { categories } = useCategories();
   const { destWarehouses, singleOrganizationId, singleWarehouseId } = useStockDestinationDefaults(
@@ -118,27 +195,21 @@ export function ProcurementForecast() {
     [warehouses]
   );
 
-  const setActiveTab = useCallback(
-    (tab) => {
-      const next = new URLSearchParams(searchParams);
-      if (tab === 'low') next.set('tab', 'low');
-      else next.delete('tab');
-      setSearchParams(next, { replace: true });
-    },
-    [searchParams, setSearchParams]
-  );
-
   const [organizationId, setOrganizationId] = useState('');
   const [warehouseId, setWarehouseId] = useState('');
   const [salesDateFrom, setSalesDateFrom] = useState(initialRange.from);
   const [salesDateTo, setSalesDateTo] = useState(initialRange.to);
-  const [procurementDays, setProcurementDays] = useState(7);
+  const [procurementDays, setProcurementDays] = useState(() => readInitialProcurementDays(searchParams));
+  const [alertDays, setAlertDays] = useState(() => readInitialAlertDays(searchParams));
   const [bufferPercent, setBufferPercent] = useState('');
   const [excludeStockoutDays, setExcludeStockoutDays] = useState(true);
   const [seasonality, setSeasonality] = useState(true);
   const [tableSupplierId, setTableSupplierId] = useState('');
   const [tableCategoryId, setTableCategoryId] = useState('');
-  const [showZeroToPurchase, setShowZeroToPurchase] = useState(false);
+  const [search, setSearch] = useState('');
+  const [urgencyFilter, setUrgencyFilter] = useState(() => (wantsAlertView(searchParams) ? 'alert' : 'all'));
+  const [hideCovered, setHideCovered] = useState(false);
+  const [showZeroToPurchase, setShowZeroToPurchase] = useState(() => wantsAlertView(searchParams));
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
@@ -147,10 +218,10 @@ export function ProcurementForecast() {
   const [createSupplierId, setCreateSupplierId] = useState('');
   const [createOrganizationId, setCreateOrganizationId] = useState('');
   const [createWarehouseId, setCreateWarehouseId] = useState('');
-  /** Позиции в окне создания: { productId, productName, productSku, quantity, cost } */
   const [purchaseDraftItems, setPurchaseDraftItems] = useState([]);
   const [purchaseSaving, setPurchaseSaving] = useState(false);
   const [successMsg, setSuccessMsg] = useState(null);
+  const autoLoadedRef = useRef(false);
 
   useEffect(() => {
     applySingleOrgWarehouseDefaults({
@@ -185,9 +256,6 @@ export function ProcurementForecast() {
     createWarehouseId,
   ]);
 
-  const canLoad =
-    String(organizationId || '').trim() !== '' && String(warehouseId || '').trim() !== '';
-
   const fetchForecast = useCallback(async () => {
     const bufRaw = String(bufferPercent || '').trim();
     const bufNum = bufRaw === '' ? 0 : Number(bufRaw);
@@ -197,6 +265,7 @@ export function ProcurementForecast() {
       salesDateFrom,
       salesDateTo,
       procurementDays,
+      alertDays,
       bufferPercent: Number.isFinite(bufNum) ? bufNum : 0,
       excludeStockoutDays: excludeStockoutDays ? 1 : 0,
       seasonality: seasonality ? 1 : 0,
@@ -208,6 +277,7 @@ export function ProcurementForecast() {
     salesDateFrom,
     salesDateTo,
     procurementDays,
+    alertDays,
     bufferPercent,
     excludeStockoutDays,
     seasonality,
@@ -229,15 +299,10 @@ export function ProcurementForecast() {
   }, [salesDateFrom, salesDateTo]);
 
   const load = useCallback(async () => {
-    if (!canLoad) {
-      setError('Выберите организацию и склад');
-      return;
-    }
     setLoading(true);
     setError(null);
     setSuccessMsg(null);
     setSelectedIds(new Set());
-    setTableSupplierId('');
     try {
       const next = await fetchForecast();
       setData(next);
@@ -247,7 +312,32 @@ export function ProcurementForecast() {
     } finally {
       setLoading(false);
     }
-  }, [canLoad, fetchForecast]);
+  }, [fetchForecast]);
+
+  useEffect(() => {
+    if (autoLoadedRef.current) return;
+    if (warehousesLoading) return;
+    if (singleWarehouseId && !warehouseId) return;
+    autoLoadedRef.current = true;
+    void load();
+  }, [warehousesLoading, singleWarehouseId, warehouseId, load]);
+
+  const setUrgencyAndUrl = useCallback(
+    (nextUrgency) => {
+      setUrgencyFilter(nextUrgency);
+      if (nextUrgency === 'alert') setShowZeroToPurchase(true);
+      const next = new URLSearchParams(searchParams);
+      if (nextUrgency === 'alert') {
+        next.set('urgency', 'alert');
+        next.delete('tab');
+      } else {
+        next.delete('urgency');
+        next.delete('tab');
+      }
+      setSearchParams(next, { replace: true });
+    },
+    [searchParams, setSearchParams]
+  );
 
   const allItems = Array.isArray(data?.items) ? data.items : [];
 
@@ -295,14 +385,35 @@ export function ProcurementForecast() {
         const cid = parseInt(tableCategoryId, 10);
         next = next.filter((row) => Number(row.categoryId) === cid);
       }
+      const q = search.trim().toLowerCase();
+      if (q) {
+        next = next.filter((row) => `${row.productSku || ''} ${row.productName || ''}`.toLowerCase().includes(q));
+      }
+      if (urgencyFilter === 'alert') {
+        next = next.filter((row) => isAlertUrgency(row.urgency));
+      } else if (urgencyFilter !== 'all') {
+        next = next.filter((row) => row.urgency === urgencyFilter);
+      }
+      if (hideCovered) {
+        next = next.filter((row) => !row.coveredByIncoming);
+      }
       return next;
     },
-    [tableSupplierId, tableCategoryId]
+    [tableSupplierId, tableCategoryId, search, urgencyFilter, hideCovered]
   );
 
   const items = useMemo(() => {
     let list = applyTableFilters(allItems);
     list = [...list].sort((a, b) => {
+      if (urgencyFilter === 'alert' || urgencyFilter === 'out' || urgencyFilter === 'critical' || urgencyFilter === 'soon') {
+        const rank = { out: 0, critical: 1, soon: 2, ok: 3 };
+        const ra = rank[a.urgency] ?? 9;
+        const rb = rank[b.urgency] ?? 9;
+        if (ra !== rb) return ra - rb;
+        const da = Number(a.daysLeft);
+        const db = Number(b.daysLeft);
+        if (Number.isFinite(da) && Number.isFinite(db) && da !== db) return da - db;
+      }
       const ta = Number(a.toPurchase) || 0;
       const tb = Number(b.toPurchase) || 0;
       const aNeed = ta > 0 ? 1 : 0;
@@ -311,11 +422,11 @@ export function ProcurementForecast() {
       if (tb !== ta) return tb - ta;
       return (Number(b.soldQty) || 0) - (Number(a.soldQty) || 0);
     });
-    if (!showZeroToPurchase) {
+    if (!showZeroToPurchase && urgencyFilter === 'all') {
       list = list.filter((row) => (Number(row.toPurchase) || 0) > 0);
     }
     return list;
-  }, [allItems, applyTableFilters, showZeroToPurchase]);
+  }, [allItems, applyTableFilters, showZeroToPurchase, urgencyFilter]);
 
   const selectableItems = useMemo(
     () => items.filter((row) => (Number(row.toPurchase) || 0) > 0),
@@ -326,6 +437,33 @@ export function ProcurementForecast() {
     const list = applyTableFilters(allItems);
     return list.filter((row) => (Number(row.toPurchase) || 0) <= 0).length;
   }, [allItems, applyTableFilters]);
+
+  const urgencyCounts = useMemo(() => {
+    let list = allItems;
+    if (tableSupplierId) {
+      const sid = parseInt(tableSupplierId, 10);
+      list = list.filter((row) => row.supplierId === sid);
+    }
+    if (tableCategoryId) {
+      const cid = parseInt(tableCategoryId, 10);
+      list = list.filter((row) => Number(row.categoryId) === cid);
+    }
+    const q = search.trim().toLowerCase();
+    if (q) {
+      list = list.filter((row) => `${row.productSku || ''} ${row.productName || ''}`.toLowerCase().includes(q));
+    }
+    if (hideCovered) list = list.filter((row) => !row.coveredByIncoming);
+    const allVisible = showZeroToPurchase
+      ? list
+      : list.filter((row) => (Number(row.toPurchase) || 0) > 0);
+    return {
+      all: allVisible.length,
+      alert: list.filter((row) => isAlertUrgency(row.urgency)).length,
+      out: list.filter((row) => row.urgency === 'out').length,
+      critical: list.filter((row) => row.urgency === 'critical').length,
+      soon: list.filter((row) => row.urgency === 'soon').length,
+    };
+  }, [allItems, tableSupplierId, tableCategoryId, search, hideCovered, showZeroToPurchase]);
 
   const toggleRow = (productId) => {
     setSelectedIds((prev) => {
@@ -360,7 +498,6 @@ export function ProcurementForecast() {
     }));
 
     setPurchaseDraftItems(draft);
-    // Поставщика не подставляем: в одной закупке могут быть товары разных поставщиков.
     setCreateSupplierId('');
     setCreateOrganizationId(organizationId || '');
     setCreateWarehouseId(warehouseId || '');
@@ -422,7 +559,7 @@ export function ProcurementForecast() {
         organizationId: orgId,
         warehouseId: whId,
         items: itemsPayload,
-        note: `Прогноз закупки · продажи ${salesDateFrom}–${salesDateTo} · на ${procurementDays} дн.`,
+        note: `Прогноз закупки · расход ${salesDateFrom}–${salesDateTo} · на ${procurementDays} дн.`,
       });
       const purchaseId = result?.id ?? result?.purchaseId;
       const purchasedIds = new Set(itemsPayload.map((x) => x.productId));
@@ -435,7 +572,6 @@ export function ProcurementForecast() {
         return next;
       });
 
-      // Остаёмся на прогнозе и обновляем «В пути» / «Закупить»
       setLoading(true);
       try {
         const next = await fetchForecast();
@@ -486,17 +622,21 @@ export function ProcurementForecast() {
     [purchaseDraftItems]
   );
 
+  const urgencyTabs = [
+    { key: 'all', label: 'Все', count: urgencyCounts.all },
+    { key: 'alert', label: 'Скоро закончатся', count: urgencyCounts.alert },
+    { key: 'out', label: 'Закончились', count: urgencyCounts.out },
+    { key: 'critical', label: `Критично (≤ ${data?.criticalDays ?? 3} дн.)`, count: urgencyCounts.critical },
+    { key: 'soon', label: `Скоро (≤ ${data?.alertDays ?? alertDays} дн.)`, count: urgencyCounts.soon },
+  ];
+
   return (
     <div className="procurement-forecast">
       <PageTitle
         iconClass="pe-7s-calculator"
         iconBgClass="bg-mean-fruit"
         title="Прогноз закупки"
-        subtitle={
-          activeTab === 'low'
-            ? 'Уведомления и остаток дней запаса — что заканчивается и сколько заказать'
-            : 'Продажи FBS за период → потребность на период закупки'
-        }
+        subtitle="Расход за период, срок запаса и сколько закупить"
         actions={
           <Link to="/stock-levels/purchases" className="procurement-forecast__back-link">
             ← К закупкам
@@ -504,31 +644,6 @@ export function ProcurementForecast() {
         }
       />
 
-      <div className="procurement-forecast__tabs" role="tablist" aria-label="Режим прогноза">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === 'forecast'}
-          className={`procurement-forecast__tab${activeTab === 'forecast' ? ' is-active' : ''}`}
-          onClick={() => setActiveTab('forecast')}
-        >
-          План закупки
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === 'low'}
-          className={`procurement-forecast__tab${activeTab === 'low' ? ' is-active' : ''}`}
-          onClick={() => setActiveTab('low')}
-        >
-          Скоро закончится
-        </button>
-      </div>
-
-      {activeTab === 'low' ? (
-        <LowStockPanel ownWarehouses={ownWarehouses} />
-      ) : (
-        <>
       <div className="procurement-forecast__setup">
         <h3 className="procurement-forecast__setup-title">Параметры</h3>
         <div className="procurement-forecast__filters erp-filter-bar">
@@ -546,8 +661,8 @@ export function ProcurementForecast() {
           <label className="procurement-forecast__field">
             <span>Склад</span>
             <select value={warehouseId} onChange={(e) => setWarehouseId(e.target.value)}>
-              <option value="">— выберите —</option>
-              {destWarehouses.map((w) => (
+              <option value="">Все наши склады</option>
+              {(ownWarehouses.length ? ownWarehouses : destWarehouses).map((w) => (
                 <option key={w.id} value={w.id}>
                   {warehouseDisplayLabel(w, w.id)}
                 </option>
@@ -555,7 +670,7 @@ export function ProcurementForecast() {
             </select>
           </label>
           <label className="procurement-forecast__field">
-            <span>Период продаж</span>
+            <span>Период расхода</span>
             <div className="procurement-forecast__presets">
               {SALES_PERIOD_PRESETS.map((d) => (
                 <button
@@ -572,7 +687,7 @@ export function ProcurementForecast() {
             </div>
           </label>
           <label className="procurement-forecast__field">
-            <span>Продажи с</span>
+            <span>Расход с</span>
             <input
               type="date"
               value={salesDateFrom}
@@ -580,7 +695,7 @@ export function ProcurementForecast() {
             />
           </label>
           <label className="procurement-forecast__field">
-            <span>Продажи по</span>
+            <span>Расход по</span>
             <input type="date" value={salesDateTo} onChange={(e) => setSalesDateTo(e.target.value)} />
           </label>
           <label className="procurement-forecast__field">
@@ -592,6 +707,19 @@ export function ProcurementForecast() {
               value={procurementDays}
               onChange={(e) => setProcurementDays(Math.max(1, parseInt(e.target.value, 10) || 7))}
             />
+          </label>
+          <label
+            className="procurement-forecast__field"
+            title="Товар попадает в «Скоро», если запаса хватит меньше чем на столько дней"
+          >
+            <span>Предупреждать за</span>
+            <select value={alertDays} onChange={(e) => setAlertDays(Number(e.target.value))}>
+              {ALERT_OPTIONS.map((d) => (
+                <option key={d} value={d}>
+                  {d} дн.
+                </option>
+              ))}
+            </select>
           </label>
           <label className="procurement-forecast__field" title="Необязательно: запас сверх темпа продаж">
             <span>Запас, %</span>
@@ -607,7 +735,7 @@ export function ProcurementForecast() {
           </label>
           <label
             className="procurement-forecast__toggle"
-            title="Дни, когда товара не было на складе, не учитываются в темпе продаж — иначе они занижают прогноз"
+            title="Дни, когда товара не было на складе, не учитываются в темпе расхода — иначе они занижают прогноз"
           >
             <input
               type="checkbox"
@@ -621,8 +749,8 @@ export function ProcurementForecast() {
             <span
               className="procurement-forecast__hint-target"
               title={
-                'Умножает темп продаж на сезонный коэффициент.\n\n' +
-                'Сравнивает продажи год назад: период как ваш «продажи» и период как будущая закупка (окно ≥ 28 дн.).\n' +
+                'Умножает темп расхода на сезонный коэффициент.\n\n' +
+                'Сравнивает расход год назад: период как ваш «расход» и период как будущая закупка (окно ≥ 28 дн.).\n' +
                 'Считает только по категории товара и только если год назад данных достаточно. Иначе коэффициент = 1 (без поправки).\n' +
                 'Коэффициент в пределах 0,5–3. Без галочки — текущий темп без сезонности.'
               }
@@ -633,7 +761,7 @@ export function ProcurementForecast() {
               </span>
             </span>
           </label>
-          <Button variant="primary" onClick={load} disabled={loading || !canLoad}>
+          <Button variant="primary" onClick={load} disabled={loading}>
             {loading ? 'Расчёт…' : 'Сформировать таблицу'}
           </Button>
         </div>
@@ -646,11 +774,14 @@ export function ProcurementForecast() {
         <>
           <div className="procurement-forecast__summary">
             <span>
-              Продано за период: <strong>{formatQty(data.summary?.soldQty)}</strong> шт.
+              Расход за период: <strong>{formatQty(data.summary?.soldQty)}</strong> шт.
             </span>
             <span>
               К закупке: <strong>{formatQty(data.summary?.toPurchase)}</strong> шт. (
               {data.summary?.linesToPurchase || 0} поз.)
+            </span>
+            <span>
+              Скоро закончатся: <strong>{(data.summary?.out || 0) + (data.summary?.critical || 0) + (data.summary?.soon || 0)}</strong>
             </span>
             <span>
               Сумма себестоимости:{' '}
@@ -660,7 +791,7 @@ export function ProcurementForecast() {
                 : ''}
             </span>
             <span className="muted">
-              Формула: (продажи / {data.options?.excludeStockoutDays ? 'дней в наличии' : `${data.salesPeriod?.days} дн.`})
+              Формула: (расход / {data.options?.excludeStockoutDays ? 'дней в наличии' : `${data.salesPeriod?.days} дн.`})
               {data.options?.seasonality ? ' × сезонность' : ''} × {data.procurementDays} дн.
               {Number(data.bufferPercent) > 0
                 ? ` × (1 + ${Number(data.bufferPercent)}%)`
@@ -672,13 +803,28 @@ export function ProcurementForecast() {
                 className="muted"
                 title={
                   data.options?.seasonLastYear
-                    ? `Год назад: продажи ${data.options.seasonLastYear.sales?.from}–${data.options.seasonLastYear.sales?.to}, закупка ${data.options.seasonLastYear.future?.from}–${data.options.seasonLastYear.future?.to}`
+                    ? `Год назад: расход ${data.options.seasonLastYear.sales?.from}–${data.options.seasonLastYear.sales?.to}, закупка ${data.options.seasonLastYear.future?.from}–${data.options.seasonLastYear.future?.to}`
                     : undefined
                 }
               >
-                Сезонность только по категориям с достаточными продажами год назад; иначе ×1
+                Сезонность только по категориям с достаточным расходом год назад; иначе ×1
               </span>
             ) : null}
+          </div>
+
+          <div className="procurement-forecast__urgency erp-filter-row" role="tablist" aria-label="Срочность запаса">
+            {urgencyTabs.map((t) => (
+              <button
+                key={t.key}
+                type="button"
+                role="tab"
+                aria-selected={urgencyFilter === t.key}
+                className={`erp-filter-btn${urgencyFilter === t.key ? ' erp-filter-btn--active' : ''}`}
+                onClick={() => setUrgencyAndUrl(t.key)}
+              >
+                {t.label} · {t.count}
+              </button>
+            ))}
           </div>
 
           <div className="procurement-forecast__toolbar">
@@ -704,6 +850,15 @@ export function ProcurementForecast() {
                 ))}
               </select>
             </label>
+            <label className="procurement-forecast__field">
+              <span>Поиск</span>
+              <input
+                type="search"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Артикул или название"
+              />
+            </label>
             <label className="procurement-forecast__toggle">
               <input
                 type="checkbox"
@@ -712,11 +867,18 @@ export function ProcurementForecast() {
               />
               <span>
                 Показать с «Закупить» = 0
-                {hiddenZeroCount > 0 && !showZeroToPurchase
+                {hiddenZeroCount > 0 && !showZeroToPurchase && urgencyFilter === 'all'
                   ? ` (скрыто ${hiddenZeroCount})`
                   : ''}
               </span>
             </label>
+            <label className="procurement-forecast__toggle">
+              <input type="checkbox" checked={hideCovered} onChange={(e) => setHideCovered(e.target.checked)} />
+              <span>Скрыть закрытые поставкой в пути</span>
+            </label>
+            <Button variant="secondary" size="small" onClick={() => downloadCsv(items)} disabled={!items.length}>
+              Скачать CSV
+            </Button>
             <Button
               variant="primary"
               size="small"
@@ -745,10 +907,14 @@ export function ProcurementForecast() {
                   <th>Товар</th>
                   <th>Артикул</th>
                   <th>Поставщик</th>
-                  <th className="procurement-forecast__num">Продано</th>
+                  <th>Срочность</th>
+                  <th className="procurement-forecast__num" title="Средний расход в день с учётом дней наличия и сезонности">
+                    Расход/день
+                  </th>
+                  <th className="procurement-forecast__num">Расход</th>
                   <th
                     className="procurement-forecast__num"
-                    title="Дней в наличии из периода продаж. Темп считается только по ним"
+                    title="Дней в наличии из периода расхода. Темп считается только по ним"
                   >
                     В наличии, дн.
                   </th>
@@ -758,22 +924,20 @@ export function ProcurementForecast() {
                   >
                     Сезон
                   </th>
-                  <th className="procurement-forecast__num" title="Прогноз продаж на период закупки">
-                    Потребность
-                  </th>
                   <th
                     className="procurement-forecast__num"
-                    title="Свободное количество на складе: наличие минус резерв (в т.ч. собранные, но не отгруженные заказы)"
+                    title="Свободное количество: наличие минус резерв"
                   >
                     Доступно
                   </th>
                   <th className="procurement-forecast__num">В пути</th>
                   <th
                     className="procurement-forecast__num"
-                    title="Штуки комплектующей внутри собранных комплектов на этом складе"
+                    title="Штуки комплектующей внутри собранных комплектов"
                   >
                     В комплектах
                   </th>
+                  <th className="procurement-forecast__num">Хватит на</th>
                   <th className="procurement-forecast__num">Закупить</th>
                   <th
                     className="procurement-forecast__num procurement-forecast__num--money"
@@ -792,17 +956,20 @@ export function ProcurementForecast() {
               <tbody>
                 {items.length === 0 && (
                   <tr>
-                    <td colSpan={14} className="procurement-forecast__empty">
+                    <td colSpan={16} className="procurement-forecast__empty">
                       {allItems.length === 0
-                        ? 'Нет товаров с продажами или остатками за выбранные условия'
-                        : showZeroToPurchase
-                          ? 'Нет строк по выбранному фильтру поставщика'
-                          : 'Нет позиций к закупке. Включите «Показать с Закупить = 0», чтобы увидеть закрытые строки.'}
+                        ? 'Нет товаров с расходом за выбранные условия'
+                        : urgencyFilter !== 'all'
+                          ? 'По выбранной срочности ничего не подходит.'
+                          : showZeroToPurchase
+                            ? 'Нет строк по выбранному фильтру'
+                            : 'Нет позиций к закупке. Включите «Показать с Закупить = 0», чтобы увидеть закрытые строки.'}
                     </td>
                   </tr>
                 )}
                 {items.map((row) => {
                   const canSelect = (Number(row.toPurchase) || 0) > 0;
+                  const urgency = LOW_STOCK_URGENCY[row.urgency];
                   return (
                     <tr
                       key={row.productId}
@@ -817,13 +984,29 @@ export function ProcurementForecast() {
                         />
                       </td>
                       <td>
-                        {row.productName || '—'}
+                        <Link to={`/products/${row.productId}`}>{row.productName || '—'}</Link>
                         {row.isComponent ? (
                           <span className="procurement-forecast__badge">комплектующая</span>
                         ) : null}
                       </td>
                       <td>{row.productSku || '—'}</td>
                       <td>{row.supplierName || '—'}</td>
+                      <td>
+                        {urgency ? (
+                          <span className={`low-stock-badge ${urgency.className}`}>{urgency.label}</span>
+                        ) : (
+                          <span className="muted">Хватает</span>
+                        )}
+                        {row.coveredByIncoming && isAlertUrgency(row.urgency) ? (
+                          <div className="procurement-forecast__covered">закрыто поставкой</div>
+                        ) : null}
+                      </td>
+                      <td
+                        className="procurement-forecast__num"
+                        title={`Заказы: ${formatQty(row.ordersQty)}, поставки FBO: ${formatQty(row.fboQty)} шт.`}
+                      >
+                        {formatRate(row.dailyRate)}
+                      </td>
                       <td className="procurement-forecast__num">{formatQty(row.soldQty)}</td>
                       <td
                         className={`procurement-forecast__num${
@@ -851,9 +1034,6 @@ export function ProcurementForecast() {
                           ? `×${formatCoef(row.seasonalCoef)} К`
                           : '—'}
                       </td>
-                      <td className="procurement-forecast__num" title={`${row.dailyRate ?? 0} шт/день`}>
-                        {formatQty(row.projectedNeed)}
-                      </td>
                       <td
                         className="procurement-forecast__num"
                         title={
@@ -875,7 +1055,20 @@ export function ProcurementForecast() {
                       >
                         {formatQty(row.onHandInKits)}
                       </td>
-                      <td className="procurement-forecast__num procurement-forecast__num--buy">
+                      <td className="procurement-forecast__num">
+                        <div>{row.daysLeft == null && row.urgency !== 'out' ? '—' : daysLeftLabel(row)}</div>
+                        {row.runOutDate ? (
+                          <div className="procurement-forecast__runout">до {formatDay(row.runOutDate)}</div>
+                        ) : null}
+                      </td>
+                      <td
+                        className="procurement-forecast__num procurement-forecast__num--buy"
+                        title={
+                          row.orderMultiple > 1
+                            ? `Кратно ${row.orderMultiple}: товар за период уходил только комплектами`
+                            : undefined
+                        }
+                      >
                         {formatQty(row.toPurchase)}
                       </td>
                       <td className="procurement-forecast__num procurement-forecast__num--money">
@@ -891,7 +1084,7 @@ export function ProcurementForecast() {
               {items.length > 0 ? (
                 <tfoot>
                   <tr>
-                    <td colSpan={13} className="procurement-forecast__tfoot-label">
+                    <td colSpan={15} className="procurement-forecast__tfoot-label">
                       Сумма себестоимости
                       {visibleCostTotals.linesWithoutCost > 0
                         ? ` · без себестоимости: ${visibleCostTotals.linesWithoutCost}`
@@ -907,8 +1100,6 @@ export function ProcurementForecast() {
           </div>
         </>
       )}
-        </>
-      )}
 
       <Modal
         isOpen={purchaseOpen}
@@ -918,7 +1109,7 @@ export function ProcurementForecast() {
       >
         <p className="muted procurement-forecast__modal-hint">
           Проверьте позиции и количество. Лишние строки удалите. Поставщика укажите вручную
-          (обязательно). Организация и склад — из параметров прогноза. После создания останетесь на
+          (обязательно). Организация и склад нужны для закупки. После создания останетесь на
           этой странице — таблица обновится (в т.ч. «В пути»).
         </p>
         <div className="procurement-forecast__modal-fields procurement-forecast__modal-fields--row">

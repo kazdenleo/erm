@@ -1,25 +1,5 @@
-.procurement-forecast__tabs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin: 0 0 14px;
-}
-
-.procurement-forecast__tab {
-  border: 1px solid #cbd5e1;
-  background: #fff;
-  color: #334155;
-  border-radius: 999px;
-  padding: 6px 14px;
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.procurement-forecast__tab.is-active {
-  border-color: #0f766e;
-  background: #0f766e;
-  color: #fff;
+.procurement-forecast__urgency {
+  margin: 0 0 12px;
 }
 
 .procurement-forecast__back-link {
@@ -308,9 +288,10 @@
 }
 
 .procurement-forecast__table {
-  width: 100%;
+  width: max-content;
+  min-width: 100%;
   margin: 0;
-  table-layout: fixed;
+  table-layout: auto;
   border-collapse: collapse;
   box-shadow: none;
   border-radius: 0;
@@ -331,22 +312,22 @@
 
 .procurement-forecast__table th:nth-child(2),
 .procurement-forecast__table td:nth-child(2) {
-  width: 34%;
+  min-width: 180px;
 }
 
 .procurement-forecast__table th:nth-child(3),
 .procurement-forecast__table td:nth-child(3) {
-  width: 100px;
+  min-width: 100px;
 }
 
 .procurement-forecast__table th:nth-child(4),
 .procurement-forecast__table td:nth-child(4) {
-  width: 120px;
+  min-width: 120px;
 }
 
 .procurement-forecast__table th.procurement-forecast__num,
 .procurement-forecast__table td.procurement-forecast__num {
-  width: 78px;
+  min-width: 78px;
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
@@ -400,4 +381,16 @@
 
 .procurement-forecast__row--component td:first-child + td {
   padding-left: 8px;
+}
+
+.procurement-forecast__covered {
+  margin-top: 2px;
+  font-size: 12px;
+  color: #047857;
+}
+
+.procurement-forecast__runout {
+  font-size: 12px;
+  color: #64748b;
+  font-weight: 400;
 }

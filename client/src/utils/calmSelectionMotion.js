@@ -23,7 +23,7 @@ const PANE_GROUP_SELECTOR = [
   '.card-work-tabs',
   '.label-constructor-mode-tabs',
   '.fbo-sales-analytics__view-tabs',
-  '.procurement-forecast__tabs',
+  '.procurement-forecast__urgency',
   '.products-bulk-fill-mode',
   '.unit-econ__tabs',
   '.fbo-supplies-subnav',

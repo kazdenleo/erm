@@ -2470,7 +2470,7 @@ export function WarehouseStocks() {
   const handleStockViewChange = useCallback(
     (view) => {
       if (view === 'low') {
-        navigate('/stock-levels/purchases/forecast?tab=low');
+        navigate('/stock-levels/purchases/forecast?urgency=alert');
         return;
       }
       navigate('/stock-levels/warehouse', { replace: true });
@@ -2480,7 +2480,7 @@ export function WarehouseStocks() {
 
   useEffect(() => {
     if (stockView === 'low') {
-      navigate('/stock-levels/purchases/forecast?tab=low', { replace: true });
+      navigate('/stock-levels/purchases/forecast?urgency=alert', { replace: true });
     }
   }, [stockView, navigate]);
 

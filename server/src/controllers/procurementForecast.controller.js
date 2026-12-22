@@ -18,6 +18,7 @@ export async function getFbsForecast(req, res) {
     bufferPercent,
     excludeStockoutDays,
     seasonality,
+    alertDays,
   } = req.query || {};
 
   const data = await procurementForecastService.getFbsForecast({
@@ -30,6 +31,7 @@ export async function getFbsForecast(req, res) {
     bufferPercent,
     excludeStockoutDays: parseFlag(excludeStockoutDays, true),
     seasonality: parseFlag(seasonality, true),
+    alertDays,
   });
 
   return res.json({ ok: true, data });

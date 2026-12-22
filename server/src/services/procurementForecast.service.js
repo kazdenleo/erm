@@ -1,5 +1,6 @@
 /**
- * Прогноз закупки по продажам FBS: продажи за период → потребность на период закупки.
+ * Прогноз закупки: расход за период → срок запаса и потребность на период закупки.
+ * Расход = заказы FBS и частные + товары в поставках FBO (комплекты разложены на комплектующие).
  */
 
 import { query } from '../config/database.js';
@@ -13,8 +14,11 @@ import {
 import { loadOwnStockOosDays } from '../utils/stockAvailability.js';
 import { addDaysYmd } from '../utils/analyticsCommon.js';
 import { sqlOrderOfferMapCte, sqlOrderOfferJoin, sqlOrderProductId } from '../utils/orderProductSql.js';
+import { orderMultipleFromKits, toOrderRounded } from '../utils/stockRunwayMath.js';
 
-const FBS_MARKETPLACES = ['ozon', 'wb', 'wildberries', 'ym', 'yandex', 'yandexmarket'];
+const CANCELLED_STATUSES = ['cancelled', 'canceled', 'заказ удалён'];
+const CRITICAL_DAYS = 3;
+const DAY_MS = 86400000;
 
 function parseDateYmd(raw) {
   const s = String(raw || '').trim();
@@ -35,22 +39,50 @@ function defaultSalesRange(days = 7) {
   return { salesDateFrom: fmt(from), salesDateTo: fmt(to) };
 }
 
-function toExclusiveEnd(dateToYmd) {
-  const [y, mo, d] = dateToYmd.split('-').map((x) => parseInt(x, 10));
-  return new Date(Date.UTC(y, mo - 1, d + 1, 0, 0, 0)).toISOString();
-}
-
-function toInclusiveStart(dateFromYmd) {
-  const [y, mo, d] = dateFromYmd.split('-').map((x) => parseInt(x, 10));
-  return new Date(Date.UTC(y, mo - 1, d, 0, 0, 0)).toISOString();
-}
-
 function daysInclusive(fromYmd, toYmd) {
   const [y1, m1, d1] = fromYmd.split('-').map((x) => parseInt(x, 10));
   const [y2, m2, d2] = toYmd.split('-').map((x) => parseInt(x, 10));
   const start = Date.UTC(y1, m1 - 1, d1);
   const end = Date.UTC(y2, m2 - 1, d2);
   return Math.max(1, Math.floor((end - start) / 86400000) + 1);
+}
+
+function mskYmd(date) {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Moscow' }).format(date);
+}
+
+function round1(n) {
+  return Math.round(n * 10) / 10;
+}
+
+function clampInt(v, min, max, fallback) {
+  const n = Math.floor(Number(v));
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(max, Math.max(min, n));
+}
+
+async function addPerWarehouse(map, warehouseIds, loader) {
+  for (const wid of warehouseIds) {
+    const part = await loader(wid);
+    for (const [pid, qty] of part) map.set(pid, (map.get(pid) || 0) + (Number(qty) || 0));
+  }
+}
+
+async function batchKitComponentQtys(productIds) {
+  const map = new Map();
+  const ids = [...new Set((productIds || []).filter((n) => Number.isFinite(n) && n > 0))];
+  if (!ids.length) return map;
+  const r = await query(
+    `SELECT component_product_id, array_agg(DISTINCT GREATEST(COALESCE(quantity, 1), 1)::int) AS qtys
+       FROM kit_components
+      WHERE component_product_id = ANY($1::bigint[])
+      GROUP BY 1`,
+    [ids]
+  );
+  for (const row of r.rows || []) {
+    map.set(Number(row.component_product_id), (row.qtys || []).map((q) => Number(q) || 1));
+  }
+  return map;
 }
 
 /**
@@ -126,23 +158,43 @@ export async function batchWarehouseReservedMap(productIds, warehouseId) {
   return map;
 }
 
-/** Продажи по дням (МСК), комплекты разложены на комплектующие. */
-async function batchSalesByProductDay(profileId, productIds, fromYmd, toYmd) {
+/** Расход по дням (МСК): заказы и поставки FBO, комплекты разложены на комплектующие. */
+async function batchSalesByProductDay(profileId, productIds, fromYmd, toYmd, scope = {}) {
   const ids = [...new Set((productIds || []).filter((n) => Number.isFinite(n) && n > 0))];
   const map = new Map();
   if (!ids.length) return map;
+  const countOrders = scope.countOrders !== false;
+  const countSupplies = scope.countSupplies !== false;
+  const singleFboWh = scope.singleFboWh ?? null;
   const r = await query(
     `
-    WITH raw AS (
-      SELECT o.product_id,
+    WITH ${sqlOrderOfferMapCte()},
+    raw AS (
+      SELECT ${sqlOrderProductId('o')} AS product_id,
              to_char(o.created_at AT TIME ZONE 'Europe/Moscow', 'YYYY-MM-DD') AS d,
              SUM(GREATEST(COALESCE(o.quantity, 1), 1))::numeric AS q
         FROM orders o
-       WHERE o.profile_id = $1
-         AND o.product_id IS NOT NULL
-         AND LOWER(TRIM(COALESCE(o.status, ''))) <> 'cancelled'
+        ${sqlOrderOfferJoin('o')}
+       WHERE $5::boolean
+         AND o.profile_id = $1
+         AND ${sqlOrderProductId('o')} IS NOT NULL
+         AND LOWER(TRIM(COALESCE(o.status, ''))) <> ALL($7::text[])
          AND o.created_at >= ($2::date)::timestamp AT TIME ZONE 'Europe/Moscow'
          AND o.created_at < ($3::date)::timestamp AT TIME ZONE 'Europe/Moscow' + INTERVAL '1 day'
+       GROUP BY 1, 2
+      UNION ALL
+      SELECT i.product_id,
+             to_char(s.created_at AT TIME ZONE 'Europe/Moscow', 'YYYY-MM-DD') AS d,
+             SUM(i.quantity)::numeric AS q
+        FROM fbo_supply_items i
+        JOIN fbo_supplies s ON s.id = i.fbo_supply_id
+       WHERE $6::boolean
+         AND s.profile_id = $1
+         AND i.product_id IS NOT NULL
+         AND s.status <> 'return'
+         AND s.created_at >= ($2::date)::timestamp AT TIME ZONE 'Europe/Moscow'
+         AND s.created_at < ($3::date)::timestamp AT TIME ZONE 'Europe/Moscow' + INTERVAL '1 day'
+         AND ($8::bigint IS NULL OR s.deduction_warehouse_id IS NULL OR s.deduction_warehouse_id = $8::bigint)
        GROUP BY 1, 2
     ),
     exploded AS (
@@ -157,7 +209,7 @@ async function batchSalesByProductDay(profileId, productIds, fromYmd, toYmd) {
      WHERE product_id = ANY($4::bigint[])
      GROUP BY 1, 2
     `,
-    [profileId, fromYmd, toYmd, ids]
+    [profileId, fromYmd, toYmd, ids, countOrders, countSupplies, CANCELLED_STATUSES, singleFboWh]
   );
   for (const row of r.rows || []) {
     const id = Number(row.product_id);
@@ -192,25 +244,50 @@ async function seasonalCoefficients(profileId, productIds, fromYmd, toYmd, procD
 
   const [demandRes, catRes] = await Promise.all([
     query(
-      `WITH ${sqlOrderOfferMapCte()}
+      `WITH ${sqlOrderOfferMapCte()},
+       demand AS (
+         SELECT ${sqlOrderProductId('o')} AS product_id,
+                o.created_at AS at,
+                GREATEST(COALESCE(o.quantity, 1), 1)::numeric AS q
+           FROM orders o
+           ${sqlOrderOfferJoin('o')}
+          WHERE o.profile_id = $1
+            AND ${sqlOrderProductId('o')} IS NOT NULL
+            AND LOWER(TRIM(COALESCE(o.status, ''))) <> ALL($8::text[])
+            AND o.created_at >= ($6::date)::timestamp AT TIME ZONE 'Europe/Moscow'
+            AND o.created_at < ($7::date)::timestamp AT TIME ZONE 'Europe/Moscow' + INTERVAL '1 day'
+         UNION ALL
+         SELECT i.product_id, s.created_at AS at, i.quantity::numeric AS q
+           FROM fbo_supply_items i
+           JOIN fbo_supplies s ON s.id = i.fbo_supply_id
+          WHERE s.profile_id = $1
+            AND i.product_id IS NOT NULL
+            AND s.status <> 'return'
+            AND s.created_at >= ($6::date)::timestamp AT TIME ZONE 'Europe/Moscow'
+            AND s.created_at < ($7::date)::timestamp AT TIME ZONE 'Europe/Moscow' + INTERVAL '1 day'
+       ),
+       exploded AS (
+         SELECT kc.component_product_id AS product_id, d.at, d.q * GREATEST(COALESCE(kc.quantity, 1), 1) AS q
+           FROM demand d
+           JOIN kit_components kc ON kc.kit_product_id = d.product_id
+         UNION ALL
+         SELECT d.product_id, d.at, d.q
+           FROM demand d
+          WHERE NOT EXISTS (SELECT 1 FROM kit_components kc WHERE kc.kit_product_id = d.product_id)
+       )
        SELECT COALESCE(p.user_category_id, p.category_id) AS cat,
-              SUM(GREATEST(COALESCE(o.quantity, 1), 1)) FILTER (
-                WHERE o.created_at >= ($2::date)::timestamp AT TIME ZONE 'Europe/Moscow'
-                  AND o.created_at < ($3::date)::timestamp AT TIME ZONE 'Europe/Moscow' + INTERVAL '1 day'
+              SUM(e.q) FILTER (
+                WHERE e.at >= ($2::date)::timestamp AT TIME ZONE 'Europe/Moscow'
+                  AND e.at < ($3::date)::timestamp AT TIME ZONE 'Europe/Moscow' + INTERVAL '1 day'
               )::numeric AS sales_qty,
-              SUM(GREATEST(COALESCE(o.quantity, 1), 1)) FILTER (
-                WHERE o.created_at >= ($4::date)::timestamp AT TIME ZONE 'Europe/Moscow'
-                  AND o.created_at < ($5::date)::timestamp AT TIME ZONE 'Europe/Moscow' + INTERVAL '1 day'
+              SUM(e.q) FILTER (
+                WHERE e.at >= ($4::date)::timestamp AT TIME ZONE 'Europe/Moscow'
+                  AND e.at < ($5::date)::timestamp AT TIME ZONE 'Europe/Moscow' + INTERVAL '1 day'
               )::numeric AS future_qty
-         FROM orders o
-         ${sqlOrderOfferJoin('o')}
-         LEFT JOIN products p ON p.id = ${sqlOrderProductId('o')}
-        WHERE o.profile_id = $1
-          AND LOWER(TRIM(COALESCE(o.status, ''))) <> 'cancelled'
-          AND o.created_at >= ($6::date)::timestamp AT TIME ZONE 'Europe/Moscow'
-          AND o.created_at < ($7::date)::timestamp AT TIME ZONE 'Europe/Moscow' + INTERVAL '1 day'
+         FROM exploded e
+         LEFT JOIN products p ON p.id = e.product_id
         GROUP BY 1`,
-      [profileId, salesLyFrom, salesLyTo, futureLyFrom, futureLyTo, rangeFrom, rangeTo]
+      [profileId, salesLyFrom, salesLyTo, futureLyFrom, futureLyTo, rangeFrom, rangeTo, CANCELLED_STATUSES]
     ),
     query(
       `SELECT id, COALESCE(user_category_id, category_id) AS cat FROM products WHERE id = ANY($1::bigint[])`,
@@ -261,31 +338,21 @@ const MIN_IN_STOCK_SHARE = 0.3;
 class ProcurementForecastService {
   async getFbsForecast({
     profileId,
-    organizationId,
-    warehouseId,
+    organizationId = null,
+    warehouseId = null,
     salesDateFrom = null,
     salesDateTo = null,
     procurementDays = 7,
     bufferPercent = 0,
     excludeStockoutDays = true,
     seasonality = true,
+    alertDays = 14,
+    limit = 2000,
   } = {}) {
     const pid = Number(profileId);
-    const orgId = Number(organizationId);
-    const whId = Number(warehouseId);
     if (!Number.isFinite(pid) || pid < 1) {
       const err = new Error('Профиль не определён');
       err.statusCode = 403;
-      throw err;
-    }
-    if (!Number.isFinite(orgId) || orgId < 1) {
-      const err = new Error('Выберите организацию');
-      err.statusCode = 400;
-      throw err;
-    }
-    if (!Number.isFinite(whId) || whId < 1) {
-      const err = new Error('Выберите склад');
-      err.statusCode = 400;
       throw err;
     }
     if (!repositoryFactory.isUsingPostgreSQL()) {
@@ -294,57 +361,101 @@ class ProcurementForecastService {
       throw err;
     }
 
+    const orgRaw = organizationId != null && String(organizationId).trim() !== '' ? Number(organizationId) : null;
+    const orgId = Number.isFinite(orgRaw) && orgRaw > 0 ? orgRaw : null;
+    const wantWh =
+      warehouseId != null && String(warehouseId).trim() !== '' ? Number(warehouseId) : null;
+    if (wantWh != null && (!Number.isFinite(wantWh) || wantWh < 1)) {
+      const err = new Error('Склад не найден');
+      err.statusCode = 404;
+      throw err;
+    }
+
     const defaults = defaultSalesRange(7);
     const fromYmd = parseDateYmd(salesDateFrom) || defaults.salesDateFrom;
     const toYmd = parseDateYmd(salesDateTo) || defaults.salesDateTo;
-    const salesStart = toInclusiveStart(fromYmd);
-    const salesEnd = toExclusiveEnd(toYmd);
     const salesPeriodDays = daysInclusive(fromYmd, toYmd);
-    const procDays = Math.max(1, Math.floor(Number(procurementDays) || 7));
+    const procDays = clampInt(procurementDays, 1, 365, 7);
+    const alert = clampInt(alertDays, 1, 120, 14);
+    const criticalDays = Math.min(CRITICAL_DAYS, Math.max(1, alert - 1));
+    const lim = clampInt(limit, 1, 5000, 2000);
     const bufferPctRaw = Number(bufferPercent);
     const bufferPct = Number.isFinite(bufferPctRaw)
       ? Math.max(0, Math.min(500, bufferPctRaw))
       : 0;
     const bufferFactor = 1 + bufferPct / 100;
 
+    const whRes = await query(
+      `SELECT id, name, COALESCE(is_fbo_stock, false) AS is_fbo_stock
+         FROM warehouses WHERE profile_id = $1 ORDER BY id`,
+      [pid]
+    );
+    const allWarehouses = (whRes.rows || []).map((w) => ({
+      id: Number(w.id),
+      name: w.name,
+      isFbo: Boolean(w.is_fbo_stock),
+    }));
+    const scope = wantWh ? allWarehouses.filter((w) => w.id === wantWh) : allWarehouses;
+    if (wantWh && !scope.length) {
+      const err = new Error('Склад не найден');
+      err.statusCode = 404;
+      throw err;
+    }
+    const scopeIds = scope.map((w) => w.id);
+    const countOrders = !wantWh || scope.some((w) => !w.isFbo);
+    const singleFboWh = wantWh && scope[0]?.isFbo ? wantWh : null;
+    const countSupplies = !wantWh || scope[0]?.isFbo || allWarehouses.every((w) => !w.isFbo);
+    const demandScope = { countOrders, countSupplies, singleFboWh };
+
     const sql = `
-      WITH raw_sales AS (
-        SELECT
-          o.product_id,
-          SUM(GREATEST(COALESCE(o.quantity, 1), 1))::int AS sold_qty
-        FROM orders o
-        WHERE o.profile_id = $1
-          AND o.product_id IS NOT NULL
-          AND LOWER(TRIM(o.status)) = 'delivered'
-          AND LOWER(TRIM(COALESCE(o.marketplace, ''))) = ANY($5::text[])
-          AND COALESCE(o.terminal_status_at, o.created_at) >= $3::timestamptz
-          AND COALESCE(o.terminal_status_at, o.created_at) < $4::timestamptz
-        GROUP BY o.product_id
-      ),
-      exploded_sales AS (
-        SELECT kc.component_product_id AS product_id, SUM(rs.sold_qty * kc.quantity)::int AS sold_qty
-        FROM raw_sales rs
-        INNER JOIN kit_components kc ON kc.kit_product_id = rs.product_id
-        GROUP BY kc.component_product_id
+      WITH ${sqlOrderOfferMapCte()},
+      demand_raw AS (
+        SELECT ${sqlOrderProductId('o')} AS product_id, 'orders' AS src,
+               SUM(GREATEST(COALESCE(o.quantity, 1), 1))::numeric AS q
+          FROM orders o
+          ${sqlOrderOfferJoin('o')}
+         WHERE $4::boolean
+           AND o.profile_id = $1
+           AND ${sqlOrderProductId('o')} IS NOT NULL
+           AND LOWER(TRIM(COALESCE(o.status, ''))) <> ALL($7::text[])
+           AND o.created_at >= ($2::date)::timestamp AT TIME ZONE 'Europe/Moscow'
+           AND o.created_at < ($3::date)::timestamp AT TIME ZONE 'Europe/Moscow' + INTERVAL '1 day'
+         GROUP BY 1
         UNION ALL
-        SELECT rs.product_id, SUM(rs.sold_qty)::int AS sold_qty
-        FROM raw_sales rs
-        INNER JOIN products pk ON pk.id = rs.product_id AND pk.profile_id = $1
-        WHERE NOT EXISTS (
-          SELECT 1 FROM kit_components kc2 WHERE kc2.kit_product_id = rs.product_id
-        )
-        GROUP BY rs.product_id
+        SELECT i.product_id, 'fbo' AS src, SUM(i.quantity)::numeric AS q
+          FROM fbo_supply_items i
+          JOIN fbo_supplies s ON s.id = i.fbo_supply_id
+         WHERE $5::boolean
+           AND s.profile_id = $1
+           AND i.product_id IS NOT NULL
+           AND s.status <> 'return'
+           AND s.created_at >= ($2::date)::timestamp AT TIME ZONE 'Europe/Moscow'
+           AND s.created_at < ($3::date)::timestamp AT TIME ZONE 'Europe/Moscow' + INTERVAL '1 day'
+           AND ($6::bigint IS NULL OR s.deduction_warehouse_id IS NULL OR s.deduction_warehouse_id = $6::bigint)
+         GROUP BY i.product_id
+      ),
+      exploded AS (
+        SELECT kc.component_product_id AS product_id, d.src,
+               SUM(d.q * GREATEST(COALESCE(kc.quantity, 1), 1)) AS q
+          FROM demand_raw d
+          JOIN kit_components kc ON kc.kit_product_id = d.product_id
+         GROUP BY 1, 2
+        UNION ALL
+        SELECT d.product_id, d.src, SUM(d.q)
+          FROM demand_raw d
+         WHERE NOT EXISTS (SELECT 1 FROM kit_components kc WHERE kc.kit_product_id = d.product_id)
+         GROUP BY 1, 2
       ),
       sales_by_product AS (
-        SELECT product_id, SUM(sold_qty)::int AS sold_qty
-        FROM exploded_sales
-        GROUP BY product_id
-      ),
-      eligible AS (
-        SELECT p.id AS product_id
-        FROM products p
-        WHERE p.profile_id = $1
-          AND NOT EXISTS (SELECT 1 FROM kit_components kc WHERE kc.kit_product_id = p.id)
+        SELECT e.product_id,
+               COALESCE(SUM(e.q) FILTER (WHERE e.src = 'orders'), 0)::numeric AS orders_qty,
+               COALESCE(SUM(e.q) FILTER (WHERE e.src = 'fbo'), 0)::numeric AS fbo_qty,
+               COALESCE(SUM(e.q), 0)::numeric AS sold_qty,
+               COALESCE((
+                 SELECT SUM(d.q) FROM demand_raw d WHERE d.product_id = e.product_id
+               ), 0)::numeric AS direct_qty
+          FROM exploded e
+         GROUP BY e.product_id
       )
       SELECT
         p.id AS product_id,
@@ -354,49 +465,67 @@ class ProcurementForecastService {
         p.supplier_id,
         s.name AS supplier_name,
         COALESCE(p.user_category_id, p.category_id) AS category_id,
-        COALESCE(sb.sold_qty, 0)::int AS sold_qty,
-        COALESCE(pws.quantity, 0)::int AS on_hand,
+        p.product_type,
+        COALESCE(sb.orders_qty, 0)::numeric AS orders_qty,
+        COALESCE(sb.fbo_qty, 0)::numeric AS fbo_qty,
+        COALESCE(sb.sold_qty, 0)::numeric AS sold_qty,
+        COALESCE(sb.direct_qty, 0)::numeric AS direct_qty,
+        COALESCE((
+          SELECT SUM(pws.quantity)
+            FROM product_warehouse_stock pws
+           WHERE pws.product_id = p.id
+             AND pws.warehouse_id = ANY($8::bigint[])
+        ), 0)::int AS on_hand,
         CASE
           WHEN EXISTS (SELECT 1 FROM kit_components kc WHERE kc.component_product_id = p.id)
           THEN true ELSE false
         END AS is_component
-      FROM eligible e
-      INNER JOIN products p ON p.id = e.product_id
+      FROM sales_by_product sb
+      INNER JOIN products p ON p.id = sb.product_id AND p.profile_id = $1
       LEFT JOIN suppliers s ON s.id = p.supplier_id
-      LEFT JOIN sales_by_product sb ON sb.product_id = p.id
-      LEFT JOIN product_warehouse_stock pws ON pws.product_id = p.id AND pws.warehouse_id = $2
       WHERE COALESCE(sb.sold_qty, 0) > 0
+        AND NOT EXISTS (SELECT 1 FROM kit_components kc WHERE kc.kit_product_id = p.id)
       ORDER BY COALESCE(sb.sold_qty, 0) DESC, p.name ASC
-      LIMIT 2000
+      LIMIT $9
     `;
 
     const r = await query(sql, [
       pid,
-      whId,
-      salesStart,
-      salesEnd,
-      FBS_MARKETPLACES,
+      fromYmd,
+      toYmd,
+      countOrders,
+      countSupplies,
+      singleFboWh,
+      CANCELLED_STATUSES,
+      scopeIds,
+      lim,
     ]);
 
     const rows = r.rows || [];
     const productIds = rows
       .map((row) => Number(row.product_id))
       .filter((n) => Number.isFinite(n) && n > 0);
-    // «В пути» — как на странице остатков: журнал incoming + закупки по выбранному складу
-    // (не глобальный products.incoming_quantity, иначе чужие склады занижают «Закупить»).
-    const incomingByProduct = await batchWarehouseScopedIncomingMap(productIds, {
-      warehouseId: whId,
-      profileId: pid,
-    });
-    // Наличие внутри собранных комплектов на этом складе (не только свободные комплектующие).
-    const inKitsByProduct = await batchComponentQtyInKitsOnWarehouse(productIds, whId);
-    // Резерв (в т.ч. собранные, но не отгруженные заказы) — чтобы колонка была «доступно», не «наличие».
-    const reservedByProduct = await batchWarehouseReservedMap(productIds, whId);
 
-    // Дни без товара занижают темп: считаем его только по дням наличия
+    const incomingByProduct = new Map();
+    const inKitsByProduct = new Map();
+    const reservedByProduct = new Map();
+    let kitQtys = new Map();
+    if (productIds.length && scopeIds.length) {
+      await addPerWarehouse(incomingByProduct, scopeIds, (wid) =>
+        batchWarehouseScopedIncomingMap(productIds, { warehouseId: wid, profileId: pid })
+      );
+      await addPerWarehouse(inKitsByProduct, scopeIds, (wid) =>
+        batchComponentQtyInKitsOnWarehouse(productIds, wid)
+      );
+      await addPerWarehouse(reservedByProduct, scopeIds, (wid) =>
+        batchWarehouseReservedMap(productIds, wid)
+      );
+      kitQtys = await batchKitComponentQtys(productIds);
+    }
+
     let oosByProduct = new Map();
     if (excludeStockoutDays && productIds.length) {
-      const salesByDay = await batchSalesByProductDay(pid, productIds, fromYmd, toYmd);
+      const salesByDay = await batchSalesByProductDay(pid, productIds, fromYmd, toYmd, demandScope);
       oosByProduct = await loadOwnStockOosDays({
         profileId: pid,
         productIds,
@@ -410,29 +539,49 @@ class ProcurementForecastService {
         ? await seasonalCoefficients(pid, productIds, fromYmd, toYmd, procDays)
         : null;
 
+    const today = new Date(`${mskYmd(new Date())}T12:00:00Z`);
     const items = rows.map((row) => {
       const productId = Number(row.product_id);
+      const ordersQty = Number(row.orders_qty) || 0;
+      const fboQty = Number(row.fbo_qty) || 0;
       const soldQty = Number(row.sold_qty) || 0;
       const onHand = Math.max(0, Number(row.on_hand) || 0);
       const reserved = Math.max(0, Number(reservedByProduct.get(productId)) || 0);
-      // Свободное наличие на складе: наличие − резерв (без «в пути» — оно отдельной колонкой).
       const available = Math.max(0, onHand - Math.min(reserved, onHand));
       const incoming = Math.max(0, Number(incomingByProduct.get(productId)) || 0);
       const onHandInKits = Math.max(0, Number(inKitsByProduct.get(productId)) || 0);
+      const stockCover = available + onHandInKits;
       const stockoutDays = oosByProduct.get(productId)?.oosDays?.size || 0;
       const inStockDays = Math.max(0, salesPeriodDays - stockoutDays);
-      // Почти весь период без товара — по таким дням темп не восстановить, считаем по всему периоду.
       const effectiveDays =
         stockoutDays > 0 && inStockDays >= salesPeriodDays * MIN_IN_STOCK_SHARE ? inStockDays : salesPeriodDays;
       const seasonInfo = season?.byProduct.get(productId) || { coef: 1, source: 'none' };
-      const dailyRate = (soldQty / effectiveDays) * seasonInfo.coef;
-      // Запас % увеличивает потребность относительно темпа продаж (не обязательно).
+      const dailyRate = effectiveDays > 0 ? (soldQty / effectiveDays) * seasonInfo.coef : 0;
       const projectedNeed = Math.ceil(dailyRate * procDays * bufferFactor);
-      const toPurchase = Math.max(0, projectedNeed - available - incoming - onHandInKits);
+      const orderMultiple = orderMultipleFromKits(Number(row.direct_qty) || 0, kitQtys.get(productId));
+      const toPurchase = toOrderRounded({
+        need: projectedNeed,
+        available: stockCover,
+        incoming,
+        orderMultiple,
+      });
+      const daysLeft = dailyRate > 0 ? stockCover / dailyRate : null;
+      const daysLeftWithIncoming = dailyRate > 0 ? (stockCover + incoming) / dailyRate : null;
+      let urgency = 'ok';
+      if (dailyRate > 0) {
+        if (stockCover <= 0) urgency = 'out';
+        else if (daysLeft <= criticalDays) urgency = 'critical';
+        else if (daysLeft <= alert) urgency = 'soon';
+      }
+      const runOut =
+        daysLeft != null && stockCover > 0
+          ? mskYmd(new Date(today.getTime() + Math.floor(daysLeft) * DAY_MS))
+          : null;
       const costRaw = row.cost != null && row.cost !== '' ? Number(row.cost) : null;
       const cost = costRaw != null && Number.isFinite(costRaw) ? costRaw : null;
       const lineCostTotal =
         cost != null && toPurchase > 0 ? Math.round(toPurchase * cost * 100) / 100 : null;
+      const productType = String(row.product_type || '').toLowerCase() === 'kit' ? 'kit' : 'product';
       return {
         productId,
         productName: row.product_name || '',
@@ -442,8 +591,11 @@ class ProcurementForecastService {
         supplierId: row.supplier_id != null ? Number(row.supplier_id) : null,
         supplierName: row.supplier_name || '',
         categoryId: row.category_id != null ? Number(row.category_id) : null,
+        productType,
         isComponent: Boolean(row.is_component),
-        soldQty,
+        ordersQty: Math.round(ordersQty),
+        fboQty: Math.round(fboQty),
+        soldQty: Math.round(soldQty),
         salesPeriodDays,
         inStockDays,
         stockoutDays,
@@ -455,11 +607,18 @@ class ProcurementForecastService {
         bufferPercent: bufferPct,
         projectedNeed,
         onHand,
-        reserved,
+        reserved: Math.min(reserved, onHand),
         available,
         incoming,
         onHandInKits,
+        stockCover,
+        daysLeft: daysLeft != null ? round1(daysLeft) : null,
+        daysLeftWithIncoming: daysLeftWithIncoming != null ? round1(daysLeftWithIncoming) : null,
+        runOutDate: runOut,
+        coveredByIncoming: daysLeftWithIncoming != null ? daysLeftWithIncoming > alert : false,
         toPurchase,
+        orderMultiple,
+        urgency,
       };
     });
 
@@ -475,6 +634,10 @@ class ProcurementForecastService {
         if (row.toPurchase > 0) acc.linesToPurchase += 1;
         if (row.lineCostTotal != null) acc.costSum += row.lineCostTotal;
         else if (row.toPurchase > 0) acc.linesWithoutCost += 1;
+        if (row.urgency === 'out' || row.urgency === 'critical' || row.urgency === 'soon') {
+          acc[row.urgency] += 1;
+        }
+        if (row.coveredByIncoming && row.urgency !== 'ok') acc.coveredByIncoming += 1;
         return acc;
       },
       {
@@ -488,16 +651,24 @@ class ProcurementForecastService {
         linesToPurchase: 0,
         costSum: 0,
         linesWithoutCost: 0,
+        out: 0,
+        critical: 0,
+        soon: 0,
+        coveredByIncoming: 0,
       }
     );
     summary.costSum = Math.round(summary.costSum * 100) / 100;
 
     return {
       organizationId: orgId,
-      warehouseId: whId,
+      warehouseId: wantWh,
       salesPeriod: { dateFrom: fromYmd, dateTo: toYmd, days: salesPeriodDays },
       procurementDays: procDays,
+      alertDays: alert,
+      criticalDays,
       bufferPercent: bufferPct,
+      sources: { orders: countOrders, fboSupplies: countSupplies },
+      warehouses: allWarehouses,
       options: {
         excludeStockoutDays: Boolean(excludeStockoutDays),
         seasonality: Boolean(seasonality),

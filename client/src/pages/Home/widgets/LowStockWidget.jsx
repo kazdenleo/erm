@@ -11,7 +11,15 @@ import { cachedLoad, errorMessage, formatQty } from './widgetUtils';
 
 const ALERT_OPTIONS = [5, 7, 10, 14, 21, 30];
 const LIST_LIMITS = [5, 10, 20];
-const FULL_LIST_URL = '/stock-levels/purchases/forecast?tab=low';
+function fullListUrl(alertDays) {
+  const q = new URLSearchParams({
+    urgency: 'alert',
+    alertDays: String(alertDays),
+    periodDays: '7',
+    procurementDays: '7',
+  });
+  return `/stock-levels/purchases/forecast?${q.toString()}`;
+}
 
 function pickAlert(settings) {
   return ALERT_OPTIONS.includes(Number(settings?.alertDays)) ? Number(settings.alertDays) : 14;
@@ -25,6 +33,7 @@ export function LowStockWidget({ settings }) {
   const alertDays = pickAlert(settings);
   const limit = pickLimit(settings);
   const hideCovered = Boolean(settings?.hideCovered);
+  const listUrl = fullListUrl(alertDays);
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -33,7 +42,11 @@ export function LowStockWidget({ settings }) {
     (force = false) => {
       setLoading(true);
       setError(null);
-      cachedLoad(`low-stock:${alertDays}`, () => procurementForecastApi.getLowStock({ alertDays }), { force })
+      cachedLoad(
+        `low-stock:${alertDays}`,
+        () => procurementForecastApi.getLowStock({ alertDays, periodDays: 7, coverDays: 7 }),
+        { force }
+      )
         .then((d) => setData(d || null))
         .catch((e) => {
           setError(errorMessage(e, 'Не удалось загрузить остатки'));
@@ -57,7 +70,7 @@ export function LowStockWidget({ settings }) {
       icon="pe-7s-box1"
       title="Пора пополнить запасы"
       period={`запаса меньше чем на ${alertDays} дн.`}
-      to={FULL_LIST_URL}
+      to={listUrl}
       loading={loading}
       error={error}
       onReload={() => load(true)}
@@ -93,7 +106,7 @@ export function LowStockWidget({ settings }) {
             );
           })}
           {items.length > list.length && (
-            <Link to={FULL_LIST_URL} className="small">
+            <Link to={listUrl} className="small">
               Ещё {formatQty(items.length - list.length)} →
             </Link>
           )}
