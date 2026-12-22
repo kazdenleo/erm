@@ -2462,28 +2462,6 @@ export function WarehouseStocks() {
     [location.search]
   );
 
-  const stockView = useMemo(
-    () => (new URLSearchParams(location.search || '').get('view') === 'low' ? 'low' : 'all'),
-    [location.search]
-  );
-
-  const handleStockViewChange = useCallback(
-    (view) => {
-      if (view === 'low') {
-        navigate('/stock-levels/purchases/forecast?urgency=alert');
-        return;
-      }
-      navigate('/stock-levels/warehouse', { replace: true });
-    },
-    [navigate]
-  );
-
-  useEffect(() => {
-    if (stockView === 'low') {
-      navigate('/stock-levels/purchases/forecast?urgency=alert', { replace: true });
-    }
-  }, [stockView, navigate]);
-
   const handleWarehouseTabChange = useCallback(
     (tab) => {
       if (tab === 'table') {
@@ -3827,25 +3805,6 @@ export function WarehouseStocks() {
     <div data-tour="page-warehouse">
       {activeTab === 'table' ? <PageHeading iconClass="pe-7s-display2">Остатки склада</PageHeading> : null}
       {activeTab === 'table' && (
-        <div className="erp-filter-row stock-levels-view-tabs" role="tablist">
-          {[
-            { key: 'all', label: 'Все товары' },
-            { key: 'low', label: 'Скоро закончится' },
-          ].map((t) => (
-            <button
-              key={t.key}
-              type="button"
-              role="tab"
-              aria-selected={stockView === t.key}
-              className={`erp-filter-btn${stockView === t.key ? ' erp-filter-btn--active' : ''}`}
-              onClick={() => handleStockViewChange(t.key)}
-            >
-              {t.label}
-            </button>
-          ))}
-        </div>
-      )}
-      {activeTab === 'table' && stockView !== 'low' && (
         <>
           {productsError && products.length > 0 ? (
             <div className="error" style={{ marginBottom: 12 }} role="alert">
