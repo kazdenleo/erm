@@ -17,6 +17,10 @@ import fboPurchaseCalcSessionService from '../services/fboPurchaseCalcSession.se
 import fboSuppliesSubmitService from '../services/fboSuppliesSubmit.service.js';
 import fboSuppliesOzonCargoesService from '../services/fboSuppliesOzonCargoes.service.js';
 import fboWbCargoLabelsService from '../services/fboWbCargoLabels.service.js';
+import {
+  buildYmThermalCargoLabelPages,
+  mergeYmThermalCargoLabelPages,
+} from '../services/ymCargoLabelsPrint.service.js';
 import fboSuppliesMarketplaceContentService from '../services/fboSuppliesMarketplaceContent.service.js';
 import fboSupplyCreateService from '../services/fboSupplyCreate.service.js';
 import fboSupplyForecastService from '../services/fboSupplyForecast.service.js';
@@ -1338,10 +1342,34 @@ class FboSuppliesController {
         profileId: tid,
       });
       logPackingAction(req, id, 'labels_print');
+      const thermal = String(req.query?.thermal || '') === '1';
+      let out = buffer;
+      let pageCount = null;
+      if (thermal) {
+        const pages = await buildYmThermalCargoLabelPages(buffer);
+        pageCount = pages.length;
+        const rawPage = req.query?.page;
+        if (rawPage != null && String(rawPage).trim() !== '') {
+          const pageIndex = Number(rawPage);
+          if (!Number.isInteger(pageIndex) || pageIndex < 0 || pageIndex >= pages.length) {
+            return res.status(400).json({
+              ok: false,
+              message: 'Нет такой страницы ярлыка грузоместа',
+            });
+          }
+          out = pages[pageIndex];
+        } else {
+          out = await mergeYmThermalCargoLabelPages(pages);
+        }
+      }
       res.setHeader('Cache-Control', 'no-store');
       res.setHeader('Content-Type', 'application/pdf');
       res.setHeader('Content-Disposition', `inline; filename="ym_cargo_labels_${id}.pdf"`);
-      return res.send(buffer);
+      if (pageCount != null) {
+        res.setHeader('X-Label-Count', String(pageCount));
+        res.setHeader('Access-Control-Expose-Headers', 'X-Label-Count');
+      }
+      return res.send(out);
     } catch (e) {
       if (e.statusCode === 400 || e.statusCode === 404 || e.statusCode === 502) {
         return res.status(e.statusCode).json({ ok: false, message: e.message, code: e.code });

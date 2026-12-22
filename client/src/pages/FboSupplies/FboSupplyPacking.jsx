@@ -1293,9 +1293,12 @@ export function FboSupplyPacking({
     setScanMsg(null);
     try {
       const res = await fboSuppliesApi.printYmCargoLabels(supplyId, { printHelperUrl });
+      const printedCount = Number(res?.count) || 0;
       setScanMsg(
         res?.via === 'helper'
-          ? 'Ярлыки грузомест Маркета отправлены на принтер.'
+          ? printedCount > 0
+            ? `Ярлыки грузомест Маркета отправлены на принтер: ${printedCount}.`
+            : 'Ярлыки грузомест Маркета отправлены на принтер.'
           : res?.opened === false
             ? 'Ярлыки грузомест Маркета скачаны файлом PDF.'
             : 'Ярлыки грузомест Маркета отправлены на печать.'

@@ -595,22 +595,45 @@ export const fboSuppliesApi = {
   },
 
   printYmCargoLabels: async (id, { printHelperUrl } = {}) => {
-    let buffer;
-    try {
-      const response = await api.get(`/fbo-supplies/${id}/packing/ym-cargo-labels`, {
-        responseType: 'arraybuffer',
-        timeout: 180000,
-      });
-      buffer = response.data;
-    } catch (e) {
-      throw new Error(parseApiErrorPayload(e, 'Не удалось получить ярлыки грузомест из Маркета'));
+    const fetchLabels = async (params) => {
+      try {
+        return await api.get(`/fbo-supplies/${id}/packing/ym-cargo-labels`, {
+          params,
+          responseType: 'arraybuffer',
+          timeout: 180000,
+        });
+      } catch (e) {
+        throw new Error(parseApiErrorPayload(e, 'Не удалось получить ярлыки грузомест из Маркета'));
+      }
+    };
+
+    // Без Print Helper открываем исходный лист A4: в окне печати уходят все страницы.
+    if (!canReachPrintHelper(printHelperUrl)) {
+      const response = await fetchLabels();
+      return openPdfForPrint(response.data, `ym-cargo-labels-${id}.pdf`);
     }
-    return printPdfBuffer(buffer, {
-      kind: 'box_ym',
-      filename: `ym-cargo-labels-${id}.pdf`,
-      printHelperUrl,
-      orderId: `ym-cargo-${id}-${Date.now().toString(36)}`.slice(0, 78),
-    });
+
+    // Термопринтер печатает только первую страницу общего PDF, поэтому каждый ярлык — отдельное задание.
+    const first = await fetchLabels({ thermal: '1', page: '0' });
+    const count = Number(first.headers?.['x-label-count'] || first.headers?.['X-Label-Count'] || 0);
+    if (!Number.isInteger(count) || count < 1) {
+      throw new Error('Маркет не вернул число ярлыков грузомест');
+    }
+
+    let last = null;
+    for (let page = 0; page < count; page++) {
+      const response = page === 0 ? first : await fetchLabels({ thermal: '1', page: String(page) });
+      last = await printPdfBuffer(response.data, {
+        kind: 'box_ym',
+        filename: `ym-cargo-labels-${id}-${page + 1}.pdf`,
+        printHelperUrl,
+        orderId: `ym-cargo-${id}-${page}-${Date.now().toString(36)}`.slice(0, 78),
+      });
+      if (page < count - 1) {
+        await new Promise((resolve) => setTimeout(resolve, 400));
+      }
+    }
+    return { ...(last || {}), count };
   },
 
   syncMarketplaceContent: async (id) => {
