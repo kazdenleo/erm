@@ -1297,23 +1297,30 @@ class FboSuppliesController {
       });
       const mp = String(supply?.marketplace || '').toLowerCase();
       const isWb = mp === 'wb' || mp === 'wildberries';
+      const isYm = mp === 'ym' || mp === 'yandex' || mp.includes('yandex');
       delete req.headers['if-none-match'];
       delete req.headers['if-modified-since'];
-      const fetched = isWb
-        ? await fboWbCargoLabelsService.buildCargoLabelsPdf(id, cargoIds, { profileId: tid })
-        : await fboSuppliesOzonCargoesService.fetchCargoLabelsPdf(id, cargoIds, {
-            profileId: tid,
-            useCache: req.query?.refresh !== '1',
-          });
+      const fetched = isYm
+        ? await fboSuppliesImportService.fetchYmCargoLabelsPdf(id, { profileId: tid })
+        : isWb
+          ? await fboWbCargoLabelsService.buildCargoLabelsPdf(id, cargoIds, { profileId: tid })
+          : await fboSuppliesOzonCargoesService.fetchCargoLabelsPdf(id, cargoIds, {
+              profileId: tid,
+              useCache: req.query?.refresh !== '1',
+            });
       logPackingAction(req, id, 'labels_print');
-      const filename = isWb ? `wb_cargo_labels_${id}.pdf` : `ozon_cargo_labels_${id}.pdf`;
+      const filename = isYm
+        ? `ym_cargo_labels_${id}.pdf`
+        : isWb
+          ? `wb_cargo_labels_${id}.pdf`
+          : `ozon_cargo_labels_${id}.pdf`;
       res.setHeader('Cache-Control', 'no-store');
-      res.setHeader('X-Label-Source', fetched.cached ? 'cache' : isWb ? 'local' : 'ozon');
+      res.setHeader('X-Label-Source', fetched.cached ? 'cache' : isYm ? 'yandex' : isWb ? 'local' : 'ozon');
       res.setHeader('Content-Type', 'application/pdf');
       res.setHeader('Content-Disposition', `inline; filename="${filename}"`);
       return res.send(fetched.buffer);
     } catch (e) {
-      if (e.statusCode === 400 || e.statusCode === 404) {
+      if (e.statusCode === 400 || e.statusCode === 404 || e.statusCode === 502) {
         return res.status(e.statusCode).json({ ok: false, message: e.message, code: e.code });
       }
       next(e);
@@ -1327,11 +1334,12 @@ class FboSuppliesController {
       if (tid === TENANT_LIST_EMPTY || tid == null) {
         return res.status(403).json({ ok: false, message: 'Ярлыки недоступны без привязки к аккаунту' });
       }
-      const { buffer, contentType } = await fboSuppliesImportService.fetchYmCargoLabelsPdf(id, {
+      const { buffer } = await fboSuppliesImportService.fetchYmCargoLabelsPdf(id, {
         profileId: tid,
       });
       logPackingAction(req, id, 'labels_print');
-      res.setHeader('Content-Type', contentType || 'application/pdf');
+      res.setHeader('Cache-Control', 'no-store');
+      res.setHeader('Content-Type', 'application/pdf');
       res.setHeader('Content-Disposition', `inline; filename="ym_cargo_labels_${id}.pdf"`);
       return res.send(buffer);
     } catch (e) {
@@ -1362,12 +1370,15 @@ class FboSuppliesController {
       });
       const mp = String(supply?.marketplace || '').toLowerCase();
       const isWb = mp === 'wb' || mp === 'wildberries';
-      const { buffer } = isWb
-        ? await fboWbCargoLabelsService.buildCargoLabelsPdf(id, cargoIds, { profileId: tid })
-        : await fboSuppliesOzonCargoesService.fetchCargoLabelsPdf(id, cargoIds, {
-            profileId: tid,
-            useCache: req.query?.refresh !== '1',
-          });
+      const isYm = mp === 'ym' || mp === 'yandex' || mp.includes('yandex');
+      const { buffer } = isYm
+        ? await fboSuppliesImportService.fetchYmCargoLabelsPdf(id, { profileId: tid })
+        : isWb
+          ? await fboWbCargoLabelsService.buildCargoLabelsPdf(id, cargoIds, { profileId: tid })
+          : await fboSuppliesOzonCargoesService.fetchCargoLabelsPdf(id, cargoIds, {
+              profileId: tid,
+              useCache: req.query?.refresh !== '1',
+            });
       logPackingAction(req, id, 'labels_print');
       const b64 = buffer.toString('base64');
       const html = `<!DOCTYPE html>

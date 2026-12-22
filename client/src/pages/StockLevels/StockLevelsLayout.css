@@ -27,7 +27,7 @@
 
 .stock-levels-layout .stock-section-header__text--inline {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   flex-wrap: wrap;
   gap: 4px 14px;
 }

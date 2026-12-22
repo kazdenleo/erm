@@ -19,6 +19,7 @@ import {
 import './Suppliers.css';
 
 import { appConfirm, appNotify } from '../../utils/uiFeedback.js';
+import { PageHeading } from '../../components/layout/PageHeading/PageHeading.jsx';
 
 export function SupplierSettlements() {
   const { supplierId } = useParams();
@@ -75,7 +76,7 @@ export function SupplierSettlements() {
       <Link to="/suppliers" className="supplier-settlements__back">← К списку поставщиков</Link>
       <div className="supplier-settlements__header">
         <div>
-          <h1 className="title" style={{ marginBottom: 4 }}>Взаиморасчёты: {supplier.name}</h1>
+          <PageHeading iconClass="pe-7s-car" style={{ marginBottom: 4 }}>Взаиморасчёты: {supplier.name}</PageHeading>
           <p className="subtitle" style={{ marginBottom: 0 }}>
             Приёмки увеличивают наш долг, возвраты поставщику и оплаты — уменьшают
           </p>

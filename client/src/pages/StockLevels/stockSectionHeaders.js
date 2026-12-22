@@ -8,56 +8,70 @@ import { warehouseOpFromSearch } from './warehouseTabs.js';
 export const STOCK_SECTION_HEADERS = {
   table: {
     title: 'Остатки склада',
+    iconClass: 'pe-7s-display2',
   },
   purchases: {
-    title: '🧾 Закупка',
+    title: 'Закупка',
+    iconClass: 'pe-7s-cart',
   },
   edo: {
-    title: '📄 Входящие ЭДО',
+    title: 'Входящие ЭДО',
+    iconClass: 'pe-7s-note2',
     subtitle: 'УПД, счета и акты из Диадок, СБИС, Такском и Астрал',
   },
   receipts_list: {
-    title: '📑 Приёмка',
+    title: 'Приёмка',
+    iconClass: 'pe-7s-download',
   },
   transfer: {
-    title: '↔️ Перемещение',
+    title: 'Перемещение',
+    iconClass: 'pe-7s-shuffle',
     subtitle: 'Перемещение товаров между складами одной организации',
   },
   return_supplier: {
-    title: '↩️ Возврат поставщику',
+    title: 'Возврат поставщику',
+    iconClass: 'pe-7s-back',
     subtitle: 'Оформление возврата товара поставщику и возвратные накладные',
   },
   return_customer: {
-    title: '📥 Возвраты от клиентов',
+    title: 'Возвраты от клиентов',
+    iconClass: 'pe-7s-back-2',
     subtitle:
       'Возвраты с маркетплейсов, готовые к выдаче, и приёмка возвращённого товара на склад',
   },
   inventory: {
-    title: '📋 Инвентаризация',
+    title: 'Инвентаризация',
+    iconClass: 'pe-7s-check',
   },
   writeoff: {
-    title: '📤 Списание',
+    title: 'Списание',
+    iconClass: 'pe-7s-trash',
     subtitle: 'Списание товара со склада по скану штрихкода или из списка',
   },
   address_storage: {
-    title: '🗄 Адресное хранение',
+    title: 'Адресное хранение',
+    iconClass: 'pe-7s-map-marker',
     subtitle: 'Ячейки склада, закрепление товаров, размещение и план склада',
   },
   marking: {
-    title: '▣ Маркировка (Честный знак)',
+    title: 'Маркировка (Честный знак)',
+    iconClass: 'pe-7s-ticket',
     subtitle: 'КИ и документы ГИС МТ текущей организации: закупка, опт, FBO, FBS и списание себе',
   },
   fbo_supplies: {
-    title: '📦 Поставки FBO',
+    title: 'Поставки FBO',
+    iconClass: 'pe-7s-box2',
     subtitle: 'Поставки товаров на склады маркетплейсов (FBO)',
     inlineSubtitle: true,
   },
   fbo_forecasting: {
-    title: '📊 Прогнозирование поставок',
+    title: 'Прогнозирование поставок',
+    iconClass: 'pe-7s-graph2',
     subtitle: 'Прогноз потребности и планирование поставок Wildberries по кластерам',
   },
   fbo_purchase_calc: {
-    title: '🧾 Расчёт закупки FBO',
+    title: 'Расчёт закупки FBO',
+    iconClass: 'pe-7s-calculator',
     subtitle: 'Расчёт закупки под незакрытые поставки FBO',
   },
 };

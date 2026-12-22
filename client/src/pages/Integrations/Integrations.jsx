@@ -24,6 +24,7 @@ import { GigaChatTab } from './GigaChatTab';
 import './Integrations.css';
 
 import { appConfirm, appNotify } from '../../utils/uiFeedback.js';
+import { PageHeading } from '../../components/layout/PageHeading/PageHeading.jsx';
 
 const TOKEN_EXPIRES_HINT =
   'При указанной дате за 10 дней до окончания придёт уведомление. Ozon: новые ключи Seller API действуют 3 месяца — срок подтягивается из /v1/roles при «Проверить токен». Wildberries: срок можно взять из JWT. Если дату не указать, напоминаний о сроке не будет.';
@@ -424,7 +425,7 @@ export function Integrations() {
 
   return (
     <div className="card" data-tour="page-integrations">
-      <h1 className="title">Интеграции</h1>
+      <PageHeading iconClass="pe-7s-plug">Интеграции</PageHeading>
       <p className="subtitle mb-3">
         Подключения к маркетплейсам
         {supplierSyncEnabled ? ', поставщикам' : ''}

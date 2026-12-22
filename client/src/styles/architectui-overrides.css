@@ -227,10 +227,20 @@
   letter-spacing: -0.02em;
 }
 .app-page-title .page-title-icon {
+  width: 2.125rem !important;
+  min-width: 2.125rem !important;
+  height: 2.125rem !important;
+  margin: 0 0.55rem 0 0 !important;
+  padding: 0 !important;
+  font-size: 1.5rem !important;
   background: transparent !important;
   border: none !important;
   border-radius: 0 !important;
   box-shadow: none !important;
+}
+.app-page-title .page-title-icon i {
+  font-size: 1.5rem !important;
+  line-height: 1 !important;
 }
 .app-page-title .page-title-icon .icon-gradient,
 .app-page-title .page-title-icon i,

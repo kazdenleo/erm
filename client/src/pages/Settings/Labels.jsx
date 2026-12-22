@@ -18,6 +18,7 @@ import {
   normalizePrintHelperBase,
 } from '../../utils/printHelperClient.js';
 import './Labels.css';
+import { PageHeading } from '../../components/layout/PageHeading/PageHeading.jsx';
 
 const STORAGE_KEY = 'erm_label_size';
 const LABEL_TABS = new Set(['general', 'constructor', 'packaging-print']);
@@ -218,7 +219,7 @@ export function Labels() {
 
   return (
     <div className="settings-page card settings-labels" data-tour="page-labels">
-      <h1 className="title">Этикетки</h1>
+      <PageHeading iconClass="pe-7s-news-paper">Этикетки</PageHeading>
       <nav className="settings-labels-tabs" aria-label="Разделы настроек этикеток">
         <button
           type="button"

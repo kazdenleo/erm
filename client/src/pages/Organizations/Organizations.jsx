@@ -15,6 +15,7 @@ import { formatTaxSystemLabel } from '../../utils/organizationTaxRates.js';
 import './Organizations.css';
 
 import { appConfirm, appNotify } from '../../utils/uiFeedback.js';
+import { PageHeading } from '../../components/layout/PageHeading/PageHeading.jsx';
 
 export function Organizations() {
   const { organizations, loading, error, createOrganization, updateOrganization, deleteOrganization } = useOrganizations();
@@ -125,7 +126,7 @@ export function Organizations() {
     <div className="card" data-tour="page-organizations">
       <div className="organizations-page-header">
         <div>
-          <h1 className="title">Организации</h1>
+          <PageHeading iconClass="pe-7s-culture">Организации</PageHeading>
           <p className="subtitle">Организации, к которым привязаны товары, склады и приёмки</p>
         </div>
         {pauseButton}

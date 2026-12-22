@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   hasPartialKitComponentProgress,
   kitComponentStillNeeded,
+  isWholeKitLabelScan,
   collectStickyTestApi,
 } from '../src/services/fboSuppliesCollect.service.js';
 
@@ -88,4 +89,47 @@ test('pending component: store and clear per user for ambiguous kit part', () =>
   collectStickyTestApi.clearUserPendingComponent(supplyId, { userId: 7 });
   assert.equal(collectStickyTestApi.getUserPendingComponent(supplyId, { userId: 7 }), null);
   collectStickyTestApi.resetAll();
+});
+
+test('kit label scan is rejected; component scan is allowed', () => {
+  assert.equal(
+    isWholeKitLabelScan({
+      match: 'product',
+      isKit: true,
+      components: kitAb,
+      scannedProductId: 50,
+      kitProductId: 50,
+    }),
+    true
+  );
+  assert.equal(
+    isWholeKitLabelScan({
+      match: 'direct',
+      isKit: true,
+      components: kitAb,
+      scannedProductId: 50,
+      kitProductId: 50,
+    }),
+    true
+  );
+  assert.equal(
+    isWholeKitLabelScan({
+      match: 'kit_component',
+      isKit: true,
+      components: kitAb,
+      scannedProductId: 101,
+      kitProductId: 50,
+    }),
+    false
+  );
+  assert.equal(
+    isWholeKitLabelScan({
+      match: 'product',
+      isKit: false,
+      components: [],
+      scannedProductId: 50,
+      kitProductId: 50,
+    }),
+    false
+  );
 });

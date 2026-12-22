@@ -6,7 +6,7 @@ export function PageTitle({ iconClass = 'pe-7s-graph2', iconBgClass = 'bg-mean-f
       <div className="page-title-wrapper">
         <div className="page-title-heading">
           <div className="page-title-icon">
-            <i className={`${iconClass} icon-gradient ${iconBgClass}`} />
+            <i className={iconClass} />
           </div>
           <div>
             {title}

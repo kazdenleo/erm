@@ -11,6 +11,7 @@ import { supplierStocksApi } from '../../services/supplierStocks.api';
 import { Button } from '../../components/common/Button/Button';
 import { isSupplierWarehouseLinkedTo } from '../../utils/supplierWarehouseLinks.js';
 import './StockLevels.css';
+import { PageHeading } from '../../components/layout/PageHeading/PageHeading.jsx';
 
 const STOCK_PAGE_SIZE = 200;
 
@@ -308,7 +309,7 @@ export function StockLevels() {
 
   return (
     <div className="card">
-      <h1 className="title">📊 Остатки</h1>
+      <PageHeading iconClass="pe-7s-display2">Остатки</PageHeading>
       <p className="subtitle">Просмотр остатков товаров на основном складе и у поставщиков</p>
       
       <p style={{fontSize: '14px', color: 'var(--muted)', marginBottom: '16px'}}>Управление остатками товаров на складах и маркетплейсах.</p>

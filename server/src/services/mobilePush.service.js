@@ -206,19 +206,19 @@ async function sendExpoPush(messages) {
 async function countNewOrders(profileId, cursor) {
   const fbs = await query(
     `
-    SELECT COUNT(*)::int AS count, MAX(created_at) AS newest
-    FROM (
-      SELECT MIN(o.created_at) AS created_at
-      FROM orders o
-      WHERE o.profile_id = $1
-        AND o.created_at > $2
-        AND LOWER(TRIM(COALESCE(o.status, ''))) NOT IN ('cancelled', 'canceled', 'заказ удалён')
-      GROUP BY CASE
-        WHEN o.order_group_id IS NOT NULL AND TRIM(COALESCE(o.order_group_id, '')) <> ''
-          THEN (o.marketplace || '|g|' || o.order_group_id)
-        ELSE (o.marketplace || '|o|' || o.order_id)
-      END
-    ) groups
+      SELECT COUNT(*)::int AS count, MAX(created_at)::text AS newest
+      FROM (
+        SELECT MIN(o.created_at) AS created_at
+        FROM orders o
+        WHERE o.profile_id = $1
+          AND o.created_at > $2
+          AND LOWER(TRIM(COALESCE(o.status, ''))) NOT IN ('cancelled', 'canceled', 'заказ удалён')
+        GROUP BY CASE
+          WHEN o.order_group_id IS NOT NULL AND TRIM(COALESCE(o.order_group_id, '')) <> ''
+            THEN (o.marketplace || '|g|' || o.order_group_id)
+          ELSE (o.marketplace || '|o|' || o.order_id)
+        END
+      ) groups
     `,
     [profileId, cursor]
   );
@@ -227,7 +227,7 @@ async function countNewOrders(profileId, cursor) {
   try {
     const fbo = await query(
       `
-      SELECT COUNT(*)::int AS count, MAX(ordered_at) AS newest
+      SELECT COUNT(*)::int AS count, MAX(ordered_at)::text AS newest
       FROM (
         SELECT MIN(f.ordered_at) AS ordered_at
         FROM marketplace_fbo_orders f
@@ -245,15 +245,23 @@ async function countNewOrders(profileId, cursor) {
     fboCount = 0;
   }
   const fbsCount = Number(fbs.rows?.[0]?.count || 0);
-  const times = [fbs.rows?.[0]?.newest, fboNewest].filter(Boolean).map((d) => new Date(d).getTime());
-  const newest = times.length ? new Date(Math.max(...times)) : null;
+  const stamps = [fbs.rows?.[0]?.newest, fboNewest].filter(Boolean);
+  let newest = null;
+  let newestMs = -Infinity;
+  for (const stamp of stamps) {
+    const ms = new Date(stamp).getTime();
+    if (Number.isFinite(ms) && ms >= newestMs) {
+      newestMs = ms;
+      newest = stamp;
+    }
+  }
   return { count: fbsCount + fboCount, newest };
 }
 
 async function countNewQuestions(profileId, cursor) {
   const res = await query(
     `
-    SELECT COUNT(*)::int AS count, MAX(created_at) AS newest
+    SELECT COUNT(*)::int AS count, MAX(created_at)::text AS newest
     FROM marketplace_questions
     WHERE profile_id = $1
       AND created_at > $2
@@ -262,6 +270,24 @@ async function countNewQuestions(profileId, cursor) {
     [profileId, cursor]
   );
   return { count: Number(res.rows?.[0]?.count || 0), newest: res.rows?.[0]?.newest || null };
+}
+
+export async function clearDevicePushToken({ userId, installationId }) {
+  await ensureSchema();
+  const installation = String(installationId || '').trim();
+  if (!installation) {
+    const err = new Error('Не указан идентификатор установки');
+    err.statusCode = 400;
+    throw err;
+  }
+  await query(
+    `
+    UPDATE mobile_push_devices
+    SET push_token = NULL, updated_at = CURRENT_TIMESTAMP
+    WHERE user_id = $1 AND installation_id = $2
+    `,
+    [userId, installation]
+  );
 }
 
 function messageFor(kind, count) {
@@ -344,7 +370,7 @@ async function tickProfile(profileId) {
     if (found.count > 0) push('orders', found.count);
     if (found.newest) {
       await query(
-        `UPDATE mobile_push_state SET orders_cursor = $2, updated_at = CURRENT_TIMESTAMP WHERE profile_id = $1`,
+        `UPDATE mobile_push_state SET orders_cursor = $2::timestamptz, updated_at = CURRENT_TIMESTAMP WHERE profile_id = $1`,
         [profileId, found.newest]
       );
     }
@@ -354,7 +380,7 @@ async function tickProfile(profileId) {
     if (found.count > 0) push('questions', found.count);
     if (found.newest) {
       await query(
-        `UPDATE mobile_push_state SET questions_cursor = $2, updated_at = CURRENT_TIMESTAMP WHERE profile_id = $1`,
+        `UPDATE mobile_push_state SET questions_cursor = $2::timestamptz, updated_at = CURRENT_TIMESTAMP WHERE profile_id = $1`,
         [profileId, found.newest]
       );
     }

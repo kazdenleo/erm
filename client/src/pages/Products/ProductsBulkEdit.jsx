@@ -2803,6 +2803,7 @@ async function enrichOzonMapsFromLiveCards(products, maps, fallbackOrganizationI
           integrationsApi.getOzonProductInfo({
             organizationId: sample.org,
             product_id: sample.productId,
+            skipErrorToast: true,
           }),
           2500
         );
@@ -2816,6 +2817,7 @@ async function enrichOzonMapsFromLiveCards(products, maps, fallbackOrganizationI
           integrationsApi.getOzonProductInfo({
             organizationId: sample.org,
             offer_id: sample.offerId,
+            skipErrorToast: true,
           }),
           2500
         );

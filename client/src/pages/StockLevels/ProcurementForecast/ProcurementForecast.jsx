@@ -58,6 +58,46 @@ function formatCoef(n) {
   return new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 }).format(Number(n) || 0);
 }
 
+function parseCost(raw) {
+  if (raw == null || raw === '') return null;
+  const n = Number(raw);
+  return Number.isFinite(n) ? n : null;
+}
+
+function formatMoney(n) {
+  if (n == null || !Number.isFinite(Number(n))) return '—';
+  return new Intl.NumberFormat('ru-RU', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(Number(n));
+}
+
+function lineCostTotal(qty, cost) {
+  const unit = parseCost(cost);
+  const q = Math.floor(Number(qty));
+  if (unit == null || !Number.isFinite(q) || q <= 0) return null;
+  return Math.round(q * unit * 100) / 100;
+}
+
+function sumKnownCosts(rows, qtyOf) {
+  let costSum = 0;
+  let linesWithoutCost = 0;
+  let lines = 0;
+  for (const row of rows || []) {
+    const qty = Math.floor(Number(qtyOf(row)));
+    if (!Number.isFinite(qty) || qty <= 0) continue;
+    lines += 1;
+    const total = lineCostTotal(qty, row.cost);
+    if (total == null) linesWithoutCost += 1;
+    else costSum += total;
+  }
+  return {
+    costSum: Math.round(costSum * 100) / 100,
+    linesWithoutCost,
+    lines,
+  };
+}
+
 export function ProcurementForecast() {
   const initialRange = useMemo(() => defaultSalesRange(7), []);
   const [searchParams, setSearchParams] = useSearchParams();
@@ -107,7 +147,7 @@ export function ProcurementForecast() {
   const [createSupplierId, setCreateSupplierId] = useState('');
   const [createOrganizationId, setCreateOrganizationId] = useState('');
   const [createWarehouseId, setCreateWarehouseId] = useState('');
-  /** Позиции в окне создания: { productId, productName, productSku, quantity } */
+  /** Позиции в окне создания: { productId, productName, productSku, quantity, cost } */
   const [purchaseDraftItems, setPurchaseDraftItems] = useState([]);
   const [purchaseSaving, setPurchaseSaving] = useState(false);
   const [successMsg, setSuccessMsg] = useState(null);
@@ -316,6 +356,7 @@ export function ProcurementForecast() {
       productName: r.productName || '',
       productSku: r.productSku || '',
       quantity: Math.max(1, Math.round(Number(r.toPurchase) || 0)),
+      cost: parseCost(r.cost),
     }));
 
     setPurchaseDraftItems(draft);
@@ -432,6 +473,16 @@ export function ProcurementForecast() {
         const q = Math.floor(Number(it.quantity));
         return sum + (Number.isFinite(q) && q > 0 ? q : 0);
       }, 0),
+    [purchaseDraftItems]
+  );
+
+  const visibleCostTotals = useMemo(
+    () => sumKnownCosts(items, (row) => row.toPurchase),
+    [items]
+  );
+
+  const draftCostTotals = useMemo(
+    () => sumKnownCosts(purchaseDraftItems, (row) => row.quantity),
     [purchaseDraftItems]
   );
 
@@ -601,6 +652,13 @@ export function ProcurementForecast() {
               К закупке: <strong>{formatQty(data.summary?.toPurchase)}</strong> шт. (
               {data.summary?.linesToPurchase || 0} поз.)
             </span>
+            <span>
+              Сумма себестоимости:{' '}
+              <strong>{formatMoney(visibleCostTotals.costSum)}</strong>
+              {visibleCostTotals.linesWithoutCost > 0
+                ? ` · без себестоимости: ${visibleCostTotals.linesWithoutCost}`
+                : ''}
+            </span>
             <span className="muted">
               Формула: (продажи / {data.options?.excludeStockoutDays ? 'дней в наличии' : `${data.salesPeriod?.days} дн.`})
               {data.options?.seasonality ? ' × сезонность' : ''} × {data.procurementDays} дн.
@@ -717,12 +775,24 @@ export function ProcurementForecast() {
                     В комплектах
                   </th>
                   <th className="procurement-forecast__num">Закупить</th>
+                  <th
+                    className="procurement-forecast__num procurement-forecast__num--money"
+                    title="Себестоимость из карточки товара"
+                  >
+                    Себестоимость
+                  </th>
+                  <th
+                    className="procurement-forecast__num procurement-forecast__num--money"
+                    title="Закупить × себестоимость"
+                  >
+                    Сумма
+                  </th>
                 </tr>
               </thead>
               <tbody>
                 {items.length === 0 && (
                   <tr>
-                    <td colSpan={12} className="procurement-forecast__empty">
+                    <td colSpan={14} className="procurement-forecast__empty">
                       {allItems.length === 0
                         ? 'Нет товаров с продажами или остатками за выбранные условия'
                         : showZeroToPurchase
@@ -808,10 +878,31 @@ export function ProcurementForecast() {
                       <td className="procurement-forecast__num procurement-forecast__num--buy">
                         {formatQty(row.toPurchase)}
                       </td>
+                      <td className="procurement-forecast__num procurement-forecast__num--money">
+                        {formatMoney(parseCost(row.cost))}
+                      </td>
+                      <td className="procurement-forecast__num procurement-forecast__num--money">
+                        {formatMoney(lineCostTotal(row.toPurchase, row.cost))}
+                      </td>
                     </tr>
                   );
                 })}
               </tbody>
+              {items.length > 0 ? (
+                <tfoot>
+                  <tr>
+                    <td colSpan={13} className="procurement-forecast__tfoot-label">
+                      Сумма себестоимости
+                      {visibleCostTotals.linesWithoutCost > 0
+                        ? ` · без себестоимости: ${visibleCostTotals.linesWithoutCost}`
+                        : ''}
+                    </td>
+                    <td className="procurement-forecast__num procurement-forecast__num--money">
+                      <strong>{formatMoney(visibleCostTotals.costSum)}</strong>
+                    </td>
+                  </tr>
+                </tfoot>
+              ) : null}
             </table>
           </div>
         </>
@@ -880,7 +971,9 @@ export function ProcurementForecast() {
           <div className="procurement-forecast__draft-head">
             <span>Артикул</span>
             <span>Товар</span>
+            <span className="procurement-forecast__draft-qty-label">Себестоимость</span>
             <span className="procurement-forecast__draft-qty-label">Кол-во</span>
+            <span className="procurement-forecast__draft-qty-label">Сумма</span>
             <span />
           </div>
           {purchaseDraftItems.length === 0 ? (
@@ -899,6 +992,9 @@ export function ProcurementForecast() {
                 <div className="procurement-forecast__draft-product">
                   <div className="procurement-forecast__draft-name">{it.productName || '—'}</div>
                 </div>
+                <div className="procurement-forecast__draft-money">
+                  {formatMoney(parseCost(it.cost))}
+                </div>
                 <input
                   className="procurement-forecast__draft-qty"
                   type="number"
@@ -908,6 +1004,9 @@ export function ProcurementForecast() {
                   onChange={(e) => updateDraftQty(it.productId, e.target.value)}
                   aria-label={`Количество ${it.productSku || it.productId}`}
                 />
+                <div className="procurement-forecast__draft-money">
+                  {formatMoney(lineCostTotal(it.quantity, it.cost))}
+                </div>
                 <Button
                   type="button"
                   variant="secondary"
@@ -924,7 +1023,11 @@ export function ProcurementForecast() {
 
         <div className="procurement-forecast__modal-footer">
           <span className="muted">
-            Позиций: {purchaseDraftItems.length}, шт.: {formatQty(draftQtyTotal)}
+            Позиций: {purchaseDraftItems.length}, шт.: {formatQty(draftQtyTotal)}, сумма:{' '}
+            {formatMoney(draftCostTotals.costSum)}
+            {draftCostTotals.linesWithoutCost > 0
+              ? ` · без себестоимости: ${draftCostTotals.linesWithoutCost}`
+              : ''}
           </span>
           <div className="procurement-forecast__modal-actions">
             <Button variant="secondary" onClick={closePurchaseModal} disabled={purchaseSaving}>

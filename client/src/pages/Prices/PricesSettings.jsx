@@ -15,6 +15,7 @@ import { isProfileFbsEnabled, isProfileFboEnabled } from '../../utils/profileFla
 import './Prices.css';
 
 import { appConfirm } from '../../utils/uiFeedback.js';
+import { PageHeading } from '../../components/layout/PageHeading/PageHeading.jsx';
 
 const TABS = {
   push: 'push',
@@ -156,7 +157,7 @@ export function PricesSettings() {
     <div className="card">
       <div className="d-flex flex-wrap align-items-start justify-content-between gap-2 mb-3">
         <div>
-          <h1 className="title mb-1">Настройки цен</h1>
+          <PageHeading className="title mb-1" iconClass="pe-7s-cash">Настройки цен</PageHeading>
           <p className="text-muted small mb-0">
             Отправка минимумов на маркетплейсы и градации мин. наценки.{' '}
             <Link to="/prices">К минимальным ценам</Link>

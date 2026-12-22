@@ -187,6 +187,7 @@ export const receiptsApi = {
 export const mobileDeviceApi = {
   getSettings: () => request('/mobile-app/settings').then(unwrap),
   saveDevice: (body) => request('/mobile-app/device', { method: 'PUT', body }).then(unwrap),
+  clearDevice: (body) => request('/mobile-app/device/clear', { method: 'POST', body }).then(unwrap),
 };
 
 export const questionsApi = {

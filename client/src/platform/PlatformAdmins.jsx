@@ -11,6 +11,7 @@ import { buildFullName } from '../utils/userName.js';
 import './platform.css';
 
 import { appConfirm, appNotify } from '../utils/uiFeedback.js';
+import { PageHeading } from '../components/layout/PageHeading/PageHeading.jsx';
 
 function emptyForm() {
   return {
@@ -156,7 +157,7 @@ export function PlatformAdmins() {
     <div className="platform-page platform-admins">
       <div className="platform-admins__head">
         <div>
-          <h1 className="title">Администраторы</h1>
+          <PageHeading iconClass="pe-7s-users">Администраторы</PageHeading>
           <p className="platform-muted" style={{ margin: 0 }}>
             Несколько человек с доступом к админке продукта. Добавлять и менять данные может любой суперадмин.
           </p>

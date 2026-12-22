@@ -1,6 +1,7 @@
 /**
  * Сбор этикеток FBO: скан → прогресс; печать этикетки строки поставки
- * только для обычного товара, SKU комплекта целиком или когда собраны все комплектующие.
+ * только для обычного товара или когда собраны все комплектующие.
+ * Этикетка комплекта сборку не закрывает.
  */
 
 import { query, getClient } from '../config/database.js';
@@ -235,6 +236,18 @@ export function kitComponentStillNeeded(progress, aggregatedComponents, componen
   const need = Math.max(1, parseInt(c.quantity, 10) || 1);
   const got = Math.max(0, parseInt(p[String(compId)], 10) || 0);
   return got < need;
+}
+
+/** Скан этикетки/SKU комплекта: на сборке такой код не закрывает позицию. */
+export function isWholeKitLabelScan({ match, isKit, components, scannedProductId, kitProductId } = {}) {
+  if (isKit !== true || !Array.isArray(components) || components.length === 0) return false;
+  if (match === 'kit_component') return false;
+  const kitId = Number(kitProductId);
+  const scannedId = Number(scannedProductId);
+  if (Number.isFinite(kitId) && kitId > 0 && Number.isFinite(scannedId) && scannedId > 0) {
+    return scannedId === kitId;
+  }
+  return match === 'direct' || match === 'product';
 }
 
 /** Тестовые хелперы sticky / pending per-user (in-memory). */
@@ -1322,6 +1335,36 @@ class FboSuppliesCollectService {
     const planned = Math.max(0, parseInt(resolved.item.quantity, 10) || 0);
     const collectedBefore = Math.max(0, parseInt(resolved.item.collected_quantity, 10) || 0);
 
+    const isKit = kitProductId != null ? await isKitProductId(kitProductId) : false;
+    const components = isKit
+      ? aggregateKitComponents(await getKitComponents(kitProductId))
+      : [];
+    const isComponentScan = resolved.match === 'kit_component' && isKit && components.length > 0;
+    const isWholeKitScan = isWholeKitLabelScan({
+      match: resolved.match,
+      isKit,
+      components,
+      scannedProductId: resolved.scannedProductId,
+      kitProductId,
+    });
+    if (isWholeKitScan) {
+      const kitSku = resolved.item.sku || resolved.item.product_sku || '';
+      const err = new Error(
+        kitSku
+          ? `Это этикетка комплекта ${kitSku}. На сборке сканируйте комплектующие.`
+          : 'Это этикетка комплекта. На сборке сканируйте комплектующие.'
+      );
+      err.statusCode = 409;
+      err.code = 'COLLECT_KIT_LABEL';
+      err.details = {
+        supplyItemId: itemId,
+        productId: kitProductId,
+        sku: kitSku || null,
+        name: resolved.item.name || resolved.item.product_name || null,
+      };
+      throw err;
+    }
+
     if (!allowOverage && collectedBefore >= planned) {
       const err = new Error(
         `Позиция уже собрана полностью (${collectedBefore} из ${planned}). Больше не нужно добавлять этот товар в поставку.`
@@ -1338,17 +1381,6 @@ class FboSuppliesCollectService {
       };
       throw err;
     }
-
-    const isKit = kitProductId != null ? await isKitProductId(kitProductId) : false;
-    const components = isKit
-      ? aggregateKitComponents(await getKitComponents(kitProductId))
-      : [];
-    const isComponentScan = resolved.match === 'kit_component' && isKit && components.length > 0;
-    const isWholeKitScan =
-      isKit &&
-      components.length > 0 &&
-      (resolved.match === 'direct' || resolved.match === 'product') &&
-      Number(resolved.scannedProductId) === kitProductId;
 
     let unitsCompleted = 0;
     let updatedRow = null;
@@ -1417,7 +1449,7 @@ class FboSuppliesCollectService {
           const key = String(compId);
           if (!kitComponentStillNeeded(progress, components, compId)) {
             const err = new Error(
-              `Эта комплектующая уже отсканирована для текущего комплекта. Отсканируйте оставшиеся позиции или SKU комплекта целиком.`
+              `Эта комплектующая уже отсканирована для текущего комплекта. Отсканируйте оставшиеся комплектующие.`
             );
             err.statusCode = 409;
             err.code = 'COLLECT_COMPONENT_ALREADY';
@@ -1472,18 +1504,12 @@ class FboSuppliesCollectService {
               ? `Комплект собран — этикетка на печать (${collectedLocked} из ${plannedLocked})`
               : `Собрано комплектов: ${unitsCompleted} — этикетки на печать (${collectedLocked} из ${plannedLocked})`;
         }
-      } else if (isWholeKitScan || !isKit || components.length === 0) {
-        // Обычный товар или скан SKU комплекта целиком → сразу +1 и печать
+      } else if (!isKit || components.length === 0) {
+        // Обычный товар → сразу +1 и печать
         unitsCompleted = 1;
         collectedLocked += 1;
-        if (isWholeKitScan) {
-          // Целый комплект: сбрасываем незавершённый прогресс комплектующих текущего «слота»
-          progress = {};
-        }
         action = 'collected';
-        message = isWholeKitScan
-          ? `Отсканирован комплект целиком (${collectedLocked} из ${plannedLocked})`
-          : `Собрано ${collectedLocked} из ${plannedLocked}`;
+        message = `Собрано ${collectedLocked} из ${plannedLocked}`;
       } else {
         // Комплект без состава в БД — как обычный товар
         unitsCompleted = 1;

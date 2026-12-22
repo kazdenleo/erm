@@ -1,7 +1,8 @@
 import React from 'react';
+import { PageHeading } from '../../components/layout/PageHeading/PageHeading.jsx';
 
 /** Заголовок подраздела: как на странице «Закупка» (h2.title + p.subtitle). */
-export function StockSectionHeader({ title, subtitle, actions = null, inlineSubtitle = false }) {
+export function StockSectionHeader({ title, iconClass, subtitle, actions = null, inlineSubtitle = false }) {
   if (!title) return null;
   return (
     <header className="stock-section-header">
@@ -11,7 +12,7 @@ export function StockSectionHeader({ title, subtitle, actions = null, inlineSubt
             inlineSubtitle ? ' stock-section-header__text--inline' : ''
           }`}
         >
-          <h2 className="title">{title}</h2>
+          <PageHeading as="h2" iconClass={iconClass}>{title}</PageHeading>
           {subtitle ? <p className="subtitle">{subtitle}</p> : null}
         </div>
         {actions ? <div className="stock-section-header__actions">{actions}</div> : null}

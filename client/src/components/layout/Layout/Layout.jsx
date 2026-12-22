@@ -19,9 +19,10 @@ const SIDEBAR_CLOSED_KEY = 'mysell.sidebarClosed';
 
 function readSidebarClosedPref() {
   try {
-    return localStorage.getItem(SIDEBAR_CLOSED_KEY) === '1';
+    // По умолчанию меню свёрнуто. Закрепить открытым может сам пользователь.
+    return localStorage.getItem(SIDEBAR_CLOSED_KEY) !== '0';
   } catch {
-    return false;
+    return true;
   }
 }
 
@@ -140,7 +141,9 @@ export function Layout({ children }) {
                 </div>
               ) : null}
               {!authLoading && user ? <DemoPageHint /> : null}
-              {children && <NavSectionGuard>{children}</NavSectionGuard>}
+              <div key={location.pathname} className="ui-page">
+                {children && <NavSectionGuard>{children}</NavSectionGuard>}
+              </div>
             </div>
           </div>
         </div>

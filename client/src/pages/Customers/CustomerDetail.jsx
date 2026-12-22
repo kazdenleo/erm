@@ -14,6 +14,7 @@ import { formatBirthday, formatDate, formatDateTime, formatMoney, phoneHref } fr
 import './Customers.css';
 
 import { appConfirm, appNotify } from '../../utils/uiFeedback.js';
+import { PageHeading } from '../../components/layout/PageHeading/PageHeading.jsx';
 
 export function CustomerDetail() {
   const { customerId } = useParams();
@@ -79,7 +80,7 @@ export function CustomerDetail() {
       <Link to="/customers" className="customer-detail__back">← К списку клиентов</Link>
       <div className="customer-detail__header">
         <div>
-          <h1 className="title" style={{ marginBottom: 4 }}>{customer.name}</h1>
+          <PageHeading iconClass="pe-7s-users" style={{ marginBottom: 4 }}>{customer.name}</PageHeading>
           <p className="subtitle" style={{ marginBottom: 0 }}>
             Клиент с {formatDate(customer.createdAt)}
             {customer.source ? ` · ${customer.source}` : ''}

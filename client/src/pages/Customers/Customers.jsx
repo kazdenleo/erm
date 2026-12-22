@@ -13,6 +13,7 @@ import { formatDate, formatMoney, phoneHref } from './customerFormat';
 import './Customers.css';
 
 import { appConfirm, appNotify } from '../../utils/uiFeedback.js';
+import { PageHeading } from '../../components/layout/PageHeading/PageHeading.jsx';
 
 const PAGE_SIZE = 50;
 const EXPORT_PAGE_SIZE = 500;
@@ -144,7 +145,7 @@ export function Customers() {
 
   return (
     <div className="card customers-page">
-      <h1 className="title">Клиенты</h1>
+      <PageHeading iconClass="pe-7s-users">Клиенты</PageHeading>
       <p className="subtitle">База клиентов для частных заказов: контакты, история заказов и сумма покупок</p>
 
       <div className="customers-toolbar">

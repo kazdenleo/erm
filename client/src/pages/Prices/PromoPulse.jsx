@@ -12,6 +12,7 @@ import './Prices.css';
 import './PriceHistory.css';
 
 import { appConfirm } from '../../utils/uiFeedback.js';
+import { PageHeading } from '../../components/layout/PageHeading/PageHeading.jsx';
 
 const SEGMENTS = [
   { id: 'normal', label: 'Обычный' },
@@ -410,7 +411,7 @@ export function PromoPulse({ embedded = false } = {}) {
           {embedded ? (
             <h2 style={{ fontSize: 18, margin: '0 0 4px' }}>Пульс</h2>
           ) : (
-            <h1 className="title">Пульс акций</h1>
+            <PageHeading iconClass="pe-7s-cash">Пульс акций</PageHeading>
           )}
           <p style={{ ...hintStyle, marginBottom: 0 }}>
             Сам чередует вход и выход из акций, чтобы и продажи шли, и медиана цены не падала.

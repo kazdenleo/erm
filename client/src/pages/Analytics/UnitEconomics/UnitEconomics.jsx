@@ -210,6 +210,7 @@ export function UnitEconomics() {
   return (
     <div className="sales-analytics">
       <PageTitle
+        iconClass="pe-7s-graph2"
         title="Юнит-экономика"
         subtitle="Свод по артикулу продавца (MVP как Раск): WB / Ozon, период, прибыль"
       />

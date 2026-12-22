@@ -92,6 +92,7 @@ export function Reconciliation() {
   return (
     <div className="sales-analytics">
       <PageTitle
+        iconClass="pe-7s-graph2"
         title="Сверка"
         subtitle="Агрегаты финотчётов FBO+FBS vs группировка по ID отчёта МП"
       />

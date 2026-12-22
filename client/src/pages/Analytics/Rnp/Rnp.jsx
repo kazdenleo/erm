@@ -76,6 +76,7 @@ export function Rnp() {
   return (
     <div className="sales-analytics">
       <PageTitle
+        iconClass="pe-7s-graph2"
         title="РНП"
         subtitle="Пульс: продажи за период рядом с работой команды (задачи и гипотезы)"
       />

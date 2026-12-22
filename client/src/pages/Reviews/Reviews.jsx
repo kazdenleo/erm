@@ -11,6 +11,7 @@ import { Button } from '../../components/common/Button/Button';
 import { ReviewTemplatesModal } from './ReviewTemplatesModal';
 import { applyReviewTemplate } from './reviewTemplateText';
 import './Reviews.css';
+import { PageHeading } from '../../components/layout/PageHeading/PageHeading.jsx';
 
 const HAS_TEXT_OPTIONS = [
   { value: 'all', label: 'Все' },
@@ -195,7 +196,7 @@ export function Reviews() {
 
   return (
     <div className="card reviews-page">
-      <h1 className="title">Отзывы</h1>
+      <PageHeading iconClass="pe-7s-like2">Отзывы</PageHeading>
       <p className="subtitle">
         Новые отзывы без ответа. Отвеченные не хранятся — после ответа отзыв исчезает из списка. Данные
         обновляются на сервере раз в час; можно синхронизировать вручную.

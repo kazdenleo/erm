@@ -77,6 +77,7 @@ import './Orders.css';
 import './OrderDetail.css';
 
 import { appConfirm } from '../../utils/uiFeedback.js';
+import { PageHeading } from '../../components/layout/PageHeading/PageHeading.jsx';
 
 const MANUAL_IMPORT_DAYS_OPTIONS = [7, 14, 28, 90];
 
@@ -2682,7 +2683,7 @@ export function Orders() {
       )}
       <div className="orders-page-header">
         <div className="orders-page-header__main">
-          <h1 className="title">Заказы</h1>
+          <PageHeading iconClass="pe-7s-note2">Заказы</PageHeading>
         </div>
         <div className="orders-page-header__actions">
           <Button

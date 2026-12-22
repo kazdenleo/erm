@@ -18,6 +18,7 @@ import {
 import './Categories.css';
 
 import { appConfirm, appNotify } from '../../utils/uiFeedback.js';
+import { PageHeading } from '../../components/layout/PageHeading/PageHeading.jsx';
 
 function normalizeMappingValue(v) {
   if (v == null || v === '') return '';
@@ -347,7 +348,7 @@ export function Categories() {
     <div className="card">
       <div className="categories-page-header">
         <div className="categories-page-header__main">
-          <h1 className="title">Категории</h1>
+          <PageHeading iconClass="pe-7s-folder">Категории</PageHeading>
           <p className="subtitle">Группы товаров и комиссии маркетплейсов</p>
         </div>
         <div className="categories-page-header__actions">

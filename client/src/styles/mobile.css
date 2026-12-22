@@ -347,7 +347,9 @@ body.erm-mobile-menu-open {
   }
 
   .warehouse-ops-filters > *,
-  .stock-levels-filters > * {
+  .stock-levels-filters > *,
+  .stock-levels-filters-row > *,
+  .stock-levels-filters--stacked .stock-levels-filters-toggles > * {
     width: 100%;
     max-width: none;
     min-width: 0;

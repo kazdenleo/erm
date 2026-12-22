@@ -1,9 +1,9 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import Constants from 'expo-constants';
 import { configureApi, getApiConfig, getApiToken, normalizeServerUrl, ApiError } from '../api/client';
-import { authApi, organizationsApi } from '../api/erp';
+import { authApi, mobileDeviceApi, organizationsApi } from '../api/erp';
 import { readAccounts, upsertAccount, writeAccounts } from '../lib/accounts';
-import { prepareIncomingAccount, restoreAppSettings, snapshotAccountPrefs, syncAppSettings } from '../lib/appSettings';
+import { ensureInstallationId, prepareIncomingAccount, restoreAppSettings, snapshotAccountPrefs, syncAppSettings } from '../lib/appSettings';
 import { readItem, writeItem } from '../lib/storage';
 
 const AuthContext = createContext(null);
@@ -234,6 +234,12 @@ export function AuthProvider({ children }) {
     try {
       const currentId = user?.id;
       if (currentId) await snapshotAccountPrefs(currentId);
+      try {
+        const installationId = await ensureInstallationId();
+        await mobileDeviceApi.clearDevice({ installationId });
+      } catch {
+        /* выход из аккаунта не должен зависеть от сети */
+      }
       await clearWorkState();
       let left = (await readAccounts()).filter((row) => String(row.userId) !== String(currentId));
       await writeAccounts(left);

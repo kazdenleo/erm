@@ -5,7 +5,13 @@
 import { query } from '../config/database.js';
 import fboSuppliesCollectService, {
   resolveScanToSupplyItem,
+  isWholeKitLabelScan,
 } from './fboSuppliesCollect.service.js';
+import {
+  isKitProductId,
+  getKitComponents,
+  aggregateKitComponents,
+} from './kitStock.service.js';
 import fboSuppliesPackingService from './fboSuppliesPacking.service.js';
 import fboSupplyReserveService from './fboSupplyReserve.service.js';
 import purchasesService from './purchases.service.js';
@@ -230,6 +236,35 @@ class FboSuppliesExpressService {
     const productId =
       resolved.item.product_id != null ? Number(resolved.item.product_id) : null;
     const isKitComponent = resolved.match === 'kit_component';
+    const isKit = productId != null ? await isKitProductId(productId) : false;
+    const kitComponents = isKit
+      ? aggregateKitComponents(await getKitComponents(productId))
+      : [];
+    if (
+      isWholeKitLabelScan({
+        match: resolved.match,
+        isKit,
+        components: kitComponents,
+        scannedProductId: resolved.scannedProductId,
+        kitProductId: productId,
+      })
+    ) {
+      const kitSku = resolved.item.sku || resolved.item.product_sku || '';
+      const err = new Error(
+        kitSku
+          ? `Это этикетка комплекта ${kitSku}. На сборке сканируйте комплектующие.`
+          : 'Это этикетка комплекта. На сборке сканируйте комплектующие.'
+      );
+      err.statusCode = 409;
+      err.code = 'COLLECT_KIT_LABEL';
+      err.details = {
+        supplyItemId: itemId,
+        productId,
+        sku: kitSku || null,
+        name: resolved.item.name || resolved.item.product_name || null,
+      };
+      throw err;
+    }
     // Приёмка с «в пути» — по факту скана: комплектующая или сам товар/комплект.
     const receiveProductId =
       isKitComponent && resolved.scannedProductId != null

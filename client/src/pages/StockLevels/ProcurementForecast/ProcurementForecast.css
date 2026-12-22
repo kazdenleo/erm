@@ -135,7 +135,7 @@
 
 .procurement-forecast__draft-head {
   display: grid;
-  grid-template-columns: 140px 1fr 88px 88px;
+  grid-template-columns: 120px minmax(140px, 1fr) 110px 80px 110px 88px;
   gap: 10px;
   align-items: center;
   padding: 4px 4px 8px;
@@ -151,11 +151,19 @@
 
 .procurement-forecast__draft-row {
   display: grid;
-  grid-template-columns: 140px 1fr 88px 88px;
+  grid-template-columns: 120px minmax(140px, 1fr) 110px 80px 110px 88px;
   gap: 10px;
   align-items: center;
   padding: 8px 4px;
   border-bottom: 1px solid #eef2f7;
+}
+
+.procurement-forecast__draft-money {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  font-size: 13px;
+  color: #0f172a;
+  white-space: nowrap;
 }
 
 .procurement-forecast__draft-row:last-child {
@@ -341,6 +349,23 @@
   width: 78px;
   text-align: right;
   font-variant-numeric: tabular-nums;
+}
+
+.procurement-forecast__table th.procurement-forecast__num--money,
+.procurement-forecast__table td.procurement-forecast__num--money {
+  width: 108px;
+}
+
+.procurement-forecast__table tfoot td {
+  border-top: 1px solid #e2e8f0;
+  background: #f8fafc;
+  font-size: 13px;
+}
+
+.procurement-forecast__tfoot-label {
+  text-align: right;
+  color: #334155;
+  font-weight: 600;
 }
 
 .procurement-forecast__num {

@@ -26,6 +26,7 @@ import { playEventSound, SOUND_EVENTS } from '../../utils/soundSettings';
 import { appConfirm } from '../../utils/uiFeedback.js';
 import { onNavigationClick } from '../../utils/navigationClick.js';
 import { useHideStockSectionHeader, useStockSectionHeaderAction } from './stockSectionHeaderContext.jsx';
+import { PageHeading } from '../../components/layout/PageHeading/PageHeading.jsx';
 import { shortUserName } from '../../utils/userName.js';
 import {
   applySingleOrgWarehouseDefaults,
@@ -323,6 +324,14 @@ function receiptDocumentTypeLabel(documentType) {
   return 'Приёмка';
 }
 
+function receiptDocumentIconClass(documentType) {
+  if (documentType === 'return') return 'pe-7s-back';
+  if (documentType === 'customer_return') return 'pe-7s-back-2';
+  if (documentType === 'writeoff') return 'pe-7s-trash';
+  if (documentType === 'transfer') return 'pe-7s-shuffle';
+  return 'pe-7s-download';
+}
+
 function receiptDocumentTypeLabelGenitive(documentType) {
   if (documentType === 'return') return 'возврата поставщику';
   if (documentType === 'customer_return') return 'возврата от клиента';
@@ -347,6 +356,28 @@ function receiptDocumentTypeNeedsSupplier(documentType) {
 function receiptDocumentTypeShowsCost(documentType) {
   const dt = String(documentType || 'receipt').toLowerCase();
   return dt !== 'writeoff' && dt !== 'transfer';
+}
+
+function readUnitCost(raw) {
+  if (raw == null || raw === '') return null;
+  const n = Number(raw);
+  return Number.isFinite(n) ? n : null;
+}
+
+function sumTransferCost(lines) {
+  let units = 0;
+  let sum = 0;
+  let hasCost = false;
+  for (const line of Array.isArray(lines) ? lines : []) {
+    const qty = Number(line?.quantity) || 0;
+    units += qty;
+    const cost = readUnitCost(line?.cost);
+    if (cost != null) {
+      hasCost = true;
+      sum += cost * qty;
+    }
+  }
+  return { units, sum, hasCost };
 }
 
 function formatDocumentWarehouseCell(r) {
@@ -444,7 +475,7 @@ export function WarehouseOperations({
   const [qtyInput, setQtyInput] = useState(1);
   const [opLoading, setOpLoading] = useState(false);
   const [opMessage, setOpMessage] = useState(null);
-  // Перемещение между складами: список строк { productId, sku, name, quantity }
+  // Перемещение между складами: список строк { productId, sku, name, quantity, cost }
   const [transferOrganizationId, setTransferOrganizationId] = useState('');
   const [transferFromWarehouseId, setTransferFromWarehouseId] = useState('');
   const [transferToWarehouseId, setTransferToWarehouseId] = useState('');
@@ -458,6 +489,7 @@ export function WarehouseOperations({
   /** Маршрут только из селектов — скан не имеет права его менять. */
   const transferRouteLockRef = useRef({ from: '', to: '' });
   const [transferList, setTransferList] = useState([]);
+  const [addTransferModalOpen, setAddTransferModalOpen] = useState(false);
   const [transferFilterOrgId, setTransferFilterOrgId] = useState('');
   const [transferFilterWhId, setTransferFilterWhId] = useState('');
   const transferWarehouses = useMemo(() => {
@@ -616,12 +648,12 @@ export function WarehouseOperations({
     [customerReturnAddresses, customerReturnWarehouseId]
   );
   const [customerReturnsInnerTab, setCustomerReturnsInnerTab] = useState('claims'); // 'claims' | 'pickup'
+  const [customerReturnModalOpen, setCustomerReturnModalOpen] = useState(false);
   const [claimsPendingCount, setClaimsPendingCount] = useState(0);
   const customerReturnScanDebounceRef = useRef(null);
   const customerReturnScanInputRef = useRef(null);
   const customerReturnScanDedupRef = useRef({ key: '', at: 0 });
   const customerReturnSuppressScanRef = useRef(false);
-  const customerReturnAcceptRef = useRef(null);
   /** Пересчёт выборочно: скан / поиск + только отмеченные позиции */
   const [inventoryNewSession, setInventoryNewSession] = useState(false);
   useHideStockSectionHeader(
@@ -988,11 +1020,11 @@ export function WarehouseOperations({
   useEffect(() => {
     if (mode === MODE_WRITEOFF) writeoffScanInputRef.current?.focus();
     if (mode === MODE_RETURN_SUPPLIER && addReturnModalOpen) returnScanInputRef.current?.focus();
-    if (mode === MODE_RETURN_CUSTOMER && customerReturnsInnerTab === 'pickup') {
+    if (mode === MODE_RETURN_CUSTOMER && customerReturnModalOpen) {
       customerReturnScanInputRef.current?.focus();
     }
-    if (mode === MODE_TRANSFER) transferScanInputRef.current?.focus();
-  }, [mode, customerReturnsInnerTab, addReturnModalOpen]);
+    if (mode === MODE_TRANSFER && addTransferModalOpen) transferScanInputRef.current?.focus();
+  }, [mode, customerReturnModalOpen, addReturnModalOpen, addTransferModalOpen]);
 
   useEffect(() => {
     if (mode !== MODE_RETURN_CUSTOMER) return undefined;
@@ -1353,6 +1385,17 @@ export function WarehouseOperations({
       const pid = String(product.id);
       const sku = String(product.sku || product.article || product.vendorCode || '').trim();
       const name = String(product.name || product.title || '—').trim();
+      const catalogProduct = (products || []).find((p) => String(p.id) === pid);
+      let unitCost = readUnitCost(product.cost) ?? readUnitCost(catalogProduct?.cost);
+      if (unitCost == null) {
+        try {
+          const fetched = await productsApi.getById(product.id);
+          const row = fetched?.data ?? fetched?.product ?? fetched;
+          unitCost = readUnitCost(row?.cost);
+        } catch {
+          unitCost = null;
+        }
+      }
       const wantQty = Math.max(
         1,
         Math.min(
@@ -1386,6 +1429,7 @@ export function WarehouseOperations({
             quantity: nextQty,
             warehouseMaxQty: maxQty,
             toWarehouseQty,
+            cost: out[idx].cost ?? unitCost,
             fromLocationId: fromLocationId || out[idx].fromLocationId || null,
             fromLocationCode: fromLocationCode || out[idx].fromLocationCode || '',
             toLocationId: toLocationId || out[idx].toLocationId || null,
@@ -1400,6 +1444,7 @@ export function WarehouseOperations({
             quantity: wantQty,
             warehouseMaxQty: maxQty,
             toWarehouseQty,
+            cost: unitCost,
             fromLocationId: fromLocationId || null,
             fromLocationCode: fromLocationCode || '',
             toLocationId: toLocationId || null,
@@ -1410,7 +1455,7 @@ export function WarehouseOperations({
       });
       return added;
     },
-    [transferFromWarehouseId, transferToWarehouseId, transferToLocationId, transferToLocationCode]
+    [transferFromWarehouseId, transferToWarehouseId, transferToLocationId, transferToLocationCode, products]
   );
 
   const updateTransferQuantity = (index, value) => {
@@ -1507,6 +1552,7 @@ export function WarehouseOperations({
       );
       loadReceiptsList(MODE_TRANSFER);
       onRefresh?.();
+      setAddTransferModalOpen(false);
     } catch (e) {
       const msg = e?.response?.data?.message || e?.message || 'Не удалось выполнить перемещение';
       setOpMessage('Ошибка: ' + String(msg));
@@ -2229,7 +2275,28 @@ export function WarehouseOperations({
       </Button>
     );
   }, [receiptsListVisible, openAddReceiptModal]);
-  useStockSectionHeaderAction(receiptsListHeaderAction || inventoryListHeaderAction);
+  const transferListVisible = mode === MODE_TRANSFER && !receiptDetail;
+  const openAddTransferModal = useCallback(() => {
+    setOpMessage(null);
+    setLookupError(null);
+    setAddTransferModalOpen(true);
+    window.setTimeout(() => transferScanInputRef.current?.focus(), 50);
+  }, []);
+  const closeAddTransferModal = useCallback(() => {
+    if (opLoading) return;
+    setAddTransferModalOpen(false);
+  }, [opLoading]);
+  const transferListHeaderAction = useMemo(() => {
+    if (!transferListVisible) return null;
+    return (
+      <Button type="button" onClick={openAddTransferModal}>
+        Создать перемещение
+      </Button>
+    );
+  }, [transferListVisible, openAddTransferModal]);
+  useStockSectionHeaderAction(
+    receiptsListHeaderAction || inventoryListHeaderAction || transferListHeaderAction
+  );
 
   const joinReceiptSessionFromUrl = useCallback(
     async (sid) => {
@@ -3722,14 +3789,21 @@ export function WarehouseOperations({
     [products, suggestContext, closeSuggest, openSuggest, customerReturnWarehouseId]
   );
 
-  const scrollToCustomerReturnAccept = useCallback(() => {
-    customerReturnAcceptRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  const openCustomerReturnModal = useCallback(() => {
+    setLookupError(null);
+    setCustomerReturnModalOpen(true);
+    window.setTimeout(() => customerReturnScanInputRef.current?.focus(), 50);
   }, []);
+
+  const closeCustomerReturnModal = useCallback(() => {
+    if (opLoading) return;
+    setCustomerReturnModalOpen(false);
+  }, [opLoading]);
 
   const handleAcceptMarketplaceReturn = useCallback(
     (row) => {
       setCustomerReturnsInnerTab('pickup');
-      scrollToCustomerReturnAccept();
+      openCustomerReturnModal();
       const scanCode = String(row?.barcode || row?.sku || '').trim();
       if (!scanCode) {
         setOpMessage('У возврата нет штрихкода или SKU для поиска товара');
@@ -3741,7 +3815,7 @@ export function WarehouseOperations({
       }
       lookupByBarcodeOrSkuThenCustomerReturnOne(scanCode);
     },
-    [scrollToCustomerReturnAccept, customerReturnWarehouseId, lookupByBarcodeOrSkuThenCustomerReturnOne]
+    [openCustomerReturnModal, customerReturnWarehouseId, lookupByBarcodeOrSkuThenCustomerReturnOne]
   );
 
   const customerReturnPrefillRef = useRef('');
@@ -3783,13 +3857,15 @@ export function WarehouseOperations({
       setCustomerReturnList(enriched);
       const orderLabel = prefill.orderId ? `ручному заказу ${prefill.orderId}` : 'заказу';
       setOpMessage(`Список заполнен по ${orderLabel}. Проверьте количество и оформите возврат.`);
-      scrollToCustomerReturnAccept();
+      setCustomerReturnsInnerTab('pickup');
+      openCustomerReturnModal();
       return undefined;
     }
 
     const scanCode = String(prefill.scanCode || '').trim();
     if (!scanCode) return undefined;
-    scrollToCustomerReturnAccept();
+    setCustomerReturnsInnerTab('pickup');
+    openCustomerReturnModal();
     const timer = setTimeout(() => {
       lookupByBarcodeOrSkuThenCustomerReturnOne(scanCode);
     }, 200);
@@ -3798,7 +3874,7 @@ export function WarehouseOperations({
     mode,
     prefillCustomerReturn,
     products,
-    scrollToCustomerReturnAccept,
+    openCustomerReturnModal,
     lookupByBarcodeOrSkuThenCustomerReturnOne,
   ]);
 
@@ -3871,6 +3947,7 @@ export function WarehouseOperations({
       setOpMessage(receiptNumber ? `Возврат от клиента ${receiptNumber} оформлен` : 'Возврат на склад оформлен');
       playEventSound(SOUND_EVENTS.success);
       setCustomerReturnList([]);
+      setCustomerReturnModalOpen(false);
       onRefresh?.();
       loadReceiptsList(MODE_RETURN_CUSTOMER);
     } catch (e) {
@@ -4001,6 +4078,7 @@ export function WarehouseOperations({
     showSupplier = true,
     showTypeColumn = false,
     showReasonColumn = false,
+    showTotals = true,
     filterControls = null,
   }) => (
     <div className="warehouse-ops-documents-section">
@@ -4057,6 +4135,7 @@ export function WarehouseOperations({
                 </tr>
               ))}
             </tbody>
+            {showTotals ? (
             <tfoot>
               <tr>
                 <td
@@ -4085,6 +4164,7 @@ export function WarehouseOperations({
                 </td>
               </tr>
             </tfoot>
+            ) : null}
           </table>
         </div>
       )}
@@ -5005,13 +5085,7 @@ export function WarehouseOperations({
 
       {mode === MODE_RETURN_SUPPLIER && !receiptDetail && (
         <div className="warehouse-ops-panel return-supplier-panel">
-          <div className="warehouse-ops-receipts-list-header">
-            <div>
-              <p className="warehouse-ops-hint">
-                Возвратные накладные поставщику (ВН). Оформление — в окне документа: укажите себестоимость по строкам и сумму.
-                Остаток списывается с выбранного склада.
-              </p>
-            </div>
+          <div className="warehouse-ops-receipts-list-header" style={{ justifyContent: 'flex-end' }}>
             <Button onClick={openAddReturnModal}>Оформить возврат</Button>
           </div>
           {opMessage && !addReturnModalOpen ? (
@@ -5059,188 +5133,20 @@ export function WarehouseOperations({
             <MarketplaceReturnClaimsPanel embedded />
           ) : (
             <>
-              <MarketplaceReturnsPanel embedded onAcceptReturn={handleAcceptMarketplaceReturn} />
-              <div
-                ref={customerReturnAcceptRef}
-                id="warehouse-customer-return-accept"
-                className="warehouse-ops-panel return-customer-panel"
-              >
-              <h4 className="warehouse-ops-subsection-title">Принять возврат на склад</h4>
-          <p className="warehouse-ops-hint">
-                Сначала выберите организацию и склад приёмки, затем добавьте товары: скан (1 шт) или ввод артикула / названия. Количество укажите в таблице ниже.
-          </p>
-          <div className="warehouse-ops-return-org-supplier">
-            <div className="warehouse-ops-receipt-supplier-row">
-              <label>
-                Организация (принимающая возврат) <span className="warehouse-ops-required-star">*</span>
-              </label>
-              <select
-                value={customerReturnOrganizationId}
-                onChange={e => setCustomerReturnOrganizationId(e.target.value)}
-                className="warehouse-ops-select"
-              >
-                <option value="">— Выберите организацию —</option>
-                {(organizationOptions || []).map(org => (
-                  <option key={org.id} value={org.id}>{org.name}</option>
-                ))}
-              </select>
-            </div>
-            <div className="warehouse-ops-receipt-supplier-row">
-              <label>
-                Склад приёмки <span className="warehouse-ops-required-star">*</span>
-              </label>
-              <select
-                value={customerReturnWarehouseId}
-                onChange={(e) => setCustomerReturnWarehouseId(e.target.value)}
-                className="warehouse-ops-select"
-                disabled={!customerReturnOrganizationId}
-              >
-                <option value="">
-                  {customerReturnOrganizationId ? '— Выберите склад —' : '— Сначала выберите организацию —'}
-                </option>
-                {customerReturnWarehouses.map((w) => (
-                  <option key={w.id} value={w.id}>
-                    {warehouseDisplayLabel(w)}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-          <p className="warehouse-ops-hint">
-            Сканируйте штрихкод (1 скан = 1 шт) или введите артикул / название для выбора из списка.
-          </p>
-              <form onSubmit={(e) => e.preventDefault()} className="warehouse-ops-scan-form warehouse-ops-scan-form--no-btn">
-            <div className="warehouse-ops-scan-form-input-wrap">
-                <FastScanInput
-                  inputRef={customerReturnScanInputRef}
-                  onScan={handleCustomerReturnScan}
-                onManualQuery={handleCustomerReturnManualQuery}
-                  debounceMs={200}
-                manualDebounceMs={400}
-                  placeholder="Штрихкод, артикул или название"
-                  disabled={!customerReturnWarehouseId}
-                onBlur={() => {
-                  setTimeout(() => {
-                    if (suggestContext === 'customer_return_scan') closeSuggest();
-                  }, 150);
-                }}
-              />
-              {suggestOpen && suggestContext === 'customer_return_scan' && (
-                <div className="warehouse-ops-suggest warehouse-ops-suggest--anchored">
-                  <div className="warehouse-ops-suggest-title">{suggestTitle || 'Выберите товар'}</div>
-                  <div className="warehouse-ops-suggest-list">
-                    {(suggestList || []).map((p) => (
-                      <button
-                        key={p.id ?? `${p.sku || ''}-${p.name || ''}`}
-                        type="button"
-                        className="warehouse-ops-suggest-item"
-                        onMouseDown={(ev) => {
-                          ev.preventDefault();
-                          customerReturnSuppressScanRef.current = true;
-                          clearScanField(customerReturnScanInputRef.current);
-                          window.setTimeout(() => {
-                            customerReturnSuppressScanRef.current = false;
-                          }, 500);
-                          const fn = suggestOnPickRef.current;
-                          closeSuggest();
-                          if (typeof fn === 'function') fn(p);
-                        }}
-                      >
-                        <div className="warehouse-ops-suggest-sku">{p.sku || '—'}</div>
-                        <div className="warehouse-ops-suggest-name">{p.name || '—'}</div>
-                      </button>
-                    ))}
+              <div className="warehouse-ops-receipts-list-header" style={{ justifyContent: 'flex-end' }}>
+                <Button onClick={openCustomerReturnModal}>Принять возврат на склад</Button>
               </div>
-            </div>
-          )}
-            </div>
-          </form>
-
-          {lookupError && <div className="warehouse-ops-error">{lookupError}</div>}
-          {opMessage && <div className="warehouse-ops-msg success">{opMessage}</div>}
-
-          <div className="warehouse-ops-receipt-list-section">
-            <h4 className="warehouse-ops-receipt-list-title">Список товаров для приёмки на склад</h4>
-            {customerReturnList.length === 0 ? (
-              <p className="warehouse-ops-receipt-list-empty">Список пуст. Сканируйте товары или найдите по артикулу / названию.</p>
-            ) : (
-              <>
-                <div className="warehouse-ops-receipt-list-wrap">
-                  <table className="warehouse-ops-receipt-list-table warehouse-ops-receipt-list-table--line-items table">
-                    <thead>
-                      <tr>
-                        <th>Артикул</th>
-                        <th>Товар</th>
-                        {customerReturnAddresses.enabled ? <th>Ячейка</th> : null}
-                        <th>Кол-во</th>
-                        <th></th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {customerReturnList.map((item, index) => {
-                        const cellCode = customerReturnAddresses.enabled
-                          ? customerReturnAssignedCode(item.productId)
-                          : null;
-                        return (
-                        <tr key={`${item.productId}-${index}`}>
-                          <td className="sku-cell">{item.sku}</td>
-                          <td className="name-cell">{item.name}</td>
-                          {customerReturnAddresses.enabled ? (
-                            <td>
-                              <ReceiptAssignCell
-                                warehouseId={customerReturnWarehouseId}
-                                productId={item.productId}
-                                address={cellCode}
-                                onAssigned={customerReturnAddresses.reload}
-                              />
-                            </td>
-                          ) : null}
-                          <td>
-                            <input
-                              type="number"
-                              min={1}
-                              value={item.quantity}
-                              onChange={e => updateCustomerReturnQuantity(index, e.target.value)}
-                              className="warehouse-ops-qty-input small"
-                            />
-                          </td>
-                          <td>
-                            <button
-                              type="button"
-                              className="warehouse-ops-remove-btn"
-                              onClick={() => removeFromCustomerReturnList(index)}
-                              title="Удалить из списка"
-                            >
-                              ✕
-                            </button>
-                          </td>
-                        </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
+              {opMessage && !customerReturnModalOpen ? (
+                <div className="warehouse-ops-msg success" style={{ marginBottom: 12 }}>
+                  {opMessage}
                 </div>
-                <div className="warehouse-ops-receipt-list-actions">
-                  <Button
-                    onClick={applyCustomerReturnToWarehouse}
-                    disabled={opLoading || !customerReturnWarehouseId}
-                  >
-                    {opLoading ? 'Оформление…' : 'Оформить возврат на склад'}
-                  </Button>
-                  <Button variant="secondary" onClick={clearCustomerReturnList} disabled={opLoading}>
-                    Очистить список
-                  </Button>
-                </div>
-              </>
-            )}
-          </div>
-
-          {renderWarehouseDocumentsList({
-            title: 'Оформленные возвраты от клиентов',
-            emptyText: 'Нет документов возврата от клиентов.',
-            showSupplier: false
-          })}
-        </div>
+              ) : null}
+              <MarketplaceReturnsPanel embedded onAcceptReturn={handleAcceptMarketplaceReturn} />
+              {renderWarehouseDocumentsList({
+                title: 'Оформленные возвраты от клиентов',
+                emptyText: 'Нет документов возврата от клиентов.',
+                showSupplier: false
+              })}
             </>
           )}
         </>
@@ -5365,11 +5271,11 @@ export function WarehouseOperations({
             <Button type="button" variant="secondary" size="small" onClick={handleCloseInventoryWorkspace}>
               ← К списку
             </Button>
-            <h2 className="warehouse-ops-document-page-title">
+            <PageHeading as="h2" className="warehouse-ops-document-page-title" iconClass="pe-7s-check">
               {inventoryEditingSessionId
                 ? `Редактирование инвентаризации №${inventoryEditingSessionId}`
                 : 'Новая инвентаризация'}
-            </h2>
+            </PageHeading>
           </div>
 
               <div className="warehouse-ops-receipt-supplier-row warehouse-ops-inventory-warehouse-row" style={{ marginTop: 12 }}>
@@ -5844,15 +5750,92 @@ export function WarehouseOperations({
 
       {mode === MODE_TRANSFER && !receiptDetail && (
         <div className="warehouse-ops-panel transfer-panel">
-          <p className="warehouse-ops-hint">
-            Маршрут задаётся только полями «Со склада» / «На склад» — скан ячейки его не меняет.
-            Ячейка на складе-источнике берёт товар и остаток оттуда; ячейка на складе-получателе —
-            назначение и определение товара (остаток со склада-источника). Затем — «Выполнить
-            перемещение» (ПМ).
-          </p>
+          {opMessage && !addTransferModalOpen ? (
+            <div
+              className={`warehouse-ops-msg ${
+                String(opMessage).startsWith('Ошибка') ? 'error' : 'success'
+              }`}
+              style={{ marginBottom: 12 }}
+            >
+              {opMessage}
+            </div>
+          ) : null}
+          {renderWarehouseDocumentsList({
+            title: 'Оформленные перемещения',
+            emptyText: 'Перемещений пока нет',
+            showSupplier: false,
+            showTotals: false,
+            filterControls: (
+              <div className="warehouse-ops-return-org-supplier" style={{ marginBottom: 12 }}>
+                <div className="warehouse-ops-receipt-supplier-row">
+                  <label>Фильтр: организация</label>
+                  <select
+                    value={transferFilterOrgId}
+                    onChange={(e) => {
+                      setTransferFilterOrgId(e.target.value);
+                      setTransferFilterWhId('');
+                    }}
+                    className="warehouse-ops-select"
+                  >
+                    <option value="">— Все организации —</option>
+                    {(organizationOptions || []).map((org) => (
+                      <option key={org.id} value={org.id}>
+                        {org.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="warehouse-ops-receipt-supplier-row">
+                  <label>Фильтр: склад-источник</label>
+                  <select
+                    value={transferFilterWhId}
+                    onChange={(e) => setTransferFilterWhId(e.target.value)}
+                    className="warehouse-ops-select"
+                  >
+                    <option value="">— Все склады —</option>
+                    {transferFilterWarehouses.map((w) => (
+                      <option key={w.id} value={w.id}>
+                        {warehouseDisplayLabel(w)}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+            ),
+          })}
+        </div>
+      )}
 
-          <div className="warehouse-ops-receipt-supplier-row" style={{ marginTop: 12 }}>
-            <div className="warehouse-ops-receipt-supplier-col">
+      <Modal
+        isOpen={addTransferModalOpen}
+        onClose={closeAddTransferModal}
+        title="Создать перемещение"
+        size="xl"
+        closeOnBackdropClick={false}
+        closeOnEscape={!opLoading}
+        headerExtra={(
+          <Button
+            onClick={submitTransfer}
+            disabled={
+              opLoading ||
+              !transferOrganizationId ||
+              !transferFromWarehouseId ||
+              !transferToWarehouseId ||
+              transferFromWarehouseId === transferToWarehouseId
+            }
+          >
+            {opLoading ? 'Перемещение…' : 'Выполнить перемещение'}
+          </Button>
+        )}
+      >
+        <div
+          className={`warehouse-ops-panel transfer-panel${
+            suggestOpen && suggestContext === 'transfer_scan' ? ' transfer-panel--suggest' : ''
+          }`}
+          style={{ marginBottom: 0 }}
+        >
+          <div className="warehouse-ops-receipt-supplier-row transfer-route-fields">
+            <div className="warehouse-ops-receipt-supplier-col transfer-route-fields-org">
               <label>
                 Организация <span className="warehouse-ops-required-star">*</span>
               </label>
@@ -5877,15 +5860,6 @@ export function WarehouseOperations({
                 ))}
               </select>
             </div>
-          </div>
-
-          {transferOrganizationId && transferWarehouses.length < 2 && (
-            <p className="warehouse-ops-hint" style={{ marginTop: 8 }}>
-              Для перемещения нужны минимум два склада, привязанные к выбранной организации. Добавьте склад в настройках.
-            </p>
-          )}
-
-          <div className="warehouse-ops-receipt-supplier-row" style={{ marginTop: 12 }}>
             <div className="warehouse-ops-receipt-supplier-col">
               <label>
                 Со склада <span className="warehouse-ops-required-star">*</span>
@@ -5941,24 +5915,18 @@ export function WarehouseOperations({
             </div>
           </div>
 
-          {transferOrganizationId && (
-            <div
-              className={`warehouse-ops-transfer-route${
-                transferFromWarehouseId && transferToWarehouseId ? '' : ' warehouse-ops-transfer-route--pending'
-              }`}
-            >
-              {transferFromWarehouseId && transferToWarehouseId ? (
-                <>
-                  <span className="warehouse-ops-transfer-route-label">Маршрут:</span>
-                  <strong>{transferWarehouseLabel(transferFromWarehouse)}</strong>
-                  <span className="warehouse-ops-transfer-route-arrow">→</span>
-                  <strong>{transferWarehouseLabel(transferToWarehouse)}</strong>
-                </>
-              ) : (
-                <span className="warehouse-ops-transfer-route-hint">
-                  Укажите склад-источник и склад-получатель перед добавлением товаров
-                </span>
-              )}
+          {transferOrganizationId && transferWarehouses.length < 2 && (
+            <p className="warehouse-ops-hint" style={{ marginTop: 8 }}>
+              Для перемещения нужны минимум два склада, привязанные к выбранной организации. Добавьте склад в настройках.
+            </p>
+          )}
+
+          {transferOrganizationId && transferFromWarehouseId && transferToWarehouseId && (
+            <div className="warehouse-ops-transfer-route">
+              <span className="warehouse-ops-transfer-route-label">Маршрут:</span>
+              <strong>{transferWarehouseLabel(transferFromWarehouse)}</strong>
+              <span className="warehouse-ops-transfer-route-arrow">→</span>
+              <strong>{transferWarehouseLabel(transferToWarehouse)}</strong>
             </div>
           )}
 
@@ -6035,11 +6003,7 @@ export function WarehouseOperations({
                 </div>
               ) : null}
             </div>
-          ) : (
-            <p className="warehouse-ops-hint" style={{ marginTop: 10 }}>
-              Начните со скана ячейки на складе-источнике (или товара, если без ячеек).
-            </p>
-          )}
+          ) : null}
 
           {transferToLocationCode ? (
             <p className="warehouse-ops-hint" style={{ marginTop: 8 }} role="status">
@@ -6065,8 +6029,13 @@ export function WarehouseOperations({
             </p>
           ) : null}
 
-          <form onSubmit={(e) => e.preventDefault()} className="warehouse-ops-scan-form warehouse-ops-scan-form--no-btn">
+          <form onSubmit={(e) => e.preventDefault()} className="warehouse-ops-scan-form warehouse-ops-scan-form--no-btn transfer-scan-form">
             <div className="warehouse-ops-scan-form-input-wrap">
+              <span className="transfer-scan-sizer" aria-hidden="true">
+                {transferActiveCell
+                  ? 'Товар из ячейки (+1) или следующая ячейка'
+                  : 'Сканируйте или найдите: ячейка, товар, артикул или название'}
+              </span>
               <FastScanInput
                 inputRef={transferScanInputRef}
                 onScan={handleTransferScan}
@@ -6076,7 +6045,7 @@ export function WarehouseOperations({
                 placeholder={
                   transferActiveCell
                     ? 'Товар из ячейки (+1) или следующая ячейка'
-                    : 'Сканируйте ячейку откуда (или товар)'
+                    : 'Сканируйте или найдите: ячейка, товар, артикул или название'
                 }
                 disabled={
                   !transferOrganizationId || !transferFromWarehouseId || !transferToWarehouseId
@@ -6182,26 +6151,35 @@ export function WarehouseOperations({
                           <div className="muted-hint">из {maxQty}</div>
                         </td>
                       <td className="text-end">
-                        <Button
+                        <button
                           type="button"
-                          variant="secondary"
+                          className="transfer-row-delete"
+                          title="Удалить товар"
+                          aria-label={`Удалить ${row.sku || row.name || 'товар'}`}
                           onClick={() => removeTransferItem(row.productId, row.fromLocationId)}
                           disabled={opLoading}
                         >
-                          Удалить
-                        </Button>
+                          <i className="pe-7s-trash" aria-hidden="true" />
+                        </button>
                       </td>
                     </tr>
                     );
                   })}
                 </tbody>
+                <tfoot>
+                  <tr>
+                    <td colSpan={4}>Итого</td>
+                    <td className="text-end">{sumTransferCost(transferList).units} шк</td>
+                    <td className="text-end">
+                      {sumTransferCost(transferList).hasCost
+                        ? formatRub(sumTransferCost(transferList).sum)
+                        : '—'}
+                    </td>
+                  </tr>
+                </tfoot>
               </table>
             </div>
-          ) : (
-            <p className="warehouse-ops-receipt-list-empty" style={{ marginTop: 12 }}>
-              Сканируйте ячейку — товары появятся в списке перемещения.
-            </p>
-          )}
+          ) : null}
 
           {opMessage && mode === MODE_TRANSFER && (
             <div
@@ -6213,79 +6191,8 @@ export function WarehouseOperations({
               {opMessage}
             </div>
           )}
-
-          <div className="warehouse-ops-receipt-list-actions" style={{ marginTop: 12 }}>
-            <Button
-              onClick={submitTransfer}
-              disabled={
-                opLoading ||
-                !transferOrganizationId ||
-                !transferFromWarehouseId ||
-                !transferToWarehouseId ||
-                transferFromWarehouseId === transferToWarehouseId
-              }
-            >
-              {opLoading ? 'Перемещение…' : 'Выполнить перемещение'}
-            </Button>
-            <Button
-              type="button"
-              variant="secondary"
-              onClick={() => {
-                setTransferList([]);
-                setTransferActiveCell(null);
-                setTransferToLocationId(null);
-                setTransferToLocationCode('');
-              }}
-              disabled={opLoading}
-            >
-              Очистить список
-            </Button>
-          </div>
-
-          {renderWarehouseDocumentsList({
-            title: 'Оформленные перемещения',
-            emptyText: 'Перемещений пока нет',
-            showSupplier: false,
-            filterControls: (
-              <div className="warehouse-ops-return-org-supplier" style={{ marginBottom: 12 }}>
-                <div className="warehouse-ops-receipt-supplier-row">
-                  <label>Фильтр: организация</label>
-                  <select
-                    value={transferFilterOrgId}
-                    onChange={(e) => {
-                      setTransferFilterOrgId(e.target.value);
-                      setTransferFilterWhId('');
-                    }}
-                    className="warehouse-ops-select"
-                  >
-                    <option value="">— Все организации —</option>
-                    {(organizationOptions || []).map((org) => (
-                      <option key={org.id} value={org.id}>
-                        {org.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div className="warehouse-ops-receipt-supplier-row">
-                  <label>Фильтр: склад-источник</label>
-                  <select
-                    value={transferFilterWhId}
-                    onChange={(e) => setTransferFilterWhId(e.target.value)}
-                    className="warehouse-ops-select"
-                  >
-                    <option value="">— Все склады —</option>
-                    {transferFilterWarehouses.map((w) => (
-                      <option key={w.id} value={w.id}>
-                        {warehouseDisplayLabel(w)}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-            ),
-          })}
         </div>
-      )}
+      </Modal>
 
       {mode === MODE_RECEIPTS_LIST && !receiptDetail && (
         <div className="warehouse-ops-panel receipts-list-panel">
@@ -6303,9 +6210,13 @@ export function WarehouseOperations({
             <Button type="button" variant="secondary" size="small" onClick={() => setReceiptDetail(null)}>
               ← К списку
             </Button>
-            <h2 className="warehouse-ops-document-page-title">
+            <PageHeading
+              as="h2"
+              className="warehouse-ops-document-page-title"
+              iconClass={receiptDocumentIconClass(resolveReceiptDocumentType(receiptDetail))}
+            >
               {`${receiptDocumentTypeLabel(resolveReceiptDocumentType(receiptDetail))} ${receiptDetail.receipt_number || receiptDetail.id}`}
-            </h2>
+            </PageHeading>
           </div>
           <>
             <p className="warehouse-ops-hint" style={{ marginBottom: 12 }}>
@@ -6357,22 +6268,34 @@ export function WarehouseOperations({
                   </tbody>
                 </table>
                 <p className="warehouse-ops-hint" style={{ marginTop: 10 }}>
-                  Итого:{' '}
-                  {(receiptDetail.lines || []).reduce((s, l) => s + (Number(l.quantity) || 0), 0)} шт
-                  {receiptDocumentTypeShowsCost(resolveReceiptDocumentType(receiptDetail))
-                    ? (() => {
-                        let sum = 0;
-                        let has = false;
-                        for (const l of receiptDetail.lines || []) {
-                          const c = l.cost != null && l.cost !== '' ? Number(l.cost) : null;
-                          if (c != null && Number.isFinite(c)) {
-                            has = true;
-                            sum += c * (Number(l.quantity) || 0);
-                          }
-                        }
-                        return has ? ` · ${formatRub(sum)}` : '';
-                      })()
-                    : ''}
+                  {resolveReceiptDocumentType(receiptDetail) === 'transfer' ? (
+                    <>
+                      Итого: {sumTransferCost(receiptDetail.lines).units} шк
+                      {' · '}
+                      {sumTransferCost(receiptDetail.lines).hasCost
+                        ? formatRub(sumTransferCost(receiptDetail.lines).sum)
+                        : '—'}
+                    </>
+                  ) : (
+                    <>
+                      Итого:{' '}
+                      {(receiptDetail.lines || []).reduce((s, l) => s + (Number(l.quantity) || 0), 0)} шт
+                      {receiptDocumentTypeShowsCost(resolveReceiptDocumentType(receiptDetail))
+                        ? (() => {
+                            let sum = 0;
+                            let has = false;
+                            for (const l of receiptDetail.lines || []) {
+                              const c = l.cost != null && l.cost !== '' ? Number(l.cost) : null;
+                              if (c != null && Number.isFinite(c)) {
+                                has = true;
+                                sum += c * (Number(l.quantity) || 0);
+                              }
+                            }
+                            return has ? ` · ${formatRub(sum)}` : '';
+                          })()
+                        : ''}
+                    </>
+                  )}
                 </p>
               </div>
             ) : (
@@ -6653,7 +6576,7 @@ export function WarehouseOperations({
             <Button type="button" variant="secondary" size="small" onClick={() => setInventoryDetailView(null)}>
               ← К списку
             </Button>
-            <h2 className="warehouse-ops-document-page-title">
+            <PageHeading as="h2" className="warehouse-ops-document-page-title" iconClass="pe-7s-check">
               {inventoryDetailView?.session?.id
                 ? `Инвентаризация №${inventoryDetailView.session.id}${
                     inventoryDetailView.session.warehouse_label ||
@@ -6665,7 +6588,7 @@ export function WarehouseOperations({
                       : ''
                   }`
                 : 'Инвентаризация'}
-            </h2>
+            </PageHeading>
           </div>
         {inventoryDetailView?.session && (
           <>
@@ -7391,6 +7314,192 @@ export function WarehouseOperations({
                     {opLoading ? 'Оформление…' : 'Оформить возврат'}
                   </Button>
                   <Button variant="secondary" onClick={clearReturnList} disabled={opLoading}>
+                    Очистить список
+                  </Button>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      </Modal>
+
+      <Modal
+        isOpen={customerReturnModalOpen}
+        onClose={closeCustomerReturnModal}
+        title="Принять возврат на склад"
+        size="xl"
+        closeOnBackdropClick={!opLoading}
+        closeOnEscape={!opLoading}
+      >
+        <div
+          className={`warehouse-ops-panel return-customer-panel${
+            suggestOpen && suggestContext === 'customer_return_scan' ? ' customer-return-panel--suggest' : ''
+          }`}
+          style={{ marginBottom: 0 }}
+        >
+          <p className="warehouse-ops-hint">
+            Сначала выберите организацию и склад приёмки, затем добавьте товары: скан (1 шт) или ввод артикула / названия. Количество укажите в таблице ниже.
+          </p>
+          <div className="warehouse-ops-return-org-supplier">
+            <div className="warehouse-ops-receipt-supplier-row">
+              <label>
+                Организация (принимающая возврат) <span className="warehouse-ops-required-star">*</span>
+              </label>
+              <select
+                value={customerReturnOrganizationId}
+                onChange={e => setCustomerReturnOrganizationId(e.target.value)}
+                className="warehouse-ops-select"
+                disabled={opLoading}
+              >
+                <option value="">— Выберите организацию —</option>
+                {(organizationOptions || []).map(org => (
+                  <option key={org.id} value={org.id}>{org.name}</option>
+                ))}
+              </select>
+            </div>
+            <div className="warehouse-ops-receipt-supplier-row">
+              <label>
+                Склад приёмки <span className="warehouse-ops-required-star">*</span>
+              </label>
+              <select
+                value={customerReturnWarehouseId}
+                onChange={(e) => setCustomerReturnWarehouseId(e.target.value)}
+                className="warehouse-ops-select"
+                disabled={!customerReturnOrganizationId || opLoading}
+              >
+                <option value="">
+                  {customerReturnOrganizationId ? '— Выберите склад —' : '— Сначала выберите организацию —'}
+                </option>
+                {customerReturnWarehouses.map((w) => (
+                  <option key={w.id} value={w.id}>
+                    {warehouseDisplayLabel(w)}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+          <p className="warehouse-ops-hint">
+            Сканируйте штрихкод (1 скан = 1 шт) или введите артикул / название для выбора из списка.
+          </p>
+          <form onSubmit={(e) => e.preventDefault()} className="warehouse-ops-scan-form warehouse-ops-scan-form--no-btn">
+            <div className="warehouse-ops-scan-form-input-wrap">
+              <FastScanInput
+                inputRef={customerReturnScanInputRef}
+                onScan={handleCustomerReturnScan}
+                onManualQuery={handleCustomerReturnManualQuery}
+                debounceMs={200}
+                manualDebounceMs={400}
+                placeholder="Штрихкод, артикул или название"
+                disabled={!customerReturnWarehouseId}
+                onBlur={() => {
+                  setTimeout(() => {
+                    if (suggestContext === 'customer_return_scan') closeSuggest();
+                  }, 150);
+                }}
+              />
+              {suggestOpen && suggestContext === 'customer_return_scan' && (
+                <div className="warehouse-ops-suggest warehouse-ops-suggest--anchored">
+                  <div className="warehouse-ops-suggest-title">{suggestTitle || 'Выберите товар'}</div>
+                  <div className="warehouse-ops-suggest-list">
+                    {(suggestList || []).map((p) => (
+                      <button
+                        key={p.id ?? `${p.sku || ''}-${p.name || ''}`}
+                        type="button"
+                        className="warehouse-ops-suggest-item"
+                        onMouseDown={(ev) => {
+                          ev.preventDefault();
+                          customerReturnSuppressScanRef.current = true;
+                          clearScanField(customerReturnScanInputRef.current);
+                          window.setTimeout(() => {
+                            customerReturnSuppressScanRef.current = false;
+                          }, 500);
+                          const fn = suggestOnPickRef.current;
+                          closeSuggest();
+                          if (typeof fn === 'function') fn(p);
+                        }}
+                      >
+                        <div className="warehouse-ops-suggest-sku">{p.sku || '—'}</div>
+                        <div className="warehouse-ops-suggest-name">{p.name || '—'}</div>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          </form>
+
+          {lookupError && <div className="warehouse-ops-error">{lookupError}</div>}
+          {opMessage && <div className="warehouse-ops-msg success">{opMessage}</div>}
+
+          <div className="warehouse-ops-receipt-list-section">
+            <h4 className="warehouse-ops-receipt-list-title">Список товаров для приёмки на склад</h4>
+            {customerReturnList.length === 0 ? (
+              <p className="warehouse-ops-receipt-list-empty">Список пуст. Сканируйте товары или найдите по артикулу / названию.</p>
+            ) : (
+              <>
+                <div className="warehouse-ops-receipt-list-wrap">
+                  <table className="warehouse-ops-receipt-list-table warehouse-ops-receipt-list-table--line-items table">
+                    <thead>
+                      <tr>
+                        <th>Артикул</th>
+                        <th>Товар</th>
+                        {customerReturnAddresses.enabled ? <th>Ячейка</th> : null}
+                        <th>Кол-во</th>
+                        <th></th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {customerReturnList.map((item, index) => {
+                        const cellCode = customerReturnAddresses.enabled
+                          ? customerReturnAssignedCode(item.productId)
+                          : null;
+                        return (
+                        <tr key={`${item.productId}-${index}`}>
+                          <td className="sku-cell">{item.sku}</td>
+                          <td className="name-cell">{item.name}</td>
+                          {customerReturnAddresses.enabled ? (
+                            <td>
+                              <ReceiptAssignCell
+                                warehouseId={customerReturnWarehouseId}
+                                productId={item.productId}
+                                address={cellCode}
+                                onAssigned={customerReturnAddresses.reload}
+                              />
+                            </td>
+                          ) : null}
+                          <td>
+                            <input
+                              type="number"
+                              min={1}
+                              value={item.quantity}
+                              onChange={e => updateCustomerReturnQuantity(index, e.target.value)}
+                              className="warehouse-ops-qty-input small"
+                            />
+                          </td>
+                          <td>
+                            <button
+                              type="button"
+                              className="warehouse-ops-remove-btn"
+                              onClick={() => removeFromCustomerReturnList(index)}
+                              title="Удалить из списка"
+                            >
+                              ✕
+                            </button>
+                          </td>
+                        </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+                <div className="warehouse-ops-receipt-list-actions">
+                  <Button
+                    onClick={applyCustomerReturnToWarehouse}
+                    disabled={opLoading || !customerReturnWarehouseId}
+                  >
+                    {opLoading ? 'Оформление…' : 'Оформить возврат на склад'}
+                  </Button>
+                  <Button variant="secondary" onClick={clearCustomerReturnList} disabled={opLoading}>
                     Очистить список
                   </Button>
                 </div>

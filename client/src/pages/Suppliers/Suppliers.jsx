@@ -19,6 +19,7 @@ import { describeBalance, formatMoney, formatSignedBalance } from './settlementF
 import './Suppliers.css';
 
 import { appConfirm, appNotify } from '../../utils/uiFeedback.js';
+import { PageHeading } from '../../components/layout/PageHeading/PageHeading.jsx';
 
 export function Suppliers() {
   const navigate = useNavigate();
@@ -159,7 +160,7 @@ export function Suppliers() {
 
   return (
     <div className="card">
-      <h1 className="title">Поставщики</h1>
+      <PageHeading iconClass="pe-7s-car">Поставщики</PageHeading>
       <p className="subtitle">Управление поставщиками и их настройками</p>
       
       <div className="actions">

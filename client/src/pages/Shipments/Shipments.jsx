@@ -13,6 +13,8 @@ import { canReachPrintHelper, printViaPrintHelper } from '../../utils/printHelpe
 import './Shipments.css';
 
 import { appConfirm, appNotify } from '../../utils/uiFeedback.js';
+import { getMarketplaceTableBadge } from '../../constants/marketplaceUi';
+import { PageHeading } from '../../components/layout/PageHeading/PageHeading.jsx';
 
 export function Shipments() {
   const [data, setData] = useState({ marketplaces: [], list: {} });
@@ -355,7 +357,7 @@ export function Shipments() {
     <div className="card shipments-page">
       <div className="shipments-page-header">
         <div>
-          <h1 className="title">Отгрузки</h1>
+          <PageHeading iconClass="pe-7s-note2">Отгрузки</PageHeading>
           <p className="subtitle">
             Ozon, Яндекс и ручные заказы — локальные отгрузки. WB — при закрытии отгрузка передаётся на маркетплейс; этикетка — по кнопке «Печать этикетки».
           </p>
@@ -373,10 +375,15 @@ export function Shipments() {
       <div className="shipments-sections">
         {marketplaces.map(mp => {
           const items = listByCode[mp.code] ?? [];
+          const badge = getMarketplaceTableBadge(mp.code);
           return (
             <section key={mp.code} className="shipments-section">
               <h2 className="shipments-section-title">
-                <span className="shipments-section-icon">{mp.icon}</span>
+                {badge ? (
+                  <span className={`mp-badge ${badge.badgeClass}`} title={badge.name} aria-label={badge.name}>
+                    {badge.shortLabel}
+                  </span>
+                ) : null}
                 {mp.name}
                 <span className="shipments-section-count">({items.length})</span>
               </h2>

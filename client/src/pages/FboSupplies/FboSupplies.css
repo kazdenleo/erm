@@ -252,6 +252,28 @@
   margin-left: auto;
 }
 
+.fbo-supply-detail-toolbar {
+  justify-content: flex-start;
+}
+
+.fbo-supply-detail-title {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.fbo-supply-detail-title .page-heading {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.fbo-supply-detail-title .page-heading__text {
+  min-width: auto;
+}
+
 .fbo-supplies-page-head .fbo-supplies-toolbar {
   margin-bottom: 0;
 }

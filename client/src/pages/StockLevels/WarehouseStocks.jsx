@@ -49,6 +49,7 @@ import { warehouseDisplayLabel } from '../../utils/stockDestinationDefaults.js';
 import './StockLevels.css';
 
 import { appConfirm, appNotify } from '../../utils/uiFeedback.js';
+import { PageHeading } from '../../components/layout/PageHeading/PageHeading.jsx';
 
 const STOCK_LIST_PAGE_SIZES = [50, 100, 200];
 const STOCK_LIST_PAGE_SIZE_LS = 'stockListPageSize';
@@ -56,6 +57,7 @@ const STOCK_IN_STOCK_ONLY_LS = 'stockListInStockOnly';
 const STOCK_RESERVED_ONLY_LS = 'stockListReservedOnly';
 const STOCK_AVAILABLE_ONLY_LS = 'stockListAvailableOnly';
 const STOCK_MP_BLOCKED_ONLY_LS = 'stockListMpStockBlockedOnly';
+const STOCK_FILTERS_OPEN_LS = 'stockListFiltersOpen';
 
 function isStockResetFlagEnabled(value) {
   return value === true || value === 'true' || value === 1 || value === '1';
@@ -2360,6 +2362,50 @@ export function WarehouseStocks() {
   });
   const [filterBrandId, setFilterBrandId] = useState('');
   const [filterSupplierId, setFilterSupplierId] = useState('');
+  const [filtersOpen, setFiltersOpen] = useState(() => {
+    try {
+      return typeof localStorage === 'undefined' || localStorage.getItem(STOCK_FILTERS_OPEN_LS) !== '0';
+    } catch {
+      return true;
+    }
+  });
+  const activeStockFiltersCount = useMemo(() => {
+    let count = 0;
+    if (String(filterSearch || '').trim()) count += 1;
+    if (filterBrandId) count += 1;
+    if (filterSupplierId) count += 1;
+    if (filterCategoryId) count += 1;
+    if (filterProductType) count += 1;
+    if (filterInStockOnly) count += 1;
+    if (filterReservedOnly) count += 1;
+    if (filterAvailableOnly) count += 1;
+    if (filterMpStockBlockedOnly) count += 1;
+    return count;
+  }, [
+    filterSearch,
+    filterBrandId,
+    filterSupplierId,
+    filterCategoryId,
+    filterProductType,
+    filterInStockOnly,
+    filterReservedOnly,
+    filterAvailableOnly,
+    filterMpStockBlockedOnly,
+  ]);
+  const toggleStockFilters = useCallback(() => {
+    setFiltersOpen((open) => {
+      const next = !open;
+      try {
+        if (typeof localStorage !== 'undefined') {
+          if (next) localStorage.removeItem(STOCK_FILTERS_OPEN_LS);
+          else localStorage.setItem(STOCK_FILTERS_OPEN_LS, '0');
+        }
+      } catch {
+        /* ignore */
+      }
+      return next;
+    });
+  }, []);
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(() => {
     try {
@@ -3779,7 +3825,7 @@ export function WarehouseStocks() {
 
   return (
     <div data-tour="page-warehouse">
-      {activeTab === 'table' ? <h1 className="title">Остатки склада</h1> : null}
+      {activeTab === 'table' ? <PageHeading iconClass="pe-7s-display2">Остатки склада</PageHeading> : null}
       {activeTab === 'table' && (
         <div className="erp-filter-row stock-levels-view-tabs" role="tablist">
           {[
@@ -3833,13 +3879,27 @@ export function WarehouseStocks() {
             >
               {mpStockSyncing ? 'Отправка на МП…' : 'Отправить на маркетплейсы'}
             </Button>
+            <Button
+              variant="secondary"
+              onClick={toggleStockFilters}
+              aria-expanded={filtersOpen}
+              style={{ marginLeft: 8 }}
+              title="Склад, артикул, организация, бренд и остальные фильтры"
+            >
+              {filtersOpen ? '▼ Фильтры' : '▶ Фильтры'}
+              {activeStockFiltersCount > 0 ? (
+                <span className="badge bg-primary ms-1 rounded-pill">{activeStockFiltersCount}</span>
+              ) : null}
+            </Button>
           </div>
           {mpPushBlockReason ? (
             <p className="text-warning small mb-2" role="status">
               {mpPushBlockReason}
             </p>
           ) : null}
-          <div className="stock-levels-filters">
+          {filtersOpen ? (
+          <div className="stock-levels-filters stock-levels-filters--stacked">
+            <div className="stock-levels-filters-row">
             <label className="stock-levels-filter-label">
               <span>Склад:</span>
               <select
@@ -3897,6 +3957,8 @@ export function WarehouseStocks() {
                   ))}
               </select>
             </label>
+            </div>
+            <div className="stock-levels-filters-row">
             {supplierBindingEnabled ? (
               <label className="stock-levels-filter-label">
                 <span>Поставщик:</span>
@@ -4009,7 +4071,9 @@ export function WarehouseStocks() {
               </span>
             </label>
             </div>
+            </div>
           </div>
+          ) : null}
           {renderStockListPager('top')}
           <div
             className={`stock-levels-table-wrapper${listRefreshing ? ' stock-levels-table-wrapper-refreshing' : ''}`}

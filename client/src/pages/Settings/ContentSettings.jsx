@@ -5,11 +5,12 @@
 import React from 'react';
 import { NavLink, Outlet } from 'react-router-dom';
 import './ContentSettings.css';
+import { PageHeading } from '../../components/layout/PageHeading/PageHeading.jsx';
 
 export function ContentSettingsLayout() {
   return (
     <div className="content-settings">
-      <h1 className="title">Контент</h1>
+      <PageHeading iconClass="pe-7s-photo">Контент</PageHeading>
       <p className="content-settings-subtitle">
         Шаблоны Rich-контента карточек и видеообложки Ozon
       </p>

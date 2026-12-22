@@ -6,6 +6,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { platformMarketplaceNotificationsApi } from '../services/platformMarketplaceNotifications.api.js';
 import { Button } from '../components/common/Button/Button';
 import './platform.css';
+import { PageHeading } from '../components/layout/PageHeading/PageHeading.jsx';
 
 function formatDate(iso) {
   if (!iso) return '';
@@ -194,7 +195,7 @@ export function PlatformMarketplaceNotifications() {
 
   return (
     <div className="platform-page platform-mp-notifications">
-      <h1 className="title">Уведомления</h1>
+      <PageHeading iconClass="pe-7s-bell">Уведомления</PageHeading>
       <p className="platform-muted" style={{ marginBottom: '1rem', maxWidth: '52rem' }}>
         Telegram суперадмину и журнал входящих событий маркетплейсов (вебхуки и push).
       </p>

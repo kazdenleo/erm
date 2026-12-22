@@ -12,6 +12,7 @@ import { productsApi } from '../../services/products.api';
 import { isKitProduct } from '../../utils/kitStockMetrics';
 import { openProductLabelPrintTab } from '../../hooks/useProductLabelPrint';
 import './Production.css';
+import { PageHeading } from '../../components/layout/PageHeading/PageHeading.jsx';
 
 export function Production() {
   const { selectedOrganizationId: organizationId } = useAuth();
@@ -152,7 +153,7 @@ export function Production() {
 
   return (
     <div className="production-page">
-      <h1>Производство</h1>
+      <PageHeading iconClass="pe-7s-tools">Производство</PageHeading>
       <p className="production-intro">
         Сборка комплектов из комплектующих: комплектующие списываются со склада, готовые комплекты оприходуются.
         После сборки можно распечатать этикетки на собранное количество.

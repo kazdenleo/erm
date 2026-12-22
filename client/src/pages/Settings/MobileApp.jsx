@@ -6,6 +6,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import api, { resolveApiBaseUrl } from '../../services/api';
 import { Button } from '../../components/common/Button/Button';
 import './MobileApp.css';
+import { PageHeading } from '../../components/layout/PageHeading/PageHeading.jsx';
 
 function formatBytes(n) {
   const v = Number(n);
@@ -164,7 +165,7 @@ export function MobileApp() {
 
   return (
     <div className="page settings-mobile-app">
-      <h1 className="title">Приложение</h1>
+      <PageHeading iconClass="pe-7s-phone">Приложение</PageHeading>
       <p className="subtitle">
         Мобильное приложение MySell для сборки и приёмки. Отсканируйте QR-код камерой телефона, чтобы
         скачать последнюю версию.

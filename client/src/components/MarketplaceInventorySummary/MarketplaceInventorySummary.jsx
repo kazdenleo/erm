@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { marketplaceInventoryApi } from '../../services/marketplaceInventory.api.js';
+import { getMarketplaceTableBadge } from '../../constants/marketplaceUi';
 import './MarketplaceInventorySummary.css';
 
 function fmtRub(v) {
@@ -62,9 +63,9 @@ export function MarketplaceInventorySummary({ visible }) {
 
   const tableRows = useMemo(() => {
     const defs = [
-      { mp: 'ozon', label: 'Ozon', icon: '🟠' },
-      { mp: 'wildberries', label: 'Wildberries', icon: '🟣' },
-      { mp: 'yandex', label: 'Яндекс Маркет', icon: '🔴' },
+      { mp: 'ozon', label: 'Ozon' },
+      { mp: 'wildberries', label: 'Wildberries' },
+      { mp: 'yandex', label: 'Яндекс Маркет' },
     ];
     const pick = (row, state) => {
       const totals = Array.isArray(row?.totals) ? row.totals : [];
@@ -132,12 +133,16 @@ export function MarketplaceInventorySummary({ visible }) {
                 </tr>
               </thead>
               <tbody>
-                {tableRows.map((p) => (
+                {tableRows.map((p) => {
+                  const badge = getMarketplaceTableBadge(p.mp);
+                  return (
                   <tr key={p.mp}>
                     <td>
-                      <span className="me-1" aria-hidden>
-                        {p.icon}
-                      </span>
+                      {badge ? (
+                        <span className={`mp-badge ${badge.badgeClass} me-1`} title={badge.name} aria-label={badge.name}>
+                          {badge.shortLabel}
+                        </span>
+                      ) : null}
                       <span className="fw-semibold">{p.label}</span>
                     </td>
                     <td className="text-end mp-inv-cell__num">{fmtQty(p.onHand)}</td>
@@ -145,7 +150,8 @@ export function MarketplaceInventorySummary({ visible }) {
                     <td className="text-end mp-inv-cell__num">{fmtQty(p.fromCustomer)}</td>
                     <td className="text-end mp-inv-cell__num">{p.cost ? fmtRub(p.cost) : '—'}</td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
               <tfoot>
                 <tr>

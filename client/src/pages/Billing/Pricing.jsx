@@ -6,6 +6,7 @@ import { Button } from '../../components/common/Button/Button';
 import { trackSiteEvent } from '../../utils/siteAnalytics.js';
 import '../Login/Login.css';
 import './Pricing.css';
+import { PageHeading } from '../../components/layout/PageHeading/PageHeading.jsx';
 
 const SUB_STATUS_LABELS = {
   trial: 'Пробный',
@@ -184,7 +185,7 @@ export function Pricing() {
   return (
     <div className={`pricing-page ${isAuthenticated ? 'pricing-page--auth' : 'pricing-page--guest login-page'}`}>
       <div className={`pricing-card-shell${isAuthenticated ? '' : ' card'}`}>
-      <h1 className="title">Тарифы</h1>
+      <PageHeading iconClass="pe-7s-cash">Тарифы</PageHeading>
       <p className="pricing-lead">
         {data?.trialDays ?? 14} дней бесплатно
         {data?.promo?.active

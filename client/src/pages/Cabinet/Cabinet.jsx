@@ -14,6 +14,7 @@ import { NOTIFICATION_CHANNELS, parseUserNotificationPrefs } from '../../utils/n
 import './Cabinet.css';
 
 import { appNotify } from '../../utils/uiFeedback.js';
+import { PageHeading } from '../../components/layout/PageHeading/PageHeading.jsx';
 
 export function Cabinet() {
   const { isAdmin, profileId, refreshUser } = useAuth();
@@ -165,7 +166,7 @@ export function Cabinet() {
   if (profileId == null && !isAdmin) {
     return (
       <div className="card">
-        <h1 className="title">Кабинет</h1>
+        <PageHeading iconClass="pe-7s-user">Кабинет</PageHeading>
         <p>У вашей учётной записи нет привязанного аккаунта. Обратитесь к администратору.</p>
       </div>
     );
@@ -174,7 +175,7 @@ export function Cabinet() {
   if (profileId == null && isAdmin) {
     return (
       <div className="card cabinet-page">
-        <h1 className="title">Кабинет</h1>
+        <PageHeading iconClass="pe-7s-user">Кабинет</PageHeading>
         <p className="subtitle">Раздел для пользователей с привязкой к аккаунту клиента.</p>
       </div>
     );
@@ -186,7 +187,7 @@ export function Cabinet() {
 
   return (
     <div className="cabinet-page card">
-      <h1 className="title">Профиль</h1>
+      <PageHeading iconClass="pe-7s-user">Профиль</PageHeading>
       <p className="cabinet-hint">
         Название и контакты аккаунта — в <Link to="/settings">Настройках</Link>.
       </p>

@@ -11,6 +11,7 @@ import { BrandForm } from '../../components/forms/BrandForm/BrandForm';
 import './Brands.css';
 
 import { appConfirm, appNotify } from '../../utils/uiFeedback.js';
+import { PageHeading } from '../../components/layout/PageHeading/PageHeading.jsx';
 
 export function Brands() {
   const { brands, loading, error, createBrand, updateBrand, deleteBrand } = useBrands();
@@ -63,7 +64,7 @@ export function Brands() {
 
   return (
     <div className="card">
-      <h1 className="title">Бренды</h1>
+      <PageHeading iconClass="pe-7s-star">Бренды</PageHeading>
       <p className="subtitle">Сопоставление с брендами Ozon, Wildberries и Яндекс.Маркета</p>
 
       <div className="brands-list" style={{marginTop: '16px'}}>

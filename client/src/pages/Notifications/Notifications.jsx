@@ -12,6 +12,7 @@ import {
   NOTIFICATIONS_POLL_MS,
   notifyNotificationsChanged,
 } from '../../hooks/useNotificationsCount';
+import { PageHeading } from '../../components/layout/PageHeading/PageHeading.jsx';
 
 function notificationOpenUrl(n) {
   const direct = String(n?.meta?.url || n?.meta?.link || '').trim();
@@ -176,7 +177,7 @@ export function Notifications() {
 
   return (
     <div className="card">
-      <h1 className="title">Уведомления</h1>
+      <PageHeading iconClass="pe-7s-bell">Уведомления</PageHeading>
       <p className="subtitle">Важные события по интеграциям и системе</p>
 
       <div style={{ display: 'flex', gap: '8px', marginBottom: '12px', flexWrap: 'wrap', alignItems: 'center' }}>

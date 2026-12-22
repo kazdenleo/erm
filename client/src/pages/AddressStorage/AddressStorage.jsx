@@ -15,13 +15,13 @@ import { TransferFromCellTab } from './TransferFromCellTab';
 import './AddressStorage.css';
 
 const TABS = [
-  { key: 'locations', label: '📋 Ячейки' },
-  { key: 'racks', label: '🗄 Стеллажи' },
-  { key: 'layout', label: '🗺 План склада' },
-  { key: 'moves', label: '↔️ Размещение' },
-  { key: 'transfer-out', label: '📤 На другой склад' },
-  { key: 'transfer-in', label: '📦 С другого склада' },
-  { key: 'settings', label: '⚙️ Настройки' },
+  { key: 'locations', label: 'Ячейки' },
+  { key: 'racks', label: 'Стеллажи' },
+  { key: 'layout', label: 'План склада' },
+  { key: 'moves', label: 'Размещение' },
+  { key: 'transfer-out', label: 'На другой склад' },
+  { key: 'transfer-in', label: 'С другого склада' },
+  { key: 'settings', label: 'Настройки' },
 ];
 
 export function AddressStorage() {

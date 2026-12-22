@@ -70,6 +70,7 @@ import { stockMovementsApi } from '../../services/stockMovements.api';
 import { useProductAddresses } from '../../hooks/useProductAddresses';
 import { useToastMessage } from '../../context/UiFeedbackContext.jsx';
 import './Assembly.css';
+import { PageHeading } from '../../components/layout/PageHeading/PageHeading.jsx';
 
 function resolveApiBaseUrl() {
   const env = process.env.REACT_APP_API_URL;
@@ -2031,7 +2032,7 @@ export function Assembly() {
         </p>
       )}
       <div className="assembly-page-header">
-        <h1 className="title">Сборка заказов</h1>
+        <PageHeading iconClass="pe-7s-note2">Сборка заказов</PageHeading>
         <Link to="/shipments" className="btn btn-secondary btn-sm assembly-shipments-link">
           Отгрузки
         </Link>

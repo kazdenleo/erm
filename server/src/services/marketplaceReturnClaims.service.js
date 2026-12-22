@@ -661,6 +661,92 @@ async function enrichApiWbClaimsOrderIds(profileId, apiRows) {
   return out;
 }
 
+function parseClaimDate(value) {
+  if (value == null || value === '') return null;
+  const d = value instanceof Date ? value : new Date(value);
+  return Number.isNaN(d.getTime()) ? null : d.toISOString();
+}
+
+function claimMarketplaceOrderCodes(marketplace) {
+  const mp = String(marketplace || '').toLowerCase();
+  if (mp === 'wildberries' || mp === 'wb') return ['wb', 'wildberries'];
+  if (mp === 'yandex' || mp === 'ym') return ['ym', 'yandex', 'yandexmarket'];
+  return ['ozon'];
+}
+
+function claimOrderLookupIds(row) {
+  const ids = [];
+  const push = (value) => {
+    const s = value != null ? String(value).trim() : '';
+    if (s && !ids.includes(s)) ids.push(s);
+  };
+  push(row?.orderId);
+  push(row?.meta?.resolvedOrderId);
+  push(row?.meta?.postingNumber);
+  push(row?.meta?.orderId);
+  const posting = row?.orderId != null ? String(row.orderId).trim() : '';
+  if (String(row?.marketplace || '').toLowerCase() === 'ozon' && /-\d+$/.test(posting)) {
+    push(posting.replace(/-\d+$/, ''));
+  }
+  return ids;
+}
+
+function wbClaimDeliveryAt(row) {
+  if (String(row?.marketplace || '').toLowerCase() !== 'wildberries') return null;
+  return parseClaimDate(row?.meta?.deliveryDt ?? row?.meta?.delivery_dt);
+}
+
+async function enrichApiClaimsOrderReceivedAt(profileId, apiRows) {
+  const rows = Array.isArray(apiRows) ? apiRows : [];
+  if (!rows.length) return rows;
+  const pid = Number(profileId);
+  const lookupIds = [];
+  for (const row of rows) {
+    for (const id of claimOrderLookupIds(row)) {
+      if (!lookupIds.includes(id)) lookupIds.push(id);
+    }
+  }
+
+  const deliveredByKey = new Map();
+  if (Number.isFinite(pid) && pid > 0 && lookupIds.length) {
+    const result = await query(
+      `SELECT marketplace, order_id, status, terminal_status_at
+       FROM orders
+       WHERE profile_id = $1
+         AND order_id = ANY($2::text[])
+         AND LOWER(TRIM(COALESCE(status, ''))) = 'delivered'
+         AND terminal_status_at IS NOT NULL`,
+      [pid, lookupIds]
+    );
+    for (const order of result.rows || []) {
+      const orderId = order?.order_id != null ? String(order.order_id).trim() : '';
+      const receivedAt = parseClaimDate(order?.terminal_status_at);
+      if (!orderId || !receivedAt) continue;
+      const codes = claimMarketplaceOrderCodes(order.marketplace);
+      for (const code of codes) {
+        const key = `${code}:${orderId}`;
+        const prev = deliveredByKey.get(key);
+        if (!prev || receivedAt < prev) deliveredByKey.set(key, receivedAt);
+      }
+    }
+  }
+
+  return rows.map((row) => {
+    const fromWb = wbClaimDeliveryAt(row);
+    if (fromWb) return { ...row, orderReceivedAt: fromWb };
+    const codes = claimMarketplaceOrderCodes(row?.marketplace);
+    let receivedAt = null;
+    for (const orderId of claimOrderLookupIds(row)) {
+      for (const code of codes) {
+        const found = deliveredByKey.get(`${code}:${orderId}`);
+        if (found && (!receivedAt || found < receivedAt)) receivedAt = found;
+      }
+      if (receivedAt) break;
+    }
+    return { ...row, orderReceivedAt: receivedAt };
+  });
+}
+
 function mapWbClaim(claim, profileId, scopeMeta = {}) {
   if (!claim || typeof claim !== 'object') return null;
   const id = claim.id ?? claim.claim_id;
@@ -1737,7 +1823,8 @@ export async function listMarketplaceReturnClaims(profileId, query = {}) {
     limit: Number.isFinite(limit) ? limit : 200,
     offset: Number.isFinite(offset) ? offset : 0,
   });
-  return enrichApiWbClaimsOrderIds(profileId, items);
+  const withOrders = await enrichApiWbClaimsOrderIds(profileId, items);
+  return enrichApiClaimsOrderReceivedAt(profileId, withOrders);
 }
 
 export async function getMarketplaceReturnClaimsStats(profileId, query = {}) {
@@ -1853,7 +1940,8 @@ export async function getMarketplaceReturnClaimById(profileId, claimRowId, opts 
   const api = await marketplaceReturnClaimsRepo.findOneApiByIdAndProfile(claimRowId, profileId);
   if (!api) return null;
   const [enriched] = await enrichApiWbClaimsOrderIds(profileId, [api]);
-  return enriched || api;
+  const [withDates] = await enrichApiClaimsOrderReceivedAt(profileId, [enriched || api]);
+  return withDates || enriched || api;
 }
 
 export async function submitMarketplaceReturnClaimDecision(profileId, claimRowId, body = {}) {

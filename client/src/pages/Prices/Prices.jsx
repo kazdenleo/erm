@@ -45,6 +45,7 @@ liveMinPriceForProduct,
   pickStoredCalculator,
 } from '../../utils/calculateMinPrice.js';
 import { appConfirm } from '../../utils/uiFeedback.js';
+import { PageHeading } from '../../components/layout/PageHeading/PageHeading.jsx';
 
 const PRICES_LIST_PAGE_SIZES = [50, 100, 200];
 
@@ -995,7 +996,7 @@ export function Prices() {
 
   return (
     <div className="card" data-tour="page-prices">
-      <h1 className="title mb-2">Цены</h1>
+      <PageHeading className="title mb-2" iconClass="pe-7s-cash">Цены</PageHeading>
 
       <div className="main-card mb-3 card">
         <div className="card-body p-0">

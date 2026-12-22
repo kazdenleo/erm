@@ -14,6 +14,7 @@ import { productsApi } from '../../services/products.api.js';
 import './PricingStrategies.css';
 
 import { appConfirm } from '../../utils/uiFeedback.js';
+import { PageHeading } from '../../components/layout/PageHeading/PageHeading.jsx';
 
 const MODE_LABELS = {
   floor: 'Минимум (пол)',
@@ -478,7 +479,7 @@ export function PricingStrategies() {
         }}
       >
         <div>
-          <h1 className="title">Стратегии цен</h1>
+          <PageHeading iconClass="pe-7s-cash">Стратегии цен</PageHeading>
           <p className="subtitle">
             В каждой стратегии — и формула цены, и где она действует (товары, бренды, категории, МП).{' '}
             <Link to="/prices">← к ценам</Link>

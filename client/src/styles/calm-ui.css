@@ -1,0 +1,272 @@
+/**
+ * Главное меню остаётся спокойным.
+ * Остальной кабинет — как раньше, с коротким движением вкладок, кнопок и страниц.
+ */
+
+.app-sidebar .vertical-nav-menu li a.mm-active,
+.app-sidebar .vertical-nav-menu ul > li > a.mm-active,
+.app-sidebar .vertical-nav-menu > li > a.mm-active,
+.app-sidebar .vertical-nav-menu > li > button.metismenu-link--toggle.mm-active,
+.app-sidebar .vertical-nav-menu > li.mm-active > a,
+.app-sidebar .vertical-nav-menu > li.mm-active > button.metismenu-link--toggle,
+.app-sidebar .vertical-nav-menu li ul li.mm-active > a {
+  font-weight: 500;
+}
+
+.app-sidebar {
+  background: var(--bg, #f3f7f5) !important;
+}
+
+.app-sidebar .vertical-nav-menu {
+  position: relative;
+}
+
+.app-sidebar .vertical-nav-menu > li > a,
+.app-sidebar .vertical-nav-menu > li > button.metismenu-link--toggle,
+.app-sidebar .vertical-nav-menu li ul li > a {
+  border-radius: 999px !important;
+  transition: background 0.2s ease, color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.app-sidebar .vertical-nav-menu li ul {
+  position: relative;
+  margin: 2px 0 6px;
+  padding: 2px 0 2px 10px;
+}
+
+.app-sidebar .vertical-nav-menu ul::before {
+  content: none;
+}
+
+.app-sidebar .vertical-nav-menu li ul li > a {
+  min-height: 2rem;
+  margin: 2px 0;
+  padding: 0.35rem 0.75rem !important;
+}
+
+.app-sidebar .vertical-nav-menu > li > a:hover,
+.app-sidebar .vertical-nav-menu > li > button.metismenu-link--toggle:hover,
+.app-sidebar .vertical-nav-menu li a:hover {
+  background: rgba(255, 255, 255, 0.72) !important;
+}
+
+.app-sidebar .vertical-nav-menu li a.mm-active,
+.app-sidebar .vertical-nav-menu ul > li > a.mm-active,
+.app-sidebar .vertical-nav-menu > li > a.mm-active,
+.app-sidebar .vertical-nav-menu > li > button.metismenu-link--toggle.mm-active,
+.app-sidebar .vertical-nav-menu > li.mm-active > a,
+.app-sidebar .vertical-nav-menu > li.mm-active > button.metismenu-link--toggle,
+.app-sidebar .vertical-nav-menu li ul li.mm-active > a {
+  background: #fff !important;
+  color: var(--brand, #1faa6e) !important;
+  box-shadow: var(--shadow);
+}
+
+.closed-sidebar:not(.sidebar-mobile-open) .app-sidebar:not(:hover) .vertical-nav-menu > li > a.mm-active,
+.closed-sidebar:not(.sidebar-mobile-open) .app-sidebar:not(:hover) .vertical-nav-menu > li > button.metismenu-link--toggle.mm-active,
+.closed-sidebar:not(.sidebar-mobile-open) .app-sidebar:not(:hover) .vertical-nav-menu li a.mm-active {
+  background: #fff !important;
+  color: var(--brand, #1faa6e) !important;
+  box-shadow: var(--shadow);
+}
+
+.calm-sel-thumb {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 0;
+  border-radius: 999px;
+  background: #fff;
+  box-shadow: var(--shadow);
+  pointer-events: none;
+  opacity: 0;
+  transition: transform 0.22s ease, width 0.22s ease, height 0.22s ease, opacity 0.16s ease;
+}
+
+.vertical-nav-menu.calm-sel-ready > li,
+.vertical-nav-menu.calm-sel-ready li ul li {
+  position: relative;
+  z-index: 1;
+}
+
+.app-sidebar .vertical-nav-menu.calm-sel-ready a.mm-active,
+.app-sidebar .vertical-nav-menu.calm-sel-ready button.mm-active,
+.app-sidebar .vertical-nav-menu.calm-sel-ready > li.mm-active > a,
+.app-sidebar .vertical-nav-menu.calm-sel-ready > li.mm-active > button.metismenu-link--toggle,
+.app-sidebar .vertical-nav-menu.calm-sel-ready li ul li.mm-active > a {
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+.btn,
+.erp-filter-btn,
+.fbo-detail-tab,
+.purchase-receipt-tab,
+.admin-tab,
+.tab-btn,
+.marketplace-tab-btn,
+.supplier-tab-btn,
+.certificates-tab,
+.product-enrichment-tab,
+.employee-metrics__tabs button,
+.settings-users-tabs button,
+.settings-labels-tabs button,
+.attributes-tab,
+.content-settings-tabs a,
+.reviews-templates-tab,
+.ads-tabs__link,
+.card-work-tabs__link,
+.label-constructor-mode-tab,
+.fbo-sales-analytics__view-tab,
+.procurement-forecast__tab,
+.products-bulk-fill-mode__btn,
+.unit-econ__tab,
+.fbo-supplies-subnav__link,
+.analytics-subnav__link,
+.stock-levels-tab,
+.warehouse-ops-tab,
+.mp-returns-inner-tab,
+.nav-tabs .nav-link,
+.fbo-forecast-period-chip,
+.training-chip {
+  transition: background-color 0.16s ease, color 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease, transform 0.12s ease, opacity 0.16s ease;
+}
+
+.btn:active:not(:disabled),
+.erp-filter-btn:active:not(:disabled),
+.tab-btn:active:not(:disabled),
+.nav-tabs .nav-link:active {
+  transform: translateY(0) scale(0.985);
+}
+
+.ui-page {
+  animation: ui-page-in 0.18s ease;
+}
+
+.ui-pane-in {
+  animation: ui-pane-in 0.16s ease;
+}
+
+@keyframes ui-page-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes ui-pane-in {
+  from {
+    opacity: 0.55;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .calm-sel-thumb,
+  .btn,
+  .ui-page,
+  .ui-pane-in,
+  .app-sidebar .vertical-nav-menu > li > a,
+  .app-sidebar .vertical-nav-menu > li > button.metismenu-link--toggle,
+  .app-sidebar .vertical-nav-menu li ul li > a {
+    animation: none !important;
+    transition: none !important;
+  }
+
+  .btn:active:not(:disabled) {
+    transform: none;
+  }
+}
+
+/* Спокойная палитра: белые плашки, один зелёный, значки без фирменной радуги. */
+.home-dashboard-widgets .widget-content[class*='bg-'] {
+  background: #fff !important;
+  background-image: none !important;
+  border: 1px solid var(--border, #d7e3dc) !important;
+  color: var(--text, #0c1210) !important;
+  box-shadow: none !important;
+}
+
+.home-dashboard-widgets .widget-content[class*='bg-'] .text-white,
+.home-dashboard-widgets .widget-content[class*='bg-'] .widget-heading,
+.home-dashboard-widgets .widget-content[class*='bg-'] .widget-subheading,
+.home-dashboard-widgets .widget-content[class*='bg-'] .widget-numbers,
+.home-dashboard-widgets .widget-content[class*='bg-'] .home-stock-wh-name,
+.home-dashboard-widgets .widget-content[class*='bg-'] .home-stock-wh-qty,
+.home-dashboard-widgets .widget-content[class*='bg-'] .home-stock-wh-cost,
+.home-dashboard-widgets .widget-content[class*='bg-'] .home-stock-plate-num,
+.home-dashboard-widgets .widget-content[class*='bg-'] .home-returns-mp-label,
+.home-dashboard-widgets .widget-content[class*='bg-'] .home-returns-mp-count {
+  color: var(--text, #0c1210) !important;
+  -webkit-text-fill-color: currentColor !important;
+}
+
+.home-dashboard-widgets .widget-content[class*='bg-'] .widget-subheading {
+  color: var(--muted, #5a6f64) !important;
+}
+
+.home-dashboard-widgets .widget-content.home-orders-plate-block[class*='bg-'] .widget-numbers {
+  color: var(--brand, #1faa6e) !important;
+  -webkit-text-fill-color: var(--brand, #1faa6e) !important;
+  font-size: 1.85rem;
+  font-weight: 600;
+}
+
+.home-stock-wh-row {
+  background: var(--hover, #eaf3ee);
+}
+
+.home-stock-wh-row:hover,
+.home-stock-wh-row:focus-visible {
+  background: #dfece4;
+}
+
+.home-orders-plate-block,
+.home-products-plate-block,
+.home-questions-plate-block,
+.home-returns-plate-block {
+  transition: border-color 0.16s ease, background-color 0.16s ease;
+}
+
+.home-orders-plate-block:hover,
+.home-products-plate-block:hover,
+.home-questions-plate-block:hover,
+.home-returns-plate-block:hover {
+  border-color: var(--brand, #1faa6e) !important;
+  background: var(--hover, #eaf3ee) !important;
+}
+
+.app-main .card-header-title,
+.app-main .card-header .card-header-title {
+  color: var(--text, #0c1210) !important;
+}
+
+.app-main .icon-gradient,
+.app-main .icon-gradient[class*='bg-'] {
+  background: none !important;
+  background-image: none !important;
+  -webkit-text-fill-color: var(--brand, #1faa6e) !important;
+  color: var(--brand, #1faa6e) !important;
+}
+
+.app-main .badge.bg-info {
+  background: #eef3f0 !important;
+  color: #0c1210 !important;
+}
+
+.assembly-next,
+.assembly-stage__current,
+.assembly-stage__side,
+.assembly-stage__current--next,
+.fbo-collect-next {
+  background: var(--hover, #eaf3ee) !important;
+}
+
+.assembly-stage__side--previous,
+.assembly-next--empty {
+  background: #f7f8f7 !important;
+}

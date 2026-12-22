@@ -2997,14 +2997,22 @@ export const ProductForm = React.forwardRef(function ProductForm({
       let data = null;
       try {
         if (productId > 0) {
-          data = await integrationsApi.getOzonProductInfo({ ...apiBase, product_id: productId });
+          data = await integrationsApi.getOzonProductInfo({
+            ...apiBase,
+            product_id: productId,
+            skipErrorToast: true,
+          });
         }
       } catch (_) {
         /* пробуем offer_id */
       }
       if (!data && offerId) {
         try {
-          data = await integrationsApi.getOzonProductInfo({ ...apiBase, offer_id: offerId });
+          data = await integrationsApi.getOzonProductInfo({
+            ...apiBase,
+            offer_id: offerId,
+            skipErrorToast: true,
+          });
         } catch (err) {
           if (!cancelled) {
             console.warn('[ProductForm] Ozon live type probe failed:', err);

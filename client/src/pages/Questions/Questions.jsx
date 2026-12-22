@@ -25,6 +25,7 @@ import { getApiErrorMessage } from '../../utils/apiErrorMessage';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { useOrganizations } from '../../hooks/useOrganizations';
 import './Questions.css';
+import { PageHeading } from '../../components/layout/PageHeading/PageHeading.jsx';
 
 function bumpQuestionsStats() {
   window.dispatchEvent(new Event('questions-stats-refresh'));
@@ -348,7 +349,7 @@ export function Questions() {
 
   return (
     <div className="card questions-page" data-tour="page-questions">
-      <h1 className="title">Вопросы</h1>
+      <PageHeading iconClass="pe-7s-comment">Вопросы</PageHeading>
       <p className="subtitle">
         Только неотвеченные вопросы с маркетплейсов. Нажмите на строку, чтобы открыть переписку и ответить. После
         ответа вопрос убирается из списка.

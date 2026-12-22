@@ -8,6 +8,7 @@ import { Button } from '../components/common/Button/Button';
 import { Modal } from '../components/common/Modal/Modal';
 import { NewsCopyTextButton } from '../components/marketplaceNews/NewsCopyTextButton.jsx';
 import './platform.css';
+import { PageHeading } from '../components/layout/PageHeading/PageHeading.jsx';
 
 const SOURCE_LABELS = {
   ozon: 'Ozon',
@@ -158,7 +159,7 @@ export function PlatformMarketplaceNews() {
     <div className="platform-page platform-mp-news">
       <div className="platform-mp-news__head">
         <div>
-          <h1 className="title">Новости маркетплейсов</h1>
+          <PageHeading iconClass="pe-7s-news-paper">Новости маркетплейсов</PageHeading>
           <p className="platform-muted" style={{ marginBottom: 0, maxWidth: '40rem' }}>
             Автосбор: изменения API и операционные новости (тарифы, условия, логистика, поставки) Ozon,
             Wildberries и Яндекс Маркета.

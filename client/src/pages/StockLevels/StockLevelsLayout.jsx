@@ -25,6 +25,7 @@ function StockLevelsLayoutBody() {
       {sectionHeader && !headerHidden ? (
         <StockSectionHeader
           title={sectionHeader.title}
+          iconClass={sectionHeader.iconClass}
           subtitle={sectionHeader.subtitle}
           inlineSubtitle={sectionHeader.inlineSubtitle}
           actions={headerActions}

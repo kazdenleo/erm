@@ -11,6 +11,7 @@ import { Modal } from '../../components/common/Modal/Modal';
 import './Admin.css';
 
 import { appConfirm, appNotify, appPrompt } from '../../utils/uiFeedback.js';
+import { PageHeading } from '../../components/layout/PageHeading/PageHeading.jsx';
 
 function emptyProfileForm() {
   return {
@@ -458,7 +459,7 @@ export function Admin() {
 
   return (
     <div className="admin-page card">
-      <h1 className="title">Аккаунты</h1>
+      <PageHeading iconClass="pe-7s-users">Аккаунты</PageHeading>
       <p className="subtitle">Все зарегистрированные аккаунты (профили клиентов)</p>
 
       {opsSummary || catalogPlans.length > 0 ? (

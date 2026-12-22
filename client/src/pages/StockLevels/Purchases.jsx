@@ -54,6 +54,7 @@ purchaseDetailPath,
   purchasesListPath,
 } from './purchasePaths.js';
 import { useHideStockSectionHeader } from './stockSectionHeaderContext.jsx';
+import { PageHeading } from '../../components/layout/PageHeading/PageHeading.jsx';
 import { appConfirm, toastSuccess } from '../../utils/uiFeedback.js';
 
 const RECEIPT_SCANNER_ID_LS = 'erm:purchase-receipt-scanner-id';
@@ -2231,7 +2232,9 @@ export function Purchases() {
           <Button type="button" variant="secondary" size="small" onClick={closeCreateModal}>
             ← К списку
           </Button>
-          <h2 className="warehouse-ops-document-page-title">Новая закупка</h2>
+          <PageHeading as="h2" className="warehouse-ops-document-page-title" iconClass="pe-7s-cart">
+            Новая закупка
+          </PageHeading>
           <div className="warehouse-ops-document-page-actions">
             <Button onClick={createPurchase}>Сохранить</Button>
           </div>
@@ -2443,9 +2446,9 @@ export function Purchases() {
           <Button type="button" variant="secondary" size="small" onClick={requestCloseDetail}>
             ← К списку
           </Button>
-          <h2 className="warehouse-ops-document-page-title">
+          <PageHeading as="h2" className="warehouse-ops-document-page-title" iconClass="pe-7s-cart">
             {detail?.purchase?.id ? `Закупка №${detail.purchase.id}` : 'Закупка'}
-          </h2>
+          </PageHeading>
           {detail?.purchase?.id ? (
             <div className="warehouse-ops-document-page-actions">
                 <Button
@@ -3054,13 +3057,18 @@ export function Purchases() {
             ← К закупке
           </Button>
           <div className="purchase-detail-modal-title">
-            <h2 className="purchase-detail-modal-title__heading" style={{ margin: 0, fontSize: 20 }}>
+            <PageHeading
+              as="h2"
+              className="purchase-detail-modal-title__heading"
+              iconClass="pe-7s-download"
+              style={{ margin: 0, fontSize: 20 }}
+            >
               {receiptLoading && !receipt?.receipt?.id
                 ? 'Загрузка приёмки…'
                 : receipt?.receipt?.id
                   ? `Приёмка №${receipt.receipt.id}`
                   : 'Приёмка'}
-            </h2>
+            </PageHeading>
             {receipt?.receipt?.id
               ? (() => {
                   const isReceiptScanning = String(receipt.receipt.status) === 'scanning';

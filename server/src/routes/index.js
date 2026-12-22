@@ -129,6 +129,7 @@ router.use(optionalAuth);
 
 router.get('/mobile-app/settings', requireAuth, wrapAsync(mobilePushController.getSettings.bind(mobilePushController)));
 router.put('/mobile-app/device', requireAuth, wrapAsync(mobilePushController.saveDevice.bind(mobilePushController)));
+router.post('/mobile-app/device/clear', requireAuth, wrapAsync(mobilePushController.clearDevice.bind(mobilePushController)));
 
 // Этикетки заказов / QR поставок / этикетки товаров — только с JWT (Bearer или ?access_token=)
 router.get(

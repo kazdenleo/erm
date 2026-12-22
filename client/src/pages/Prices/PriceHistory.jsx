@@ -11,6 +11,7 @@ import { searchProductsRemote } from '../../utils/productSearch.js';
 import { PriceChangeHistoryTable } from './PriceChangeHistoryTable.jsx';
 import './PriceHistory.css';
 import './Prices.css';
+import { PageHeading } from '../../components/layout/PageHeading/PageHeading.jsx';
 
 const DAYS_OPTIONS = [7, 14, 30];
 const PAGE_SIZE = 150;
@@ -147,7 +148,7 @@ export function PriceHistory() {
     <div className="card price-history-page">
       <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
         <div>
-          <h1 className="title">История изменения цен</h1>
+          <PageHeading iconClass="pe-7s-cash">История изменения цен</PageHeading>
           <p className="subtitle">
             Как менялись минимум и фактическая цена и почему.{' '}
             <Link to="/prices" style={{ color: 'var(--primary)' }}>

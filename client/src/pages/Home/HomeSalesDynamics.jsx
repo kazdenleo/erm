@@ -16,11 +16,11 @@ import {
 import { salesAnalyticsApi } from '../../services/salesAnalytics.api';
 
 const SERIES = [
-  { key: 'ozon', label: 'Ozon FBS', color: '#005bff' },
-  { key: 'wb', label: 'Wildberries FBS', color: '#cb11ab' },
-  { key: 'ym', label: 'Яндекс Маркет FBS', color: '#f5b800' },
-  { key: 'manual', label: 'Частные заказы', color: '#6c757d' },
-  { key: 'fbo', label: 'FBO (склад МП)', color: '#16a34a' },
+  { key: 'ozon', label: 'Ozon FBS', color: '#8aa89a' },
+  { key: 'wb', label: 'Wildberries FBS', color: '#b7c9c0' },
+  { key: 'ym', label: 'Яндекс Маркет FBS', color: '#5f7d70' },
+  { key: 'manual', label: 'Частные заказы', color: '#d5ddd8' },
+  { key: 'fbo', label: 'FBO (склад МП)', color: '#1faa6e' },
 ];
 
 const PERIODS = [

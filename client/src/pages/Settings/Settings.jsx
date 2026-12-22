@@ -39,6 +39,7 @@ import './Users/Users.css';
 import './Settings.css';
 
 import { appConfirm, appNotify } from '../../utils/uiFeedback.js';
+import { PageHeading } from '../../components/layout/PageHeading/PageHeading.jsx';
 
 export function Settings() {
   const location = useLocation();
@@ -335,7 +336,7 @@ export function Settings() {
 
   return (
     <div className="settings-page card">
-      <h1 className="title">{showNotificationsTab ? 'Уведомления' : 'Настройки'}</h1>
+      <PageHeading iconClass={showNotificationsTab ? 'pe-7s-bell' : 'pe-7s-config'}>{showNotificationsTab ? 'Уведомления' : 'Настройки'}</PageHeading>
       <p className="subtitle">
         {showNotificationsTab
           ? 'Колокольчик и Telegram: кому и о каких событиях сообщать.'

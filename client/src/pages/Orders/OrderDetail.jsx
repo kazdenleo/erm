@@ -38,6 +38,7 @@ import {
 import './OrderDetail.css';
 
 import { appConfirm } from '../../utils/uiFeedback.js';
+import { PageHeading } from '../../components/layout/PageHeading/PageHeading.jsx';
 
 function orderReserveLineKey(line) {
   const rowId = line.orderRowDbId ?? line.order_row_db_id ?? '';
@@ -1144,13 +1145,13 @@ export function OrderDetail() {
         <Button variant="secondary" size="small" onClick={() => navigate('/orders')}>
           ← Заказы
         </Button>
-        <h1 className="title" style={{ margin: '12px 0 0' }}>
+        <PageHeading iconClass="pe-7s-note2" style={{ margin: '12px 0 0' }}>
           Заказ {orderId}
           <span className="order-detail-marketplace"> ({mpName})</span>
           {salesSchemeRaw ? (
             <span className="order-detail-marketplace"> · схема {salesSchemeText}</span>
           ) : null}
-        </h1>
+        </PageHeading>
       </div>
 
       <OrderCardActions

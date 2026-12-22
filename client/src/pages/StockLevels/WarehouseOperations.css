@@ -177,6 +177,136 @@
   max-width: none;
 }
 
+.transfer-route-fields {
+  align-items: flex-end;
+  flex-wrap: nowrap;
+  gap: 12px;
+}
+
+.transfer-route-fields .warehouse-ops-receipt-supplier-col {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.transfer-route-fields .transfer-route-fields-org {
+  flex: 1.6 1 0;
+}
+
+.transfer-route-fields .form-select {
+  width: 100%;
+  max-width: none;
+}
+
+@media (max-width: 767.98px) {
+  .transfer-route-fields {
+    flex-wrap: wrap;
+  }
+
+  .transfer-route-fields .transfer-route-fields-org {
+    flex: 1 1 100%;
+  }
+
+  .transfer-route-fields .warehouse-ops-receipt-supplier-col:not(.transfer-route-fields-org) {
+    flex: 1 1 calc(50% - 6px);
+  }
+}
+
+.transfer-scan-form {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.transfer-scan-form .warehouse-ops-scan-form-input-wrap {
+  display: inline-grid;
+  flex: 0 1 auto;
+  width: max-content;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.transfer-scan-sizer,
+.transfer-scan-form .warehouse-ops-scan-input {
+  grid-area: 1 / 1;
+}
+
+.transfer-scan-sizer {
+  visibility: hidden;
+  white-space: nowrap;
+  max-width: 100%;
+  overflow: hidden;
+  min-height: 52px;
+  padding: 14px 16px;
+  border: 1px solid transparent;
+  font-size: 18px;
+  line-height: normal;
+  box-sizing: border-box;
+  pointer-events: none;
+}
+
+.transfer-scan-form .warehouse-ops-scan-input {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 52px;
+  padding: 14px 16px;
+  font-size: 18px;
+  box-sizing: border-box;
+}
+
+.transfer-scan-form .warehouse-ops-suggest--anchored {
+  right: auto;
+  width: max-content;
+  min-width: 100%;
+  max-width: min(640px, calc(100vw - 48px));
+}
+
+.transfer-panel {
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+.transfer-panel--suggest {
+  padding-bottom: 280px;
+}
+
+.customer-return-panel--suggest {
+  padding-bottom: 280px;
+}
+
+.transfer-row-delete {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 1px solid var(--border, #d7e3dc);
+  border-radius: 8px;
+  background: #fff;
+  color: #b42318;
+  cursor: pointer;
+}
+
+.transfer-row-delete i {
+  font-size: 20px;
+  line-height: 1;
+}
+
+.transfer-row-delete:hover:not(:disabled) {
+  background: #fef2f2;
+  border-color: #fecaca;
+}
+
+.transfer-row-delete:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
 .receipt-scan-split .warehouse-ops-scan-form {
   margin-bottom: 0;
   width: 100%;
@@ -300,11 +430,6 @@
   gap: 6px;
 }
 
-.warehouse-ops-transfer-route--pending {
-  background: #fffbeb;
-  border-color: #fde68a;
-}
-
 .warehouse-ops-transfer-route-label {
   color: #64748b;
 }
@@ -312,10 +437,6 @@
 .warehouse-ops-transfer-route-arrow {
   color: #64748b;
   font-weight: 600;
-}
-
-.warehouse-ops-transfer-route-hint {
-  color: #92400e;
 }
 
 .warehouse-ops-transfer-list-route {

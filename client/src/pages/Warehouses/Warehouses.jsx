@@ -31,6 +31,7 @@ import { warehouseDisplayLabel } from '../../utils/stockDestinationDefaults';
 import { supplierWarehouseMainIds } from '../../utils/supplierWarehouseLinks.js';
 
 import { appConfirm, appNotify } from '../../utils/uiFeedback.js';
+import { PageHeading } from '../../components/layout/PageHeading/PageHeading.jsx';
 
 export function Warehouses() {
   const { warehouses, loading, error, createWarehouse, updateWarehouse, deleteWarehouse, loadWarehouses } = useWarehouses();
@@ -334,7 +335,7 @@ export function Warehouses() {
     <div className="card" data-tour="page-warehouses">
       <div className="page-header" style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', marginBottom: 8 }}>
         <div>
-          <h1 className="title" style={{ marginBottom: 0 }}>Склады</h1>
+          <PageHeading iconClass="pe-7s-home" style={{ marginBottom: 0 }}>Склады</PageHeading>
           <p className="subtitle" style={{ marginBottom: 0, marginTop: 8 }}>Остатки, сборка и привязки к маркетплейсам</p>
         </div>
         <Button variant="primary" onClick={handleCreate}>Добавить склад</Button>

@@ -9,6 +9,7 @@ import { useAuth } from '../../../context/AuthContext.jsx';
 import { usersApi } from '../../../services/users.api.js';
 import { Button } from '../../../components/common/Button/Button';
 import './RegisterAccountAdmin.css';
+import { PageHeading } from '../../../components/layout/PageHeading/PageHeading.jsx';
 
 export function RegisterAccountAdmin() {
   const { user, isAdmin, isProfileAdmin, profileId } = useAuth();
@@ -69,7 +70,7 @@ export function RegisterAccountAdmin() {
   if (!allowed) {
     return (
       <div className="card register-account-admin-page">
-        <h1 className="title">Регистрация администраторов аккаунта</h1>
+        <PageHeading iconClass="pe-7s-users">Регистрация администраторов аккаунта</PageHeading>
         <p className="subtitle text-muted">
           Этот раздел предназначен для администраторов аккаунта. Администраторы системы создают
           аккаунты и пользователей в своей консоли.
@@ -83,7 +84,7 @@ export function RegisterAccountAdmin() {
 
   return (
     <div className="card register-account-admin-page">
-      <h1 className="title">Регистрация администраторов аккаунта</h1>
+      <PageHeading iconClass="pe-7s-users">Регистрация администраторов аккаунта</PageHeading>
       <p className="subtitle text-muted">
         Новый пользователь получит права администратора вашего аккаунта и сможет входить по указанному
         телефону и паролю.

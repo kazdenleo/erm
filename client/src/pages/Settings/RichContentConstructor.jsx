@@ -30,6 +30,7 @@ import {
 } from '../../utils/marketplaceRichContentPreview.js';
 import './LabelConstructor.css';
 import './RichContentConstructor.css';
+import { PageHeading } from '../../components/layout/PageHeading/PageHeading.jsx';
 
 const PLACEHOLDER_HINT =
   'Плейсхолдеры: {{name}}, {{brand}}, {{sku}}, {{description}}, {{attr:ID}} или {{attr:Имя}}.';
@@ -720,7 +721,7 @@ export function RichContentConstructor({
   if (loading && !embeddedProductId) {
     return (
       <div className="settings-page card settings-labels">
-        {hidePageHeader ? null : <h1 className="title">Rich-контент</h1>}
+        {hidePageHeader ? null : <PageHeading iconClass="pe-7s-photo">Rich-контент</PageHeading>}
         <p className="label-constructor-loading">Загрузка…</p>
       </div>
     );
@@ -735,7 +736,7 @@ export function RichContentConstructor({
       ) : (
         <>
           {hidePageHeader ? null : (
-            <h1 className="title">{editingProduct ? 'Rich-контент товара' : 'Rich-контент'}</h1>
+            <PageHeading iconClass="pe-7s-photo">{editingProduct ? 'Rich-контент товара' : 'Rich-контент'}</PageHeading>
           )}
           <p className="subtitle">
             {editingProduct

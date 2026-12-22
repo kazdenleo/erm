@@ -926,7 +926,7 @@ export function FboPurchaseCalculation() {
   if (loading) {
     return (
       <div className="fbo-supplies-page">
-        <StockSectionHeader title={pageTitle} subtitle={sectionHeader.subtitle} />
+        <StockSectionHeader title={pageTitle} iconClass={sectionHeader.iconClass} subtitle={sectionHeader.subtitle} />
         Расчёт закупки…
       </div>
     );
@@ -936,6 +936,7 @@ export function FboPurchaseCalculation() {
     <div className="fbo-supplies-page">
       <StockSectionHeader
         title={pageTitle}
+        iconClass={sectionHeader.iconClass}
         subtitle={sectionHeader.subtitle}
         actions={
           session?.id ? (

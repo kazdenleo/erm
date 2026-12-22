@@ -13,6 +13,7 @@ import { Modal } from '../../components/common/Modal/Modal';
 import './Tasks.css';
 
 import { appConfirm, appNotify } from '../../utils/uiFeedback.js';
+import { PageHeading } from '../../components/layout/PageHeading/PageHeading.jsx';
 
 function userDisplayName(u) {
   if (!u) return '—';
@@ -386,7 +387,7 @@ export function Tasks() {
           </Button>
         </div>
 
-        <h1 className="title">{task.title}</h1>
+        <PageHeading iconClass="pe-7s-check">{task.title}</PageHeading>
         <div className="task-meta" style={{ marginTop: 8 }}>
           <span className={`task-badge ${isOpen ? 'open' : 'done'}`}>
             {isOpen ? 'Открыта' : 'Выполнена'}
@@ -595,7 +596,7 @@ export function Tasks() {
 
   return (
     <div className="card">
-      <h1 className="title">Задачи</h1>
+      <PageHeading iconClass="pe-7s-check">Задачи</PageHeading>
       <p className="subtitle">
         Выберите задачу, чтобы открыть подробности. По умолчанию назначаются на руководителя склада.
       </p>

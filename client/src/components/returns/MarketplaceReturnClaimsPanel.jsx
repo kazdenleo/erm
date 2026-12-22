@@ -24,6 +24,32 @@ function formatDt(iso) {
   }
 }
 
+function formatElapsedSinceReceipt(receivedAt, claimAt) {
+  if (receivedAt == null || receivedAt === '' || claimAt == null || claimAt === '') return '—';
+  const start = new Date(receivedAt).getTime();
+  const end = new Date(claimAt).getTime();
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) return '—';
+  const totalMinutes = Math.round((end - start) / 60000);
+  if (totalMinutes < 1) return 'меньше минуты';
+  const days = Math.floor(totalMinutes / (60 * 24));
+  const hours = Math.floor((totalMinutes % (60 * 24)) / 60);
+  const minutes = totalMinutes % 60;
+  const parts = [];
+  if (days > 0) parts.push(`${days} дн.`);
+  if (hours > 0) parts.push(`${hours} ч`);
+  if (days === 0 && minutes > 0) parts.push(`${minutes} мин`);
+  if (days > 0 && hours === 0 && minutes > 0) parts.push(`${minutes} мин`);
+  return parts.join(' ') || 'меньше минуты';
+}
+
+function isElapsedOverdue(receivedAt, claimAt) {
+  if (receivedAt == null || receivedAt === '' || claimAt == null || claimAt === '') return false;
+  const start = new Date(receivedAt).getTime();
+  const end = new Date(claimAt).getTime();
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) return false;
+  return end - start > 14 * 24 * 60 * 60 * 1000;
+}
+
 function formatMoney(price, currency) {
   if (price == null || !Number.isFinite(Number(price))) return '—';
   const n = Number(price);
@@ -155,7 +181,7 @@ export function MarketplaceReturnClaimsPanel({ embedded = false }) {
 
   const openDecide = async (row) => {
     setModalId(String(row.id));
-    setDetail(null);
+    setDetail(row);
     setDetailLoading(true);
     setDecideError('');
     setActionId('');
@@ -166,7 +192,16 @@ export function MarketplaceReturnClaimsPanel({ embedded = false }) {
     setReturnForBackWay('');
     try {
       const fresh = await marketplaceReturnClaimsApi.getOne(row.id, { refresh: true });
-      setDetail(fresh || row);
+      setDetail(
+        fresh
+          ? {
+              ...row,
+              ...fresh,
+              orderReceivedAt: fresh.orderReceivedAt || row.orderReceivedAt,
+              sourceCreatedAt: fresh.sourceCreatedAt || row.sourceCreatedAt,
+            }
+          : row
+      );
       const actions = fresh?.availableActions || row.availableActions || [];
       if (actions.length === 1) setActionId(String(actions[0].id));
     } catch (e) {
@@ -247,10 +282,6 @@ export function MarketplaceReturnClaimsPanel({ embedded = false }) {
   return (
     <section className={`mp-returns-page mp-claims-page${embedded ? ' mp-returns-page--embedded' : ''}`}>
       <div className="mp-returns-embedded-toolbar">
-        <p className="mp-returns-summary mp-claims-hint">
-          Заявки покупателей на возврат — можно одобрить, отклонить или выбрать другое доступное решение
-          маркетплейса.
-        </p>
         <div className="mp-claims-toolbar-actions">
           <Button type="button" variant="secondary" size="small" onClick={() => loadRef.current()} disabled={loading || syncing}>
             {loading ? 'Загрузка…' : 'Обновить'}
@@ -346,7 +377,7 @@ export function MarketplaceReturnClaimsPanel({ embedded = false }) {
                 <th>Комментарий покупателя</th>
                 <th>Сумма</th>
                 <th>Заказ</th>
-                <th>Дата</th>
+                <th>Даты</th>
                 <th></th>
               </tr>
             </thead>
@@ -372,7 +403,17 @@ export function MarketplaceReturnClaimsPanel({ embedded = false }) {
                   </td>
                   <td>{formatMoney(row.price, row.currency)}</td>
                   <td>{row.orderId || '—'}</td>
-                  <td>{formatDt(row.sourceCreatedAt)}</td>
+                  <td>
+                    <div className="mp-claims-date">получен {formatDt(row.orderReceivedAt)}</div>
+                    <div className="mp-claims-date">заявка {formatDt(row.sourceCreatedAt)}</div>
+                    <div
+                      className={`mp-returns-sub mp-claims-date${
+                        isElapsedOverdue(row.orderReceivedAt, row.sourceCreatedAt) ? ' mp-claims-elapsed--overdue' : ''
+                      }`}
+                    >
+                      прошло {formatElapsedSinceReceipt(row.orderReceivedAt, row.sourceCreatedAt)}
+                    </div>
+                  </td>
                   <td className="mp-returns-actions-cell">
                     {row.needsDecision ? (
                       <Button type="button" size="small" onClick={() => openDecide(row)}>
@@ -414,6 +455,24 @@ export function MarketplaceReturnClaimsPanel({ embedded = false }) {
               </div>
               <div>
                 <strong>SKU:</strong> {active.skuOrOffer || '—'}
+              </div>
+              <div>
+                <strong>Заказ получен:</strong> {formatDt(active.orderReceivedAt)}
+              </div>
+              <div>
+                <strong>Заявка создана:</strong> {formatDt(active.sourceCreatedAt)}
+              </div>
+              <div>
+                <strong>Прошло:</strong>{' '}
+                <span
+                  className={
+                    isElapsedOverdue(active.orderReceivedAt, active.sourceCreatedAt)
+                      ? 'mp-claims-elapsed--overdue'
+                      : undefined
+                  }
+                >
+                  {formatElapsedSinceReceipt(active.orderReceivedAt, active.sourceCreatedAt)}
+                </span>
               </div>
               <div>
                 <strong>Сумма:</strong> {formatMoney(active.price, active.currency)}

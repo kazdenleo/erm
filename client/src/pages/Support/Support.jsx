@@ -177,7 +177,7 @@ export function Support() {
   if (authLoading) {
     return (
       <div className="card">
-        <PageTitle title="Поддержка и идеи" />
+        <PageTitle iconClass="pe-7s-help1" title="Поддержка и идеи" />
         <p className="text-muted">Загрузка…</p>
       </div>
     );
@@ -188,7 +188,7 @@ export function Support() {
   if (!hasProfile) {
     return (
       <div className="card">
-        <PageTitle title="Поддержка и идеи" />
+        <PageTitle iconClass="pe-7s-help1" title="Поддержка и идеи" />
         <p className="text-muted">
           Не удалось определить ваш аккаунт (профиль) для обращений: в учётной записи нет привязки к профилю в базе,
           не выбрана организация в приложении или не совпадают данные. Выберите организацию в шапке/настройках, если
@@ -214,7 +214,7 @@ export function Support() {
 
   return (
     <div>
-      <PageTitle title="Поддержка и идеи" />
+      <PageTitle iconClass="pe-7s-help1" title="Поддержка и идеи" />
       <p className="support-lead text-muted">
         Задайте вопрос по работе системы или предложите идею. Можно вести переписку: ответы поддержки и ваши сообщения
         сохраняются в истории обращения.

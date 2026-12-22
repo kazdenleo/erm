@@ -2,10 +2,12 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 4px;
   margin-bottom: 14px;
-  padding-bottom: 10px;
-  border-bottom: 1px solid #e2e8f0;
+  padding: 4px;
+  border: 1px solid var(--border, #d7e3dc);
+  border-radius: 18px;
+  background: var(--hover, #eaf3ee);
 }
 
 .analytics-subnav__hub {

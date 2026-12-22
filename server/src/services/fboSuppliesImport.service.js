@@ -3960,9 +3960,15 @@ class FboSuppliesImportService {
       err.statusCode = 502;
       throw err;
     }
+    const buffer = Buffer.from(await response.arrayBuffer());
+    if (buffer.subarray(0, 4).toString('latin1') !== '%PDF') {
+      const err = new Error('Маркет вернул ярлыки грузомест не в формате PDF');
+      err.statusCode = 502;
+      throw err;
+    }
     return {
-      buffer: Buffer.from(await response.arrayBuffer()),
-      contentType: response.headers.get('content-type') || 'application/pdf',
+      buffer,
+      contentType: 'application/pdf',
       createdAt: labelDocs[0].createdAt ?? null,
       requestId,
     };

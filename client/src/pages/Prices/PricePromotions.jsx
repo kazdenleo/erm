@@ -8,6 +8,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { pricesApi } from '../../services/prices.api.js';
 import { productCardPath } from '../../utils/productCardPath.js';
 import './Prices.css';
+import { PageHeading } from '../../components/layout/PageHeading/PageHeading.jsx';
 
 function formatRub(value) {
   if (value == null || value === '') return '—';
@@ -789,7 +790,7 @@ export function PricePromotions() {
   return (
     <div className="card">
       {!detailId && (<>
-      <h1 className="title">Акции</h1>
+      <PageHeading iconClass="pe-7s-cash">Акции</PageHeading>
       <p className="subtitle">
         Акции маркетплейсов. В списке счётчики — как отдаёт МП; внутри акции — только товары, связанные с каталогом MySell. Вход закрыт, если цена ниже минимума.
         {' · '}
@@ -965,7 +966,7 @@ export function PricePromotions() {
         <p style={{ margin: '0 0 8px' }}>
           <Link to="/prices/promotions" style={{ color: 'var(--primary)', fontSize: 14 }}>← Все акции</Link>
         </p>
-        <h1 className="title">Акция: {actionModal.action.title || actionModal.action.id}</h1>
+        <PageHeading iconClass="pe-7s-cash">Акция: {actionModal.action.title || actionModal.action.id}</PageHeading>
         <div style={{ marginBottom: '12px', display: 'flex', gap: '8px', borderBottom: '1px solid var(--border)', paddingBottom: '8px' }}>
           <button type="button" onClick={() => setActionModalTab('participating')} style={promoTabStyle(actionModalTab === 'participating', '#005bff')}>
             Участвующие
@@ -1231,7 +1232,7 @@ export function PricePromotions() {
         <p style={{ margin: '0 0 8px' }}>
           <Link to="/prices/promotions" style={{ color: 'var(--primary)', fontSize: 14 }}>← Все акции</Link>
         </p>
-        <h1 className="title">Акция WB: {wbActionModal.promotion.name || wbActionModal.promotion.id}</h1>
+        <PageHeading iconClass="pe-7s-cash">Акция WB: {wbActionModal.promotion.name || wbActionModal.promotion.id}</PageHeading>
         <div style={{ marginBottom: '12px', display: 'flex', gap: '8px', borderBottom: '1px solid var(--border)', paddingBottom: '8px' }}>
           <button type="button" onClick={() => setWbActionModalTab('details')} style={promoTabStyle(wbActionModalTab === 'details', '#cb11ab')}>
             Детали
@@ -1492,7 +1493,7 @@ export function PricePromotions() {
         <p style={{ margin: '0 0 8px' }}>
           <Link to="/prices/promotions" style={{ color: 'var(--primary)', fontSize: 14 }}>← Все акции</Link>
         </p>
-        <h1 className="title">Акция Яндекс Маркета: {ymModal.promo.name || ymModal.promo.id}</h1>
+        <PageHeading iconClass="pe-7s-cash">Акция Яндекс Маркета: {ymModal.promo.name || ymModal.promo.id}</PageHeading>
         <div style={{ marginBottom: '12px', display: 'flex', gap: '8px' }}>
           <button type="button" onClick={() => setYmModalTab('participating')} style={promoTabStyle(ymModalTab === 'participating', '#fc0')}>
             Участвующие

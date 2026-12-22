@@ -3,6 +3,7 @@
  */
 import React, { useCallback, useEffect, useState } from 'react';
 import api from '../services/api.js';
+import { PageHeading } from '../components/layout/PageHeading/PageHeading.jsx';
 import './platform.css';
 
 export function PlatformAnalytics() {
@@ -38,7 +39,7 @@ export function PlatformAnalytics() {
     <div className="platform-page">
       <div className="platform-page__head" style={{ display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
         <div>
-          <h1 style={{ margin: 0 }}>Аналитика и воронка</h1>
+          <PageHeading iconClass="pe-7s-graph2" style={{ margin: 0 }}>Аналитика и воронка</PageHeading>
           <p className="platform-muted" style={{ margin: '6px 0 0' }}>
             Заходы на сайт, демо и продажи. Период: последние {days} дн.
           </p>

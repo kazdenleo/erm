@@ -86,31 +86,33 @@ function SettingsButton() {
 function MainTabBar({ state, navigation }) {
   const insets = useSafeAreaInsets();
   return (
-    <View style={[styles.bar, { paddingBottom: Math.max(insets.bottom, 10) }]}>
-      {state.routes.map((route, index) => {
-        const focused = state.index === index;
-        const tab = TABS[route.name] || { label: route.name, icon: 'order' };
-        const color = focused ? colors.primary : colors.muted;
-        return (
-          <Pressable
-            key={route.key}
-            accessibilityRole="button"
-            accessibilityState={{ selected: focused }}
-            onPress={() => {
-              const event = navigation.emit({
-                type: 'tabPress',
-                target: route.key,
-                canPreventDefault: true,
-              });
-              if (!focused && !event.defaultPrevented) navigation.navigate(route.name);
-            }}
-            style={[styles.btn, focused && styles.btnOn]}
-          >
-            <TabIcon name={tab.icon} color={color} />
-            <Text style={[styles.label, focused && styles.labelOn]}>{tab.label}</Text>
-          </Pressable>
-        );
-      })}
+    <View pointerEvents="box-none" style={[styles.dock, { paddingBottom: Math.max(insets.bottom, 12) }]}>
+      <View style={styles.bar}>
+        {state.routes.map((route, index) => {
+          const focused = state.index === index;
+          const tab = TABS[route.name] || { label: route.name, icon: 'order' };
+          const color = focused ? colors.primary : colors.muted;
+          return (
+            <Pressable
+              key={route.key}
+              accessibilityRole="button"
+              accessibilityState={{ selected: focused }}
+              onPress={() => {
+                const event = navigation.emit({
+                  type: 'tabPress',
+                  target: route.key,
+                  canPreventDefault: true,
+                });
+                if (!focused && !event.defaultPrevented) navigation.navigate(route.name);
+              }}
+              style={[styles.btn, focused && styles.btnOn]}
+            >
+              <TabIcon name={tab.icon} color={color} />
+              <Text style={[styles.label, focused && styles.labelOn]}>{tab.label}</Text>
+            </Pressable>
+          );
+        })}
+      </View>
     </View>
   );
 }
@@ -120,6 +122,8 @@ export const unstable_settings = {
 };
 
 export default function MainTabs() {
+  const insets = useSafeAreaInsets();
+  const tabClearance = 76 + Math.max(insets.bottom, 12);
   return (
     <Tabs
       initialRouteName="home/index"
@@ -131,6 +135,7 @@ export default function MainTabs() {
         headerTitleAlign: 'center',
         headerTitleStyle: { fontWeight: '700', fontSize: 17 },
         headerRight: () => <SettingsButton />,
+        sceneStyle: { backgroundColor: colors.bg, paddingBottom: tabClearance },
       }}
     >
       <Tabs.Screen name="home/index" options={{ title: 'Главная' }} />
@@ -144,23 +149,38 @@ export default function MainTabs() {
 const styles = StyleSheet.create({
   settingsBtn: { paddingHorizontal: 14, paddingVertical: 4 },
   settingsIcon: { fontSize: 22, color: colors.text, lineHeight: 26 },
+  dock: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    paddingHorizontal: 16,
+    paddingTop: 8,
+    backgroundColor: 'transparent',
+  },
   bar: {
     flexDirection: 'row',
-    gap: 6,
-    paddingHorizontal: 8,
-    paddingTop: 8,
+    alignItems: 'center',
+    minHeight: 64,
+    paddingHorizontal: 6,
+    paddingVertical: 8,
+    borderRadius: 32,
     backgroundColor: colors.card,
-    borderTopWidth: 1,
-    borderTopColor: colors.border,
+    borderWidth: 1,
+    borderColor: colors.border,
+    shadowColor: '#1B2430',
+    shadowOpacity: 0.12,
+    shadowRadius: 16,
+    shadowOffset: { width: 0, height: 8 },
+    elevation: 8,
   },
   btn: {
     flex: 1,
-    minHeight: 52,
-    borderRadius: 12,
+    minHeight: 48,
+    borderRadius: 24,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 4,
-    backgroundColor: 'transparent',
   },
   btnOn: { backgroundColor: colors.primarySoft },
   label: { fontSize: 11, fontWeight: '600', color: colors.muted },

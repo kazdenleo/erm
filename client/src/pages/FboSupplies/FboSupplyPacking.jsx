@@ -240,7 +240,7 @@ function CargoActionsMenu({
               title="Скачать ярлыки грузомест, созданные в кабинете Маркета, и отправить на печать"
               onClick={() => run(onPrintYmLabels)}
             >
-              Ярлыки Маркета
+              Печать ярлыков
             </button>
           ) : null}
         </div>
@@ -327,6 +327,7 @@ function FboCargoUnitList({
   marketplace,
   isOzon,
   isWb,
+  isYm,
   scanLoading,
   printingLabels,
   productScanDisabled = false,
@@ -335,6 +336,7 @@ function FboCargoUnitList({
   onSelectCargo,
   onPackingChange,
   onPrintLabels,
+  onPrintYmLabels,
   onDeleteCargo,
   onRemoveProduct,
   productSearchQuery = '',
@@ -369,15 +371,22 @@ function FboCargoUnitList({
                 }
               }}
             >
-              {(isOzon || isWb) && cargo.barcode ? (
+              {((isOzon || isWb) && cargo.barcode) || isYm ? (
                 <Button
                   variant="secondary"
                   size="small"
                   className="fbo-cargo-label-btn"
                   disabled={printingLabels}
-                  onClick={(e) => onPrintLabels([cargo.barcode], e)}
-                  title="Печать этикетки грузоместа"
-                  aria-label="Печать этикетки грузоместа"
+                  onClick={(e) => {
+                    if (isYm) {
+                      e?.stopPropagation?.();
+                      onPrintYmLabels?.();
+                      return;
+                    }
+                    onPrintLabels([cargo.barcode], e);
+                  }}
+                  title={isYm ? 'Печать ярлыков грузомест Маркета' : 'Печать этикетки грузоместа'}
+                  aria-label={isYm ? 'Печать ярлыков грузомест Маркета' : 'Печать этикетки грузоместа'}
                 >
                   <OrderLabelIcon size={16} title="Этикетка грузоместа" />
                 </Button>
@@ -1221,6 +1230,10 @@ export function FboSupplyPacking({
 
   const handlePrintCargoLabels = async (cargoIds, e) => {
     e?.stopPropagation?.();
+    if (marketplace === 'ym' || marketplace === 'yandex') {
+      await handlePrintYmLabels();
+      return;
+    }
     const ids = (cargoIds || []).filter(Boolean);
     if (!ids.length) return;
     setPrintingLabels(true);
@@ -1489,6 +1502,17 @@ export function FboSupplyPacking({
                   >
                     {newCargoMode ? 'Отмена' : 'Новое грузоместо'}
                   </Button>
+                  {isYm ? (
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      disabled={scanLoading || printingLabels}
+                      onClick={handlePrintYmLabels}
+                      title="Скачать ярлыки грузомест из Маркета и отправить на печать"
+                    >
+                      {printingLabels ? 'Печать…' : 'Печать ярлыков'}
+                    </Button>
+                  ) : null}
                 </div>
                 <CargoActionsMenu
                   isOzon={isOzon}
@@ -1512,7 +1536,9 @@ export function FboSupplyPacking({
             </div>
             {cargoUnits.length === 0 ? (
               <p className="text-muted">
-                Пока нет грузомест — отсканируйте штрихкод коробки или нажмите «Новое грузоместо».
+                {isYm
+                  ? 'Пока нет грузомест — сначала напечатайте ярлыки Маркета, затем отсканируйте штрихкод коробки.'
+                  : 'Пока нет грузомест — отсканируйте штрихкод коробки или нажмите «Новое грузоместо».'}
               </p>
             ) : visibleCargoUnits.length === 0 ? (
               <p className="text-muted">Нет грузомест с этим товаром.</p>
@@ -1524,6 +1550,7 @@ export function FboSupplyPacking({
               marketplace={marketplace}
               isOzon={isOzon}
               isWb={isWb}
+              isYm={isYm}
               scanLoading={scanLoading}
               printingLabels={printingLabels}
               productScanDisabled={scanLoading || labelPrinting}
@@ -1532,6 +1559,7 @@ export function FboSupplyPacking({
               onSelectCargo={handleSelectCargo}
               onPackingChange={handlePackingChange}
               onPrintLabels={handlePrintCargoLabels}
+              onPrintYmLabels={handlePrintYmLabels}
               onDeleteCargo={handleDeleteCargo}
               onRemoveProduct={() => setRemoveModalOpen(true)}
               productSearchQuery={itemSearchQuery}
@@ -1692,7 +1720,7 @@ export function FboSupplyPacking({
                         {' '}
                         Ярлыки грузомест Маркет создаёт только в кабинете: страница поставки →{' '}
                         <strong>«Ярлыки для грузомест»</strong> → «Создать» (не позже чем за 3 ч до поставки). Затем
-                        нажмите <strong>«Ярлыки Маркета»</strong>, чтобы распечатать их отсюда.
+                        нажмите <strong>«Печать ярлыков»</strong>, чтобы распечатать их отсюда.
                       </>
                     ) : null}
                   </>
@@ -1709,6 +1737,17 @@ export function FboSupplyPacking({
                 >
                   {newCargoMode ? 'Отмена' : 'Новое грузоместо'}
                 </Button>
+                {isYm ? (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    disabled={scanLoading || printingLabels}
+                    onClick={handlePrintYmLabels}
+                    title="Скачать ярлыки грузомест из Маркета и отправить на печать"
+                  >
+                    {printingLabels ? 'Печать…' : 'Печать ярлыков'}
+                  </Button>
+                ) : null}
               </div>
               <CargoActionsMenu
                 isOzon={isOzon}
@@ -1740,7 +1779,9 @@ export function FboSupplyPacking({
             <p className="text-muted">
               {isOzon
                 ? 'Пока нет грузомест — нажмите «Новое грузоместо» и отсканируйте коробку.'
-                : 'Пока нет грузомест — отсканируйте штрихкод коробки или нажмите «Новое грузоместо».'}
+                : isYm
+                  ? 'Пока нет грузомест — сначала напечатайте ярлыки Маркета, затем отсканируйте штрихкод коробки.'
+                  : 'Пока нет грузомест — отсканируйте штрихкод коробки или нажмите «Новое грузоместо».'}
             </p>
           ) : visibleCargoUnits.length === 0 ? (
             <p className="text-muted">Нет грузомест с этим товаром.</p>
@@ -1752,6 +1793,7 @@ export function FboSupplyPacking({
               marketplace={marketplace}
               isOzon={isOzon}
               isWb={isWb}
+              isYm={isYm}
               scanLoading={scanLoading}
               printingLabels={printingLabels}
               productScanDisabled={scanLoading || labelPrinting}
@@ -1760,6 +1802,7 @@ export function FboSupplyPacking({
               onSelectCargo={handleSelectCargo}
               onPackingChange={handlePackingChange}
               onPrintLabels={handlePrintCargoLabels}
+              onPrintYmLabels={handlePrintYmLabels}
               onDeleteCargo={handleDeleteCargo}
               onRemoveProduct={() => setRemoveModalOpen(true)}
               productSearchQuery={itemSearchQuery}

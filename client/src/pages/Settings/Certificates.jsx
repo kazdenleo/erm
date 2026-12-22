@@ -15,6 +15,7 @@ import { CertificateBindingReport } from './CertificateBindingReport';
 import './Certificates.css';
 
 import { appConfirm, appNotify } from '../../utils/uiFeedback.js';
+import { PageHeading } from '../../components/layout/PageHeading/PageHeading.jsx';
 
 const DOC_TYPE_LABELS = {
   certificate: 'Сертификат соответствия',
@@ -977,7 +978,7 @@ export function Certificates() {
 
   return (
     <div className="certificates-page card">
-      <h1 className="title">Сертификаты</h1>
+      <PageHeading iconClass="pe-7s-portfolio">Сертификаты</PageHeading>
       <p className="subtitle">
         Документы соответствия с привязкой к конкретным товарам.
         Кнопки Ozon / ЯМ создают документ в кабинете маркетплейса и привязывают выбранные товары.

@@ -350,6 +350,7 @@ class ProcurementForecastService {
         p.id AS product_id,
         p.name AS product_name,
         p.sku AS product_sku,
+        p.cost,
         p.supplier_id,
         s.name AS supplier_name,
         COALESCE(p.user_category_id, p.category_id) AS category_id,
@@ -428,10 +429,16 @@ class ProcurementForecastService {
       // Запас % увеличивает потребность относительно темпа продаж (не обязательно).
       const projectedNeed = Math.ceil(dailyRate * procDays * bufferFactor);
       const toPurchase = Math.max(0, projectedNeed - available - incoming - onHandInKits);
+      const costRaw = row.cost != null && row.cost !== '' ? Number(row.cost) : null;
+      const cost = costRaw != null && Number.isFinite(costRaw) ? costRaw : null;
+      const lineCostTotal =
+        cost != null && toPurchase > 0 ? Math.round(toPurchase * cost * 100) / 100 : null;
       return {
         productId,
         productName: row.product_name || '',
         productSku: row.product_sku || '',
+        cost,
+        lineCostTotal,
         supplierId: row.supplier_id != null ? Number(row.supplier_id) : null,
         supplierName: row.supplier_name || '',
         categoryId: row.category_id != null ? Number(row.category_id) : null,
@@ -466,6 +473,8 @@ class ProcurementForecastService {
         acc.onHandInKits += row.onHandInKits;
         acc.toPurchase += row.toPurchase;
         if (row.toPurchase > 0) acc.linesToPurchase += 1;
+        if (row.lineCostTotal != null) acc.costSum += row.lineCostTotal;
+        else if (row.toPurchase > 0) acc.linesWithoutCost += 1;
         return acc;
       },
       {
@@ -477,8 +486,11 @@ class ProcurementForecastService {
         onHandInKits: 0,
         toPurchase: 0,
         linesToPurchase: 0,
+        costSum: 0,
+        linesWithoutCost: 0,
       }
     );
+    summary.costSum = Math.round(summary.costSum * 100) / 100;
 
     return {
       organizationId: orgId,

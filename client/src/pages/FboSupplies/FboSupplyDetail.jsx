@@ -28,6 +28,7 @@ import {
   hasPackingDiscrepancy,
 } from '../../constants/fboSupplyStatuses';
 import { FboSupplyPacking } from './FboSupplyPacking.jsx';
+import { PageHeading } from '../../components/layout/PageHeading/PageHeading.jsx';
 import { FboSupplyCollect } from './FboSupplyCollect.jsx';
 import { FboSupplyExpress } from './FboSupplyExpress.jsx';
 import { FboSupplyReturn } from './FboSupplyReturn.jsx';
@@ -929,12 +930,17 @@ export function FboSupplyDetail() {
 
   return (
     <div className="fbo-supplies-page">
-      <div className="fbo-supplies-toolbar">
+      <div className="fbo-supplies-toolbar fbo-supply-detail-toolbar">
         <Button variant="secondary" size="small" onClick={() => navigate('/stock-levels/fbo-supplies')}>
           ← К списку
         </Button>
-        <h2 style={{ margin: 0, flex: 1, display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-          <span>
+        <div className="fbo-supply-detail-title">
+          <PageHeading
+            as="h2"
+            className=""
+            iconClass="pe-7s-box2"
+            style={{ margin: 0, fontSize: 20 }}
+          >
             {supply.externalShipmentNumber
               ? `Поставка FBO · ${supply.externalShipmentNumber}`
               : `Поставка FBO № ${supply.id}`}
@@ -948,7 +954,7 @@ export function FboSupplyDetail() {
                 {` · ${String(supply.placementCluster).trim()}`}
               </span>
             ) : null}
-          </span>
+          </PageHeading>
           <FboSupplyStatusSelect
             status={supply.status}
             lastCollectAt={supply.lastCollectAt ?? supply.last_collect_at}
@@ -958,7 +964,7 @@ export function FboSupplyDetail() {
             onChange={handleStatusChange}
             title="Нажмите, чтобы сменить статус"
           />
-        </h2>
+        </div>
         {activeTab === 'info' ? (
         <Button
           variant="secondary"

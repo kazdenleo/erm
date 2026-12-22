@@ -551,6 +551,10 @@ export const fboSuppliesApi = {
     cargoIds,
     { refresh = false, kind = 'box', marketplace, printHelperUrl } = {}
   ) => {
+    const mp = String(marketplace || '').trim().toLowerCase();
+    if (mp === 'ym' || mp === 'yandex' || mp === 'yandex_market') {
+      return fboSuppliesApi.printYmCargoLabels(id, { printHelperUrl });
+    }
     const ids = [...new Set((cargoIds || []).map((x) => String(x).trim()).filter(Boolean))];
     let printKind = String(kind || 'box').trim();
     if (printKind === 'box') {
@@ -605,7 +609,7 @@ export const fboSuppliesApi = {
       kind: 'box_ym',
       filename: `ym-cargo-labels-${id}.pdf`,
       printHelperUrl,
-      orderId: `ym-cargo-${id}`,
+      orderId: `ym-cargo-${id}-${Date.now().toString(36)}`.slice(0, 78),
     });
   },
 

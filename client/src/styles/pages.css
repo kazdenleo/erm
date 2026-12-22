@@ -50,6 +50,33 @@
   border-radius: 1px;
 }
 
+.page-heading {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.page-heading-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.125rem;
+  min-width: 2.125rem;
+  height: 2.125rem;
+  font-size: 1.5rem;
+  line-height: 1;
+  color: var(--brand, #1faa6e);
+  flex-shrink: 0;
+}
+
+.page-heading__text {
+  min-width: 0;
+}
+
+.title.page-heading::after {
+  left: 2.6rem;
+}
+
 /* Подзаголовок */
 .subtitle {
   margin: 0 0 20px;

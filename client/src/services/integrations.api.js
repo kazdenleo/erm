@@ -285,7 +285,10 @@ export const integrationsApi = {
     if (params.organizationId != null && String(params.organizationId).trim() !== '') {
       q.set('organizationId', String(params.organizationId).trim());
     }
-    const response = await api.get(`/integrations/marketplaces/ozon/product-info?${q.toString()}`);
+    const response = await api.get(`/integrations/marketplaces/ozon/product-info?${q.toString()}`, {
+      skipErrorToast: params.skipErrorToast === true,
+      silentConsole: params.skipErrorToast === true,
+    });
     return response.data?.data ?? response.data;
   },
 

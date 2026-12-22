@@ -31,6 +31,7 @@ import {
 import './Attributes.css';
 
 import { appConfirm, appNotify } from '../../utils/uiFeedback.js';
+import { PageHeading } from '../../components/layout/PageHeading/PageHeading.jsx';
 
 const TYPE_LABELS = {
   text: 'Текст',
@@ -458,7 +459,7 @@ export function Attributes() {
 
   return (
     <div className="attributes-page card">
-      <h1 className="title">Атрибуты</h1>
+      <PageHeading iconClass="pe-7s-ticket">Атрибуты</PageHeading>
       <p className="subtitle">
         «По умолчанию» — поля карточки (Название, Описание, цены и т.д.): тип, связанные поля и сопоставление
         с характеристиками OZ / WB / ЯМ на все категории или на выбранные.

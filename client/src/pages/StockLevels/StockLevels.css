@@ -21,6 +21,21 @@
   margin: 0 0 16px;
 }
 
+.stock-levels-filters--stacked {
+  flex-direction: column;
+  align-items: stretch;
+  flex-wrap: nowrap;
+  overflow: visible;
+  gap: 10px;
+}
+
+.stock-levels-filters-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+}
+
 .stock-levels-filters-toggles {
   display: inline-flex;
   align-items: center;
@@ -29,6 +44,13 @@
   margin-left: 2px;
   padding-left: 12px;
   border-left: 1px solid rgba(0, 0, 0, 0.1);
+}
+
+.stock-levels-filters--stacked .stock-levels-filters-toggles {
+  margin-left: 0;
+  padding-left: 12px;
+  border-left: 1px solid rgba(0, 0, 0, 0.1);
+  flex-wrap: wrap;
 }
 
 .stock-levels-list-pager {

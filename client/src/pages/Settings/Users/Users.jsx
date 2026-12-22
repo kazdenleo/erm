@@ -22,6 +22,7 @@ import {
 import './Users.css';
 
 import { appConfirm, appNotify } from '../../../utils/uiFeedback.js';
+import { PageHeading } from '../../../components/layout/PageHeading/PageHeading.jsx';
 
 const TABS = [
   { id: 'list', label: 'Список' },
@@ -249,7 +250,7 @@ export function SettingsUsers() {
   if (!canManage) {
     return (
       <div className="card">
-        <h1 className="title">Пользователи</h1>
+        <PageHeading iconClass="pe-7s-users">Пользователи</PageHeading>
         <p>Управление пользователями и ролями доступно только администратору аккаунта.</p>
       </div>
     );
@@ -279,7 +280,7 @@ export function SettingsUsers() {
 
   return (
     <div className="card settings-users-page" data-tour="page-users">
-      <h1 className="title">Пользователи</h1>
+      <PageHeading iconClass="pe-7s-users">Пользователи</PageHeading>
 
       <nav className="settings-users-tabs" aria-label="Разделы пользователей">
         {TABS.map(({ id, label }) => (

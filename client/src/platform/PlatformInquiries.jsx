@@ -9,6 +9,7 @@ import { Button } from '../components/common/Button/Button';
 import { Modal } from '../components/common/Modal/Modal';
 import { notifyFeedBadgesChanged } from '../hooks/useFeedBadges.js';
 import './platform.css';
+import { PageHeading } from '../components/layout/PageHeading/PageHeading.jsx';
 
 const STATUS_OPTIONS = [
   { value: 'new', label: 'Новый' },
@@ -165,7 +166,7 @@ export function PlatformInquiries() {
 
   return (
     <div className="platform-page card">
-      <h1 className="title">Обращения</h1>
+      <PageHeading iconClass="pe-7s-comment">Обращения</PageHeading>
       <p className="platform-muted" style={{ marginBottom: '1rem' }}>
         Вопросы и идеи пользователей по аккаунтам. Можно ответить в карточке обращения и сменить статус.
       </p>
