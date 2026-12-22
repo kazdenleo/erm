@@ -83,13 +83,25 @@ async function findCargoUnitByBarcode(supplyId, barcode) {
   const code = normalizeBarcode(barcode);
   if (!code) return null;
 
-  const exact = await query(
-    `SELECT id, fbo_supply_id, barcode, cargo_kind, returned_at, created_at
-     FROM fbo_supply_cargo_units
-     WHERE fbo_supply_id = $1 AND barcode = $2
-     LIMIT 1`,
-    [supplyId, code]
-  );
+  let exact;
+  try {
+    exact = await query(
+      `SELECT id, fbo_supply_id, barcode, cargo_kind, returned_at, created_at
+       FROM fbo_supply_cargo_units
+       WHERE fbo_supply_id = $1 AND (barcode = $2 OR ym_marketplace_barcode = $2)
+       LIMIT 1`,
+      [supplyId, code]
+    );
+  } catch (err) {
+    if (!/ym_marketplace_barcode/i.test(String(err?.message || ''))) throw err;
+    exact = await query(
+      `SELECT id, fbo_supply_id, barcode, cargo_kind, returned_at, created_at
+       FROM fbo_supply_cargo_units
+       WHERE fbo_supply_id = $1 AND barcode = $2
+       LIMIT 1`,
+      [supplyId, code]
+    );
+  }
   if (exact.rows?.[0]) return exact.rows[0];
 
   const boxNo = isWbCargoQrPayload(code) ? decodeWbCargoBoxNumber(code) : code;

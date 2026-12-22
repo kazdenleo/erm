@@ -17,8 +17,10 @@ import fboPurchaseCalcSessionService from '../services/fboPurchaseCalcSession.se
 import fboSuppliesSubmitService from '../services/fboSuppliesSubmit.service.js';
 import fboSuppliesOzonCargoesService from '../services/fboSuppliesOzonCargoes.service.js';
 import fboWbCargoLabelsService from '../services/fboWbCargoLabels.service.js';
+import ymInternalCargoLabelsService from '../services/ymInternalCargoLabels.service.js';
 import {
   buildYmThermalCargoLabelPages,
+  findYmCargoLabelPageIndex,
   mergeYmThermalCargoLabelPages,
 } from '../services/ymCargoLabelsPrint.service.js';
 import fboSuppliesMarketplaceContentService from '../services/fboSuppliesMarketplaceContent.service.js';
@@ -1198,6 +1200,81 @@ class FboSuppliesController {
     }
   }
 
+  async syncYmCargoUnits(req, res, next) {
+    try {
+      const { id } = req.params;
+      const tid = resolveFboProfileId(req);
+      if (tid === TENANT_LIST_EMPTY || tid == null) {
+        return res.status(403).json({
+          ok: false,
+          message: 'Действие доступно только пользователям с привязкой к аккаунту (профилю)',
+        });
+      }
+      const data = await fboSuppliesPackingService.syncYmCargoUnits(id, { profileId: tid });
+      return res.status(200).json({ ok: true, data });
+    } catch (e) {
+      if (e.statusCode === 400 || e.statusCode === 404 || e.statusCode === 502) {
+        return res.status(e.statusCode).json({
+          ok: false,
+          message: e.message,
+          code: e.code || undefined,
+        });
+      }
+      next(e);
+    }
+  }
+
+  async createYmInternalCargoUnit(req, res, next) {
+    try {
+      const { id } = req.params;
+      const tid = resolveFboProfileId(req);
+      if (tid === TENANT_LIST_EMPTY || tid == null) {
+        return res.status(403).json({
+          ok: false,
+          message: 'Действие доступно только пользователям с привязкой к аккаунту (профилю)',
+        });
+      }
+      const data = await fboSuppliesPackingService.createYmInternalCargoUnit(id, { profileId: tid });
+      return res.status(200).json({ ok: true, data });
+    } catch (e) {
+      if (e.statusCode === 400 || e.statusCode === 404) {
+        return res.status(e.statusCode).json({
+          ok: false,
+          message: e.message,
+          code: e.code || undefined,
+        });
+      }
+      next(e);
+    }
+  }
+
+  async downloadYmInternalCargoLabels(req, res, next) {
+    try {
+      const { id } = req.params;
+      const tid = resolveFboProfileId(req);
+      if (tid === TENANT_LIST_EMPTY || tid == null) {
+        return res.status(403).json({ ok: false, message: 'Этикетки недоступны без привязки к аккаунту' });
+      }
+      const raw = req.query?.cargoIds ?? req.query?.cargo_ids ?? req.query?.barcode ?? '';
+      const cargoIds = String(raw)
+        .split(/[,;\s]+/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const { buffer } = await ymInternalCargoLabelsService.buildCargoLabelsPdf(id, cargoIds, {
+        profileId: tid,
+      });
+      res.setHeader('Cache-Control', 'no-store');
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('Content-Disposition', `inline; filename="ym_internal_cargo_labels_${id}.pdf"`);
+      return res.send(buffer);
+    } catch (e) {
+      if (e.statusCode === 400 || e.statusCode === 404) {
+        return res.status(e.statusCode).json({ ok: false, message: e.message, code: e.code });
+      }
+      next(e);
+    }
+  }
+
   async createOzonTransportCargoes(req, res, next) {
     try {
       const { id } = req.params;
@@ -1343,23 +1420,35 @@ class FboSuppliesController {
       });
       logPackingAction(req, id, 'labels_print');
       const thermal = String(req.query?.thermal || '') === '1';
+      const rawBarcode = String(req.query?.barcode || '').trim();
       let out = buffer;
       let pageCount = null;
-      if (thermal) {
+      if (thermal || rawBarcode) {
         const pages = await buildYmThermalCargoLabelPages(buffer);
         pageCount = pages.length;
-        const rawPage = req.query?.page;
-        if (rawPage != null && String(rawPage).trim() !== '') {
-          const pageIndex = Number(rawPage);
-          if (!Number.isInteger(pageIndex) || pageIndex < 0 || pageIndex >= pages.length) {
-            return res.status(400).json({
+        if (rawBarcode) {
+          const pageIndex = findYmCargoLabelPageIndex(buffer, rawBarcode);
+          if (pageIndex >= pages.length) {
+            return res.status(502).json({
               ok: false,
-              message: 'Нет такой страницы ярлыка грузоместа',
+              message: 'Число ярлыков Маркета не совпало со штрихкодами грузомест',
             });
           }
           out = pages[pageIndex];
         } else {
-          out = await mergeYmThermalCargoLabelPages(pages);
+          const rawPage = req.query?.page;
+          if (rawPage != null && String(rawPage).trim() !== '') {
+            const pageIndex = Number(rawPage);
+            if (!Number.isInteger(pageIndex) || pageIndex < 0 || pageIndex >= pages.length) {
+              return res.status(400).json({
+                ok: false,
+                message: 'Нет такой страницы ярлыка грузоместа',
+              });
+            }
+            out = pages[pageIndex];
+          } else {
+            out = await mergeYmThermalCargoLabelPages(pages);
+          }
         }
       }
       res.setHeader('Cache-Control', 'no-store');

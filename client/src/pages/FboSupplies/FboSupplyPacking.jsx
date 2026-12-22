@@ -96,6 +96,7 @@ function CargoActionsMenu({
   scanLoading,
   creatingOnOzon,
   syncingFromOzon,
+  syncingYmCargoes,
   printingLabels,
   hasCargo,
   ozonCreateCount,
@@ -104,12 +105,13 @@ function CargoActionsMenu({
   onOzonCreatePrintChange,
   onCreateOnOzon,
   onSyncFromOzon,
+  onCreateYmCargo,
+  onSyncYmCargoes,
   onPrintLabels,
-  onPrintYmLabels,
 }) {
   const rootRef = useRef(null);
   const [open, setOpen] = useState(false);
-  const busy = Boolean(creatingOnOzon) || syncingFromOzon || printingLabels;
+  const busy = Boolean(creatingOnOzon) || syncingFromOzon || syncingYmCargoes || printingLabels;
 
   useEffect(() => {
     if (!open) return undefined;
@@ -134,7 +136,7 @@ function CargoActionsMenu({
 
   const label = creatingOnOzon
     ? 'Ozon…'
-    : syncingFromOzon
+    : syncingFromOzon || syncingYmCargoes
       ? 'Загрузка…'
       : printingLabels
         ? 'Печать…'
@@ -232,16 +234,28 @@ function CargoActionsMenu({
             </button>
           ) : null}
           {isYm ? (
-            <button
-              type="button"
-              role="menuitem"
-              className="fbo-cargo-menu__item"
-              disabled={scanLoading || printingLabels}
-              title="Скачать ярлыки грузомест, созданные в кабинете Маркета, и отправить на печать"
-              onClick={() => run(onPrintYmLabels)}
-            >
-              Печать ярлыков
-            </button>
+            <>
+              <button
+                type="button"
+                role="menuitem"
+                className="fbo-cargo-menu__item"
+                disabled={itemDisabled}
+                title="Создать внутреннее грузоместо с номером поставки, городом и номером короба"
+                onClick={() => run(onCreateYmCargo)}
+              >
+                Создать грузоместо
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                className="fbo-cargo-menu__item"
+                disabled={itemDisabled}
+                title="Привязать ярлыки Маркета к уже собранным коробам"
+                onClick={() => run(onSyncYmCargoes)}
+              >
+                Загрузить ярлыки Маркета
+              </button>
+            </>
           ) : null}
         </div>
       ) : null}
@@ -327,6 +341,7 @@ function FboCargoUnitList({
   marketplace,
   isOzon,
   isWb,
+  isYm,
   scanLoading,
   printingLabels,
   productScanDisabled = false,
@@ -369,7 +384,7 @@ function FboCargoUnitList({
                 }
               }}
             >
-              {(isOzon || isWb) && cargo.barcode ? (
+              {(isOzon || isWb || isYm) && cargo.barcode ? (
                 <Button
                   variant="secondary"
                   size="small"
@@ -383,7 +398,12 @@ function FboCargoUnitList({
                 </Button>
               ) : null}
               <div className="fbo-cargo-card__title">
-                <strong title={cargo.barcode}>{formatCargoBarcodeLabel(cargo.barcode)}</strong>
+                <strong title={cargo.barcode}>{cargo.displayLabel || formatCargoBarcodeLabel(cargo.barcode)}</strong>
+                {cargo.ymMarketplaceBarcode ? (
+                  <span className="badge bg-secondary" title="Ярлык Маркета">
+                    {cargo.ymMarketplaceBarcode}
+                  </span>
+                ) : null}
                 {cargo.transportCargoBarcode ? (
                   <span className="badge bg-secondary" title="Привязан к транспортному грузоместу">
                     ТГМ {cargo.transportCargoBarcode}
@@ -636,6 +656,7 @@ export function FboSupplyPacking({
   const [ozonCreateCount, setOzonCreateCount] = useState('1');
   const [ozonCreatePrint, setOzonCreatePrint] = useState(true);
   const [syncingFromOzon, setSyncingFromOzon] = useState(false);
+  const [syncingYmCargoes, setSyncingYmCargoes] = useState(false);
   const [printingLabels, setPrintingLabels] = useState(false);
   const [newCargoMode, setNewCargoMode] = useState(false);
   const [weightWarning, setWeightWarning] = useState(null);
@@ -1115,6 +1136,10 @@ export function FboSupplyPacking({
 
   const handleNewCargoMode = () => {
     setScanError(null);
+    if (marketplace === 'ym' || marketplace === 'yandex') {
+      handleCreateYmCargo();
+      return;
+    }
     if (newCargoMode) {
       setNewCargoMode(false);
       setScanMsg(null);
@@ -1221,10 +1246,6 @@ export function FboSupplyPacking({
 
   const handlePrintCargoLabels = async (cargoIds, e) => {
     e?.stopPropagation?.();
-    if (marketplace === 'ym' || marketplace === 'yandex') {
-      await handlePrintYmLabels();
-      return;
-    }
     const ids = (cargoIds || []).filter(Boolean);
     if (!ids.length) return;
     setPrintingLabels(true);
@@ -1232,7 +1253,11 @@ export function FboSupplyPacking({
     const waitingMsg =
       marketplace === 'wb'
         ? `Печатаем QR-этикетки (${ids.length})…`
-        : `Печатаем этикетки (${ids.length})…`;
+        : marketplace === 'ym' || marketplace === 'yandex'
+          ? ids.length === 1
+            ? 'Печатаем ярлык грузоместа…'
+            : `Печатаем ярлыки грузомест (${ids.length})…`
+          : `Печатаем этикетки (${ids.length})…`;
     setScanMsg(waitingMsg);
     try {
       const boxes = [];
@@ -1246,7 +1271,30 @@ export function FboSupplyPacking({
       }
       // Короба и паллеты — параллельно (разные принтеры), иначе ждать Ozon дважды подряд.
       const boxKind = fboBoxPrintKind(marketplace);
-      if (!boxes.length && !pallets.length) {
+      if (marketplace === 'ym' || marketplace === 'yandex') {
+        const official = [];
+        const internal = [];
+        for (const id of ids) {
+          const unit = cargoUnits.find(
+            (c) =>
+              String(c.id) === String(id) ||
+              String(c.barcode) === String(id) ||
+              String(c.ymMarketplaceBarcode) === String(id)
+          );
+          if (unit?.ymMarketplaceBarcode) official.push(unit.ymMarketplaceBarcode);
+          else if (unit?.ymInternalBoxNo) internal.push(unit.barcode);
+          else official.push(id);
+        }
+        if (internal.length) {
+          await fboSuppliesApi.printYmInternalCargoLabels(supplyId, internal, { printHelperUrl });
+        }
+        if (official.length) {
+          await fboSuppliesApi.printYmCargoLabels(supplyId, {
+            cargoIds: official,
+            printHelperUrl,
+          });
+        }
+      } else if (!boxes.length && !pallets.length) {
         await fboSuppliesApi.printCargoLabels(supplyId, ids, {
           kind: resolveCargoPrintKind(cargoUnits, ids, marketplace),
           marketplace,
@@ -1270,7 +1318,16 @@ export function FboSupplyPacking({
             : null,
         ]);
       }
-      setScanMsg(`Этикетки отправлены: ${ids.map((id) => formatCargoBarcodeLabel(id)).join(', ')}`);
+      setScanMsg(
+        marketplace === 'ym' || marketplace === 'yandex'
+          ? ids.length === 1
+            ? `Этикетка грузоместа отправлена: ${
+                cargoUnits.find((c) => String(c.barcode) === String(ids[0]))?.displayLabel ||
+                formatCargoBarcodeLabel(ids[0])
+              }`
+            : `Этикетки грузомест отправлены: ${ids.length}`
+          : `Этикетки отправлены: ${ids.map((id) => formatCargoBarcodeLabel(id)).join(', ')}`
+      );
     } catch (e) {
       setScanError(e.message || e.response?.data?.message || 'Не удалось получить этикетки');
     } finally {
@@ -1287,26 +1344,68 @@ export function FboSupplyPacking({
     await handlePrintCargoLabels(ids);
   };
 
-  const handlePrintYmLabels = async () => {
-    setPrintingLabels(true);
+  const handleCreateYmCargo = async () => {
+    setScanLoading(true);
     setScanError(null);
     setScanMsg(null);
     try {
-      const res = await fboSuppliesApi.printYmCargoLabels(supplyId, { printHelperUrl });
-      const printedCount = Number(res?.count) || 0;
-      setScanMsg(
-        res?.via === 'helper'
-          ? printedCount > 0
-            ? `Ярлыки грузомест Маркета отправлены на принтер: ${printedCount}.`
-            : 'Ярлыки грузомест Маркета отправлены на принтер.'
-          : res?.opened === false
-            ? 'Ярлыки грузомест Маркета скачаны файлом PDF.'
-            : 'Ярлыки грузомест Маркета отправлены на печать.'
-      );
-    } catch (err) {
-      setScanError(err.message || 'Не удалось получить ярлыки грузомест из Маркета');
+      const data = await fboSuppliesApi.createYmInternalCargoUnit(supplyId);
+      if (data?.packing) {
+        onPackingChange(data.packing, {
+          supplyStatus: data.supplyStatus,
+          packingAllMatch: data.packingAllMatch,
+          statusReverted: data.statusReverted,
+          lastPackAt: data.lastPackAt ?? null,
+        });
+      }
+      if (data?.activeCargoUnitId) {
+        setActiveCargoUnitId(data.activeCargoUnitId);
+        pendingProductFocusRef.current = true;
+      }
+      setNewCargoMode(false);
+      const createdMsg = data?.message || 'Грузоместо создано';
+      setScanMsg(createdMsg);
+      playEventSound(SOUND_EVENTS.scan_ok);
+      const barcode = data?.cargoUnit?.barcode;
+      if (barcode) {
+        setPrintingLabels(true);
+        try {
+          await fboSuppliesApi.printYmInternalCargoLabels(supplyId, [barcode], { printHelperUrl });
+          setScanMsg(`${createdMsg}. Внутренняя этикетка отправлена на печать.`);
+        } catch (pe) {
+          setScanError(
+            `Грузоместо создано, но этикетка не напечатана: ${pe.message || 'ошибка'}. Напечатайте её с карточки.`
+          );
+        } finally {
+          setPrintingLabels(false);
+        }
+      }
+    } catch (e) {
+      playEventSound(SOUND_EVENTS.scan_error);
+      setScanError(e.response?.data?.message || e.message || 'Не удалось создать грузоместо');
     } finally {
-      setPrintingLabels(false);
+      setScanLoading(false);
+    }
+  };
+
+  const handleSyncYmCargoes = async () => {
+    setSyncingYmCargoes(true);
+    setScanError(null);
+    setScanMsg(null);
+    try {
+      const data = await fboSuppliesApi.syncYmCargoUnits(supplyId);
+      if (data?.packing) {
+        onPackingChange(data.packing);
+        const lastNew = (data.created || []).filter((c) => !c.existed).pop();
+        if (lastNew?.cargoUnitId) setActiveCargoUnitId(lastNew.cargoUnitId);
+      }
+      setScanMsg(data?.message || 'Грузоместа загружены из Маркета');
+      playEventSound(SOUND_EVENTS.scan_ok);
+    } catch (e) {
+      playEventSound(SOUND_EVENTS.scan_error);
+      setScanError(e.response?.data?.message || e.message || 'Не удалось загрузить грузоместа из Маркета');
+    } finally {
+      setSyncingYmCargoes(false);
     }
   };
 
@@ -1492,7 +1591,11 @@ export function FboSupplyPacking({
                     variant={newCargoMode ? 'primary' : 'secondary'}
                     disabled={scanLoading || creatingOnOzon}
                     onClick={handleNewCargoMode}
-                    title="Добавить или переключить грузоместо по скану коробки"
+                    title={
+                      isYm
+                        ? 'Создать внутреннее грузоместо и напечатать этикетку'
+                        : 'Добавить или переключить грузоместо по скану коробки'
+                    }
                   >
                     {newCargoMode ? 'Отмена' : 'Новое грузоместо'}
                   </Button>
@@ -1504,6 +1607,7 @@ export function FboSupplyPacking({
                   scanLoading={scanLoading}
                   creatingOnOzon={creatingOnOzon}
                   syncingFromOzon={syncingFromOzon}
+                  syncingYmCargoes={syncingYmCargoes}
                   printingLabels={printingLabels}
                   hasCargo={cargoUnits.length > 0}
                   ozonCreateCount={ozonCreateCount}
@@ -1512,15 +1616,16 @@ export function FboSupplyPacking({
                   onOzonCreatePrintChange={setOzonCreatePrint}
                   onCreateOnOzon={handleCreateOnOzon}
                   onSyncFromOzon={handleSyncFromOzon}
+                  onCreateYmCargo={handleCreateYmCargo}
+                  onSyncYmCargoes={handleSyncYmCargoes}
                   onPrintLabels={handlePrintAllCargoLabels}
-                  onPrintYmLabels={handlePrintYmLabels}
                 />
               </BarcodeScanField>
             </div>
             {cargoUnits.length === 0 ? (
               <p className="text-muted">
                 {isYm
-                  ? 'Пока нет грузомест — сначала напечатайте ярлыки Маркета, затем отсканируйте штрихкод коробки.'
+                  ? 'Пока нет грузомест — нажмите «Новое грузоместо». На стикере 57×40 будут номер поставки, город, короб и ШК грузоместа.'
                   : 'Пока нет грузомест — отсканируйте штрихкод коробки или нажмите «Новое грузоместо».'}
               </p>
             ) : visibleCargoUnits.length === 0 ? (
@@ -1533,6 +1638,7 @@ export function FboSupplyPacking({
               marketplace={marketplace}
               isOzon={isOzon}
               isWb={isWb}
+              isYm={isYm}
               scanLoading={scanLoading}
               printingLabels={printingLabels}
               productScanDisabled={scanLoading || labelPrinting}
@@ -1686,8 +1792,17 @@ export function FboSupplyPacking({
               hint={
                 isOzon ? null : (
                   <>
-                    Сначала отсканируйте штрихкод <strong>коробки или паллеты</strong> — откроется грузоместо.
-                    Затем сканируйте <strong>товары из этой поставки</strong>
+                    {isYm ? (
+                      <>
+                        Сначала нажмите <strong>«Новое грузоместо»</strong> — программа создаст короб и напечатает
+                        внутреннюю этикетку. Затем сканируйте <strong>товары из этой поставки</strong>
+                      </>
+                    ) : (
+                      <>
+                        Сначала отсканируйте штрихкод <strong>коробки или паллеты</strong> — откроется грузоместо.
+                        Затем сканируйте <strong>товары из этой поставки</strong>
+                      </>
+                    )}
                     {chestnyZnakEnabled ? (
                       <>
                         {' '}
@@ -1695,13 +1810,15 @@ export function FboSupplyPacking({
                       </>
                     ) : null}{' '}
                     (+1 шт. за скан).
-                    Для следующей коробки нажмите <strong>«Новое грузоместо»</strong> и отсканируйте её штрихкод.
+                    Для следующей коробки нажмите <strong>«Новое грузоместо»</strong>
+                    {isYm ? '.' : ' и отсканируйте её штрихкод.'}
                     {isYm ? (
                       <>
                         {' '}
-                        Ярлыки грузомест Маркет создаёт только в кабинете: страница поставки →{' '}
-                        <strong>«Ярлыки для грузомест»</strong> → «Создать» (не позже чем за 3 ч до поставки). Затем
-                        откройте меню <strong>«Грузоместа»</strong> и нажмите <strong>«Печать ярлыков»</strong>, чтобы распечатать сразу все ярлыки этой поставки.
+                        На стикере 57×40 указаны номер поставки, город, короб и ШК грузоместа. Официальные ярлыки Маркет
+                        создаёт после упаковки: страница поставки → <strong>«Ярлыки для грузомест»</strong> → «Создать».
+                        Затем в меню <strong>«Грузоместа»</strong> нажмите <strong>«Загрузить ярлыки Маркета»</strong> и
+                        печатайте ярлык нужной коробки с её карточки.
                       </>
                     ) : null}
                   </>
@@ -1712,11 +1829,15 @@ export function FboSupplyPacking({
                 <Button
                   type="button"
                   variant={newCargoMode ? 'primary' : 'secondary'}
-                  disabled={scanLoading || creatingOnOzon}
-                  onClick={handleNewCargoMode}
-                  title="Добавить или переключить грузоместо по скану коробки"
-                >
-                  {newCargoMode ? 'Отмена' : 'Новое грузоместо'}
+                    disabled={scanLoading || creatingOnOzon}
+                    onClick={handleNewCargoMode}
+                    title={
+                      isYm
+                        ? 'Создать внутреннее грузоместо и напечатать этикетку'
+                        : 'Добавить или переключить грузоместо по скану коробки'
+                    }
+                  >
+                    {newCargoMode ? 'Отмена' : 'Новое грузоместо'}
                 </Button>
               </div>
               <CargoActionsMenu
@@ -1726,6 +1847,7 @@ export function FboSupplyPacking({
                 scanLoading={scanLoading}
                 creatingOnOzon={creatingOnOzon}
                 syncingFromOzon={syncingFromOzon}
+                syncingYmCargoes={syncingYmCargoes}
                 printingLabels={printingLabels}
                 hasCargo={cargoUnits.length > 0}
                 ozonCreateCount={ozonCreateCount}
@@ -1734,8 +1856,9 @@ export function FboSupplyPacking({
                 onOzonCreatePrintChange={setOzonCreatePrint}
                 onCreateOnOzon={handleCreateOnOzon}
                 onSyncFromOzon={handleSyncFromOzon}
+                onCreateYmCargo={handleCreateYmCargo}
+                onSyncYmCargoes={handleSyncYmCargoes}
                 onPrintLabels={handlePrintAllCargoLabels}
-                onPrintYmLabels={handlePrintYmLabels}
               />
             </BarcodeScanField>
           </div>
@@ -1750,7 +1873,7 @@ export function FboSupplyPacking({
               {isOzon
                 ? 'Пока нет грузомест — нажмите «Новое грузоместо» и отсканируйте коробку.'
                 : isYm
-                  ? 'Пока нет грузомест — сначала напечатайте ярлыки Маркета, затем отсканируйте штрихкод коробки.'
+                  ? 'Пока нет грузомест — нажмите «Новое грузоместо». На стикере 57×40 будут номер поставки, город, короб и ШК грузоместа.'
                   : 'Пока нет грузомест — отсканируйте штрихкод коробки или нажмите «Новое грузоместо».'}
             </p>
           ) : visibleCargoUnits.length === 0 ? (
@@ -1763,6 +1886,7 @@ export function FboSupplyPacking({
               marketplace={marketplace}
               isOzon={isOzon}
               isWb={isWb}
+              isYm={isYm}
               scanLoading={scanLoading}
               printingLabels={printingLabels}
               productScanDisabled={scanLoading || labelPrinting}

@@ -30,6 +30,15 @@ import {
 import { findProductIdByScanCode } from '../utils/scanProductLookup.js';
 import chestnyZnakOps from './chestnyZnakOps.service.js';
 import { formatCargoBarcodeLabel, normalizeWbCargoQrPayload } from '../utils/wbCargoQr.js';
+import fboSuppliesImportService from './fboSuppliesImport.service.js';
+import { extractYmCargoLabelBarcodes } from './ymCargoLabelsPrint.service.js';
+import {
+  formatYmInternalCargoLabel,
+  isYmInternalCargoBarcode,
+  nextYmInternalCargoBoxNo,
+  parseYmInternalCargoBoxNo,
+  ymInternalCargoBarcode,
+} from '../utils/ymInternalCargo.js';
 
 function normalizeBarcode(v) {
   const s = v != null ? String(v).trim() : '';
@@ -115,7 +124,8 @@ const SUPPLY_ITEM_SCAN_SELECT = `i.id, i.product_id, i.quantity, i.barcode, i.sk
 async function assertSupplyAccess(supplyId, profileId) {
   const pid = normalizeProfileId(profileId);
   const r = await query(
-    `SELECT id, profile_id, organization_id, marketplace, status, deduct_stock
+    `SELECT id, profile_id, organization_id, marketplace, status, deduct_stock,
+            external_shipment_number, placement_cluster, marketplace_warehouse_name
      FROM fbo_supplies
      WHERE id = $1 AND ($2::bigint IS NULL OR profile_id = $2)
      LIMIT 1`,
@@ -134,12 +144,20 @@ async function assertSupplyAccess(supplyId, profileId) {
     marketplace: row.marketplace,
     status: row.status,
     deductStock: row.deduct_stock,
+    externalShipmentNumber: row.external_shipment_number,
+    placementCluster: row.placement_cluster,
+    marketplaceWarehouseName: row.marketplace_warehouse_name,
   };
 }
 
 function isOzonSupply(supply) {
   const mp = supply?.marketplace != null ? String(supply.marketplace).trim().toLowerCase() : '';
   return mp !== 'wb' && mp !== 'ym' && mp !== 'yandex';
+}
+
+function isYmSupply(supply) {
+  const mp = supply?.marketplace != null ? String(supply.marketplace).trim().toLowerCase() : '';
+  return mp === 'ym' || mp === 'yandex' || mp.includes('yandex');
 }
 
 async function getCargoPlacementMixingKeys(cargoUnitId) {
@@ -410,19 +428,26 @@ function normalizeCargoKind(v) {
   return String(v || '').trim().toLowerCase() === 'pallet' ? 'pallet' : 'box';
 }
 
-function mapCargoRow(row) {
+function mapCargoRow(row, supply = null) {
   const kind = normalizeCargoKind(row.cargo_kind);
   const palletTareWeightKg =
     kind === 'pallet' && row.pallet_tare_weight_kg != null
       ? parsePalletTareWeightKg(row.pallet_tare_weight_kg)
       : null;
   const barcode = row.barcode != null ? String(row.barcode) : '';
+  const ymMarketplaceBarcode =
+    row.ym_marketplace_barcode != null ? String(row.ym_marketplace_barcode).trim() : '';
+  const displayLabel =
+    supply && isYmSupply(supply) ? formatYmInternalCargoLabel(supply, barcode) : null;
   return {
     id: row.id,
     fboSupplyId: row.fbo_supply_id,
     barcode,
     /** Читаемый номер короба WB; полный QR остаётся в barcode. */
-    barcodeLabel: formatCargoBarcodeLabel(barcode),
+    barcodeLabel: displayLabel || formatCargoBarcodeLabel(barcode),
+    displayLabel: displayLabel || null,
+    ymMarketplaceBarcode: ymMarketplaceBarcode || null,
+    ymInternalBoxNo: supply ? parseYmInternalCargoBoxNo(barcode, supply.id) : null,
     cargoKind: kind,
     palletTareWeightKg,
     transportCargoId: row.transport_cargo_id != null ? Number(row.transport_cargo_id) : null,
@@ -465,7 +490,7 @@ class FboSuppliesPackingService {
     let transportCargoes = [];
     try {
       cargoR = await query(
-        `SELECT c.id, c.fbo_supply_id, c.barcode, c.cargo_kind, c.pallet_tare_weight_kg, c.created_at,
+        `SELECT c.id, c.fbo_supply_id, c.barcode, c.ym_marketplace_barcode, c.cargo_kind, c.pallet_tare_weight_kg, c.created_at,
                 c.returned_at, c.transport_cargo_id, t.barcode AS transport_cargo_barcode
          FROM fbo_supply_cargo_units c
          LEFT JOIN fbo_supply_transport_cargoes t ON t.id = c.transport_cargo_id
@@ -494,7 +519,7 @@ class FboSuppliesPackingService {
     } catch (err) {
       // До миграций 230/251 колонки/таблицы может не быть.
       const msg = String(err?.message || '');
-      if (!/fbo_supply_transport_cargoes|transport_cargo_id|returned_at/i.test(msg)) {
+      if (!/fbo_supply_transport_cargoes|transport_cargo_id|returned_at|ym_marketplace_barcode/i.test(msg)) {
         throw err;
       }
       try {
@@ -571,7 +596,7 @@ class FboSuppliesPackingService {
     }
 
     const cargoUnits = (cargoR.rows || []).map((row) => {
-      const cargo = mapCargoRow(row);
+      const cargo = mapCargoRow(row, supply);
       const contents = contentsByCargo.get(row.id) || [];
       cargo.contents = contents;
       cargo.totalQuantity = contents.reduce((s, c) => s + c.quantity, 0);
@@ -698,14 +723,14 @@ class FboSuppliesPackingService {
        RETURNING id, fbo_supply_id, barcode, created_at`,
       [supplyId, code]
     );
-    const cargo = mapCargoRow(ins.rows[0]);
+    const cargo = mapCargoRow(ins.rows[0], supply);
     const packing = await this.getPackingState(supplyId, { profileId, supply, weightLimits });
     const switched = activeId != null && Number.isFinite(activeId) && activeId > 0;
     return {
       action: 'cargo_created',
       message: switched
-        ? `Новое грузоместо: ${formatCargoBarcodeLabel(cargo.barcode)}`
-        : `Добавлено грузоместо: ${formatCargoBarcodeLabel(cargo.barcode)}`,
+        ? `Новое грузоместо: ${cargo.barcodeLabel || formatCargoBarcodeLabel(cargo.barcode)}`
+        : `Добавлено грузоместо: ${cargo.barcodeLabel || formatCargoBarcodeLabel(cargo.barcode)}`,
       activeCargoUnitId: cargo.id,
       cargoUnit: cargo,
       packing,
@@ -727,13 +752,25 @@ class FboSuppliesPackingService {
     const ozonStrictCargo = isOzonSupply(supply);
     const activeId = activeCargoUnitId != null ? Number(activeCargoUnitId) : null;
 
-    const existingCargoR = await query(
-      `SELECT id, fbo_supply_id, barcode, created_at
-       FROM fbo_supply_cargo_units
-       WHERE fbo_supply_id = $1 AND barcode = $2
-       LIMIT 1`,
-      [supplyId, code]
-    );
+    let existingCargoR;
+    try {
+      existingCargoR = await query(
+        `SELECT id, fbo_supply_id, barcode, ym_marketplace_barcode, created_at
+         FROM fbo_supply_cargo_units
+         WHERE fbo_supply_id = $1 AND (barcode = $2 OR ym_marketplace_barcode = $2)
+         LIMIT 1`,
+        [supplyId, code]
+      );
+    } catch (err) {
+      if (!/ym_marketplace_barcode/i.test(String(err?.message || ''))) throw err;
+      existingCargoR = await query(
+        `SELECT id, fbo_supply_id, barcode, created_at
+         FROM fbo_supply_cargo_units
+         WHERE fbo_supply_id = $1 AND barcode = $2
+         LIMIT 1`,
+        [supplyId, code]
+      );
+    }
 
     // Если штрихкод есть и у ГМ, и у товара — при активном ГМ и режиме «товар»
     // упаковываем товар (иначе экспресс/упаковка вечно «переключают коробку»).
@@ -746,11 +783,11 @@ class FboSuppliesPackingService {
         }
       }
       if (existingCargoRow) {
-        const cargo = mapCargoRow(existingCargoRow);
+        const cargo = mapCargoRow(existingCargoRow, supply);
         const packing = await this.getPackingState(supplyId, packingCtx);
         return {
           action: 'cargo_selected',
-          message: `Грузоместо: ${formatCargoBarcodeLabel(cargo.barcode)}`,
+          message: `Грузоместо: ${cargo.barcodeLabel || formatCargoBarcodeLabel(cargo.barcode)}`,
           activeCargoUnitId: cargo.id,
           cargoUnit: cargo,
           packing,
@@ -793,7 +830,9 @@ class FboSuppliesPackingService {
         return this._createCargoUnit(supplyId, code, { profileId, activeId, ...packingCtx });
       }
       const err = new Error(
-        'Сначала добавьте грузоместо: нажмите «Новое грузоместо» и отсканируйте штрихкод коробки'
+        isYmSupply(supply)
+          ? 'Сначала создайте грузоместо: нажмите «Новое грузоместо»'
+          : 'Сначала добавьте грузоместо: нажмите «Новое грузоместо» и отсканируйте штрихкод коробки'
       );
       err.statusCode = 400;
       throw err;
@@ -935,11 +974,11 @@ class FboSuppliesPackingService {
       [activeId, supplyId]
     );
     if (activeCargoR.rows?.[0] && normalizeBarcode(activeCargoR.rows[0].barcode) === code) {
-      const cargo = mapCargoRow(activeCargoR.rows[0]);
+      const cargo = mapCargoRow(activeCargoR.rows[0], supply);
       const packing = await this.getPackingState(supplyId, packingCtx);
       return {
         action: 'cargo_selected',
-        message: `Грузоместо уже активно: ${formatCargoBarcodeLabel(cargo.barcode)}`,
+        message: `Грузоместо уже активно: ${cargo.barcodeLabel || formatCargoBarcodeLabel(cargo.barcode)}`,
         activeCargoUnitId: cargo.id,
         cargoUnit: cargo,
         packing,
@@ -948,7 +987,9 @@ class FboSuppliesPackingService {
 
     if (ozonStrictCargo) {
       const err = new Error(
-        'Товар не найден в этой поставке. Для нового грузоместа нажмите «Новое грузоместо» и отсканируйте коробку'
+        isYmSupply(supply)
+          ? 'Товар не найден в этой поставке. Для нового грузоместа нажмите «Новое грузоместо»'
+          : 'Товар не найден в этой поставке. Для нового грузоместа нажмите «Новое грузоместо» и отсканируйте коробку'
       );
       err.statusCode = 400;
       throw err;
@@ -1208,6 +1249,151 @@ class FboSuppliesPackingService {
     }
     const packing = await this.getPackingState(supplyId, { profileId });
     return withPackingStatusSync(supplyId, packing);
+  }
+
+  /**
+   * Грузоместа Маркета создаются в кабинете. Забираем штрихкоды из PDF ярлыков
+   * и добавляем в поставку только те, которых ещё нет.
+   */
+  async syncYmCargoUnits(supplyId, { profileId } = {}) {
+    const supply = await assertSupplyAccess(supplyId, profileId);
+    if (!isYmSupply(supply)) {
+      const err = new Error('Загрузка грузомест Маркета доступна только для поставок Яндекс.Маркета');
+      err.statusCode = 400;
+      throw err;
+    }
+    const { buffer } = await fboSuppliesImportService.fetchYmCargoLabelsPdf(supplyId, { profileId });
+    const barcodes = extractYmCargoLabelBarcodes(buffer);
+    if (!barcodes.length) {
+      const err = new Error('В ярлыках Маркета не найдены штрихкоды грузомест');
+      err.statusCode = 502;
+      throw err;
+    }
+
+    let existingR;
+    try {
+      existingR = await query(
+        `SELECT id, barcode, ym_marketplace_barcode
+         FROM fbo_supply_cargo_units
+         WHERE fbo_supply_id = $1
+         ORDER BY id ASC`,
+        [supplyId]
+      );
+    } catch (err) {
+      if (!/ym_marketplace_barcode/i.test(String(err?.message || ''))) throw err;
+      existingR = await query(
+        `SELECT id, barcode FROM fbo_supply_cargo_units WHERE fbo_supply_id = $1 ORDER BY id ASC`,
+        [supplyId]
+      );
+    }
+
+    const rows = existingR.rows || [];
+    const haveOfficial = new Set();
+    for (const row of rows) {
+      const barcode = String(row.barcode || '').trim();
+      const official = String(row.ym_marketplace_barcode || '').trim();
+      if (barcode) haveOfficial.add(barcode);
+      if (official) haveOfficial.add(official);
+    }
+
+    const unboundInternal = rows
+      .filter((row) => {
+        const barcode = String(row.barcode || '').trim();
+        const official = String(row.ym_marketplace_barcode || '').trim();
+        return isYmInternalCargoBarcode(barcode, supplyId) && !official;
+      })
+      .sort(
+        (a, b) =>
+          (parseYmInternalCargoBoxNo(a.barcode, supplyId) || 0) -
+          (parseYmInternalCargoBoxNo(b.barcode, supplyId) || 0)
+      );
+
+    const created = [];
+    let boundCount = 0;
+    for (const barcode of barcodes) {
+      if (haveOfficial.has(barcode)) continue;
+      const internal = unboundInternal.shift();
+      if (internal) {
+        await query(
+          `UPDATE fbo_supply_cargo_units
+           SET ym_marketplace_barcode = $1
+           WHERE id = $2 AND fbo_supply_id = $3`,
+          [barcode, internal.id, supplyId]
+        );
+        boundCount += 1;
+        haveOfficial.add(barcode);
+        continue;
+      }
+      const ins = await query(
+        `INSERT INTO fbo_supply_cargo_units (fbo_supply_id, barcode)
+         VALUES ($1, $2)
+         ON CONFLICT (fbo_supply_id, barcode) DO NOTHING
+         RETURNING id, barcode`,
+        [supplyId, barcode]
+      );
+      if (ins.rows?.[0]) {
+        created.push({
+          cargoUnitId: ins.rows[0].id,
+          barcode: ins.rows[0].barcode,
+          existed: false,
+        });
+        haveOfficial.add(barcode);
+      }
+    }
+
+    const packing = await this.getPackingState(supplyId, { profileId, supply });
+    const synced = await withPackingStatusSync(supplyId, packing);
+    const createdCount = created.length;
+    const parts = [];
+    if (boundCount > 0) parts.push(`привязано к внутренним коробам: ${boundCount}`);
+    if (createdCount > 0) parts.push(`добавлено новых: ${createdCount}`);
+    return {
+      ...synced,
+      created,
+      createdCount,
+      boundCount,
+      total: barcodes.length,
+      message:
+        parts.length > 0
+          ? `Ярлыки Маркета загружены, ${parts.join(', ')}. Всего ярлыков: ${barcodes.length}.`
+          : `Грузоместа Маркета уже в поставке: ${barcodes.length}.`,
+    };
+  }
+
+  async createYmInternalCargoUnit(supplyId, { profileId } = {}) {
+    const supply = await assertSupplyAccess(supplyId, profileId);
+    if (!isYmSupply(supply)) {
+      const err = new Error('Внутреннее грузоместо можно создать только для поставки Яндекс.Маркета');
+      err.statusCode = 400;
+      throw err;
+    }
+    const existingR = await query(
+      `SELECT barcode FROM fbo_supply_cargo_units WHERE fbo_supply_id = $1`,
+      [supplyId]
+    );
+    const boxNo = nextYmInternalCargoBoxNo(
+      (existingR.rows || []).map((row) => row.barcode),
+      supplyId
+    );
+    const barcode = ymInternalCargoBarcode(supplyId, boxNo);
+    const ins = await query(
+      `INSERT INTO fbo_supply_cargo_units (fbo_supply_id, barcode)
+       VALUES ($1, $2)
+       RETURNING id, fbo_supply_id, barcode, created_at`,
+      [supplyId, barcode]
+    );
+    const cargo = mapCargoRow(ins.rows[0], supply);
+    const packing = await this.getPackingState(supplyId, { profileId, supply });
+    const synced = await withPackingStatusSync(supplyId, packing);
+    return {
+      ...synced,
+      action: 'cargo_created',
+      cargoUnit: cargo,
+      cargoUnitId: cargo.id,
+      activeCargoUnitId: cargo.id,
+      created: [{ cargoUnitId: cargo.id, barcode: cargo.barcode, existed: false }],
+      message: `Создано грузоместо: ${cargo.barcodeLabel || cargo.barcode}`,
+    };
   }
 }
 

@@ -155,6 +155,18 @@ router.post(
   wrapAsync(fboSuppliesController.syncOzonCargoUnits.bind(fboSuppliesController))
 );
 router.post(
+  '/:id/packing/ym-cargoes/sync',
+  wrapAsync(fboSuppliesController.syncYmCargoUnits.bind(fboSuppliesController))
+);
+router.post(
+  '/:id/packing/ym-cargoes/create',
+  wrapAsync(fboSuppliesController.createYmInternalCargoUnit.bind(fboSuppliesController))
+);
+router.get(
+  '/:id/packing/ym-internal-cargo-labels',
+  wrapAsync(fboSuppliesController.downloadYmInternalCargoLabels.bind(fboSuppliesController))
+);
+router.post(
   '/:id/packing/ozon-transport-cargoes/create',
   wrapAsync(fboSuppliesController.createOzonTransportCargoes.bind(fboSuppliesController))
 );

@@ -79,13 +79,24 @@ async function loadExpressProgressMode(profileId) {
 async function findExistingCargo(supplyId, barcode) {
   const code = normalizeBarcode(barcode);
   if (!code) return null;
-  const r = await query(
-    `SELECT id, barcode FROM fbo_supply_cargo_units
-     WHERE fbo_supply_id = $1 AND barcode = $2
-     LIMIT 1`,
-    [supplyId, code]
-  );
-  return r.rows?.[0] || null;
+  try {
+    const r = await query(
+      `SELECT id, barcode FROM fbo_supply_cargo_units
+       WHERE fbo_supply_id = $1 AND (barcode = $2 OR ym_marketplace_barcode = $2)
+       LIMIT 1`,
+      [supplyId, code]
+    );
+    return r.rows?.[0] || null;
+  } catch (err) {
+    if (!/ym_marketplace_barcode/i.test(String(err?.message || ''))) throw err;
+    const r = await query(
+      `SELECT id, barcode FROM fbo_supply_cargo_units
+       WHERE fbo_supply_id = $1 AND barcode = $2
+       LIMIT 1`,
+      [supplyId, code]
+    );
+    return r.rows?.[0] || null;
+  }
 }
 
 /** ШК/SKU строки комплекта для упаковки после сборки (не ШК комплектующей). */

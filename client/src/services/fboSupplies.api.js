@@ -553,7 +553,7 @@ export const fboSuppliesApi = {
   ) => {
     const mp = String(marketplace || '').trim().toLowerCase();
     if (mp === 'ym' || mp === 'yandex' || mp === 'yandex_market') {
-      return fboSuppliesApi.printYmCargoLabels(id, { printHelperUrl });
+      return fboSuppliesApi.printYmCargoLabels(id, { printHelperUrl, cargoIds });
     }
     const ids = [...new Set((cargoIds || []).map((x) => String(x).trim()).filter(Boolean))];
     let printKind = String(kind || 'box').trim();
@@ -594,7 +594,69 @@ export const fboSuppliesApi = {
     return last;
   },
 
-  printYmCargoLabels: async (id, { printHelperUrl } = {}) => {
+  syncYmCargoUnits: async (id) => {
+    const response = await api.post(
+      `/fbo-supplies/${id}/packing/ym-cargoes/sync`,
+      {},
+      { timeout: 180000 }
+    );
+    return response.data?.data ?? response.data;
+  },
+
+  createYmInternalCargoUnit: async (id) => {
+    const response = await api.post(`/fbo-supplies/${id}/packing/ym-cargoes/create`, {}, { timeout: 60000 });
+    return response.data?.data ?? response.data;
+  },
+
+  printYmInternalCargoLabels: async (id, cargoIds, { printHelperUrl } = {}) => {
+    const codes = [...new Set((cargoIds || []).map((value) => String(value || '').trim()).filter(Boolean))];
+    if (!codes.length) {
+      throw new Error('Укажите грузоместо для внутренней этикетки');
+    }
+    let last = null;
+    for (let i = 0; i < codes.length; i++) {
+      const code = codes[i];
+      let buffer;
+      try {
+        const response = await api.get(`/fbo-supplies/${id}/packing/ym-internal-cargo-labels`, {
+          params: { cargoIds: code },
+          responseType: 'arraybuffer',
+          timeout: 60000,
+        });
+        buffer = response.data;
+      } catch (e) {
+        throw new Error(parseApiErrorPayload(e, 'Не удалось получить внутреннюю этикетку грузоместа'));
+      }
+      const tail = code.replace(/[^a-zA-Z0-9]/g, '').slice(-10);
+      if (!canReachPrintHelper(printHelperUrl)) {
+        last = await openPdfForPrint(buffer, `ym-internal-cargo-${id}-${tail || i}.pdf`);
+      } else {
+        last = await printPdfBuffer(buffer, {
+          kind: 'product',
+          filename: `ym-internal-cargo-${id}-${tail || i}.pdf`,
+          printHelperUrl,
+          orderId: `ym-int-${id}-${tail || i}-${Date.now().toString(36)}`.slice(0, 78),
+        });
+      }
+      if (i < codes.length - 1) {
+        await new Promise((resolve) => setTimeout(resolve, 400));
+      }
+    }
+    return { ...(last || {}), count: codes.length };
+  },
+
+  printYmCargoLabels: async (id, { printHelperUrl, barcode, cargoIds } = {}) => {
+    const codes = [
+      ...new Set(
+        [barcode, ...(cargoIds || [])]
+          .map((value) => String(value || '').trim())
+          .filter(Boolean)
+      ),
+    ];
+    if (!codes.length) {
+      throw new Error('Укажите грузоместо для печати ярлыка');
+    }
+
     const fetchLabels = async (params) => {
       try {
         return await api.get(`/fbo-supplies/${id}/packing/ym-cargo-labels`, {
@@ -603,37 +665,30 @@ export const fboSuppliesApi = {
           timeout: 180000,
         });
       } catch (e) {
-        throw new Error(parseApiErrorPayload(e, 'Не удалось получить ярлыки грузомест из Маркета'));
+        throw new Error(parseApiErrorPayload(e, 'Не удалось получить ярлык грузоместа из Маркета'));
       }
     };
 
-    // Без Print Helper открываем исходный лист A4: в окне печати уходят все страницы.
-    if (!canReachPrintHelper(printHelperUrl)) {
-      const response = await fetchLabels();
-      return openPdfForPrint(response.data, `ym-cargo-labels-${id}.pdf`);
-    }
-
-    // Термопринтер печатает только первую страницу общего PDF, поэтому каждый ярлык — отдельное задание.
-    const first = await fetchLabels({ thermal: '1', page: '0' });
-    const count = Number(first.headers?.['x-label-count'] || first.headers?.['X-Label-Count'] || 0);
-    if (!Number.isInteger(count) || count < 1) {
-      throw new Error('Маркет не вернул число ярлыков грузомест');
-    }
-
     let last = null;
-    for (let page = 0; page < count; page++) {
-      const response = page === 0 ? first : await fetchLabels({ thermal: '1', page: String(page) });
-      last = await printPdfBuffer(response.data, {
-        kind: 'box_ym',
-        filename: `ym-cargo-labels-${id}-${page + 1}.pdf`,
-        printHelperUrl,
-        orderId: `ym-cargo-${id}-${page}-${Date.now().toString(36)}`.slice(0, 78),
-      });
-      if (page < count - 1) {
+    for (let i = 0; i < codes.length; i++) {
+      const code = codes[i];
+      const response = await fetchLabels({ thermal: '1', barcode: code });
+      const tail = code.replace(/[^a-zA-Z0-9]/g, '').slice(-10);
+      if (!canReachPrintHelper(printHelperUrl)) {
+        last = await openPdfForPrint(response.data, `ym-cargo-label-${id}-${tail || i}.pdf`);
+      } else {
+        last = await printPdfBuffer(response.data, {
+          kind: 'box_ym',
+          filename: `ym-cargo-label-${id}-${tail || i}.pdf`,
+          printHelperUrl,
+          orderId: `ym-cargo-${id}-${tail || i}-${Date.now().toString(36)}`.slice(0, 78),
+        });
+      }
+      if (i < codes.length - 1) {
         await new Promise((resolve) => setTimeout(resolve, 400));
       }
     }
-    return { ...(last || {}), count };
+    return { ...(last || {}), count: codes.length };
   },
 
   syncMarketplaceContent: async (id) => {
