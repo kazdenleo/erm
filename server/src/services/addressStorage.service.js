@@ -87,8 +87,8 @@ function normalizeLayoutItem(it, cellMm) {
   const item = {
     id: String(it?.id ?? '').slice(0, 40),
     kind,
-    x: Number(it?.x) || 0,
-    y: Number(it?.y) || 0,
+    x: Number.isFinite(Number(it?.x)) ? Number(it.x) : 0,
+    y: Number.isFinite(Number(it?.y)) ? Number(it.y) : 0,
     w: Number(it?.w) || 2,
     h: Number(it?.h) || 1,
     rot: Number(it?.rot) || 0,
@@ -1972,10 +1972,11 @@ class AddressStorageService {
       const next = normalizeLayoutItem({
         id: String(it?.id ?? `i${i}`).slice(0, 40),
         kind,
-        x: num(it?.x, 0, width - 0.5, 0),
-        y: num(it?.y, 0, height - 0.5, 0),
-        w: num(it?.w, 0.05, width, 2),
-        h: num(it?.h, 0.05, height, 1),
+        // У повёрнутой стены начало может быть левее или выше плана, иначе после сохранения она съезжает.
+        x: num(it?.x, -300, 300, 0),
+        y: num(it?.y, -300, 300, 0),
+        w: num(it?.w, 0.05, 300, 2),
+        h: num(it?.h, 0.05, 300, 1),
         rot: angle(it?.rot),
         label: String(it?.label ?? '').slice(0, 64),
         rackKey: kind === 'rack' ? String(it?.rackKey ?? '').slice(0, 64) : '',

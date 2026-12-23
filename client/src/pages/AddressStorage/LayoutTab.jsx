@@ -28,14 +28,16 @@ import {
   clampMoveDelta,
   findFreePlacement,
   fitLayoutItems,
-  footprintsOverlap,
   hasElevation,
   hasHeight,
   itemFitsLayout,
   itemFootprintBounds,
   layoutHasCollision,
+  liftShelfOntoRacks,
+  liftShelvesOntoRacks,
   normalizeLayout,
   placementBlocked,
+  rackTopUnderShelf,
   rescaleItems,
   snapMoveDelta,
   withItemMm,
@@ -225,7 +227,7 @@ export function LayoutTab({ warehouseId, settings, locations, setParam }) {
       .getLayout(warehouseId)
       .then((l) => {
         if (cancelled) return;
-        const next = fitLayoutItems(normalizeLayout(l));
+        const next = liftShelvesOntoRacks(fitLayoutItems(normalizeLayout(l)));
         setLayout(next);
         setSaved(JSON.stringify(next));
         setFloorId(normalizeFloors(next.floors)[0].id);
@@ -280,10 +282,14 @@ export function LayoutTab({ warehouseId, settings, locations, setParam }) {
             delete nextPatch.h;
             delete nextPatch.widthMm;
             delete nextPatch.depthMm;
+            delete nextPatch.heightMm;
           }
-          const next = clampItemToLayout(applyItemPatch(it, nextPatch, cellMm), l);
+          const patched = clampItemToLayout(applyItemPatch(it, nextPatch, cellMm), l);
+          const floorsNow = normalizeFloors(l.floors);
+          const itemsForLift = l.items.map((row) => (row.id === id ? patched : row));
+          const next = patched.kind === 'shelf' ? liftShelfOntoRacks(patched, itemsForLift, floorsNow) : patched;
           if (!itemFitsLayout(next, l)) return it;
-          if (placementBlocked(next, l.items, normalizeFloors(l.floors), it)) return it;
+          if (placementBlocked(next, itemsForLift, floorsNow, it)) return it;
           return next;
         }),
       };
@@ -326,7 +332,10 @@ export function LayoutTab({ warehouseId, settings, locations, setParam }) {
         const base = origById?.get(it.id) || it;
         return { ...it, x: round2(base.x + useDx), y: round2(base.y + useDy) };
       });
-      return { ...l, items: nextItems };
+      return {
+        ...l,
+        items: nextItems.map((it) => (idSet.has(it.id) ? liftShelfOntoRacks(it, nextItems, floorsNow) : it)),
+      };
     });
   }, []);
 
@@ -504,7 +513,9 @@ export function LayoutTab({ warehouseId, settings, locations, setParam }) {
       setMessage({ ok: false, text: 'Нет свободного места: стеллажи, столы, колонны и стены не накладываются друг на друга' });
       return;
     }
-    setLayout((l) => ({ ...l, height: Math.max(l.height, host.height), items: [...l.items, placed] }));
+    const itemsWithPlaced = [...layout.items, placed];
+    const lifted = liftShelfOntoRacks(placed, itemsWithPlaced, floorsNow);
+    setLayout((l) => ({ ...l, height: Math.max(l.height, host.height), items: [...l.items, lifted] }));
     setSelectedIds([placed.id]);
   };
 
@@ -542,14 +553,15 @@ export function LayoutTab({ warehouseId, settings, locations, setParam }) {
   };
 
   const save = async () => {
-    if (layoutHasCollision(layout.items, floors)) {
+    const prepared = liftShelvesOntoRacks(layout);
+    if (layoutHasCollision(prepared.items, floors)) {
       setMessage({ ok: false, text: 'Стеллажи, столы, колонны и стены не должны накладываться друг на друга' });
       return;
     }
     setBusy(true);
     setMessage(null);
     try {
-      const r = fitLayoutItems(normalizeLayout(await addressStorageApi.saveLayout(warehouseId, layout)));
+      const r = liftShelvesOntoRacks(fitLayoutItems(normalizeLayout(await addressStorageApi.saveLayout(warehouseId, prepared))));
       setLayout(r);
       setSaved(JSON.stringify(r));
       setMessage({ ok: true, text: 'План сохранён' });
@@ -1320,7 +1332,7 @@ export function LayoutTab({ warehouseId, settings, locations, setParam }) {
                       value={value ?? ''}
                       disabled={
                         ((key === 'xMm' || key === 'yMm') && selected.lockPos) ||
-                        ((key === 'widthMm' || key === 'depthMm') && selected.lockSize)
+                        ((key === 'widthMm' || key === 'depthMm' || key === 'heightMm') && selected.lockSize)
                       }
                       onChange={(e) => updateItem(selected.id, { [key]: Number(e.target.value) || 0 })}
                     />
@@ -1331,9 +1343,11 @@ export function LayoutTab({ warehouseId, settings, locations, setParam }) {
                     type="button"
                     className="btn btn-sm btn-secondary"
                     onClick={() => {
-                      const under = floorItems.filter((it) => it.kind === 'rack' && footprintsOverlap(selected, it));
-                      const top = under.reduce((m, it) => Math.max(m, Number(it.heightMm) || 2000), 0);
-                      updateItem(selected.id, { elevationMm: top || 2000 });
+                      const top = rackTopUnderShelf(selected, floorItems, floors);
+                      const floorTop = floorItems
+                        .filter((it) => it.kind === 'rack')
+                        .reduce((m, it) => Math.max(m, Number(it.heightMm) || 2000), 0);
+                      updateItem(selected.id, { elevationMm: top || floorTop || 2000 });
                     }}
                   >
                     Поставить над стеллажом
@@ -1348,7 +1362,7 @@ export function LayoutTab({ warehouseId, settings, locations, setParam }) {
                 Стрелки — сдвиг, R — повернуть на 90°, F — сменить перед стеллажа или стола, Delete — удалить. Оранжевая
                 кромка — перед: у стеллажа туда выезжают полки, у стола там стоит человек и оттуда начинается маршрут.
                 {selected.kind === 'shelf'
-                  ? ' Полку можно поднять над стеллажом: задайте высоту от пола или нажмите «Поставить над стеллажом».'
+                  ? ' Полку можно поставить над стеллажом: перетащите её на стеллаж, она поднимется на его высоту.'
                   : ''}
               </p>
               <div className="address-cell-panel__actions">
