@@ -672,6 +672,8 @@
   position: sticky;
   top: 70px;
   flex: 0 0 300px;
+  max-height: calc(100vh - 86px);
+  overflow: auto;
   padding: 10px 12px;
   background: #fff;
   border: 1px solid #dee2e6;

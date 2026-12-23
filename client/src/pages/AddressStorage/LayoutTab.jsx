@@ -50,6 +50,7 @@ const snap = (v) => Math.round(v * 2) / 2;
 const round2 = (v) => Math.round(v * 100) / 100;
 const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
 const normAngle = (v) => ((Math.round(Number(v) || 0) % 360) + 360) % 360;
+const LAYOUT_GUTTER = 36;
 
 const RACK_FRONT_SIDES = [
   { value: 270, label: 'Верх' },
@@ -303,7 +304,10 @@ export function LayoutTab({ warehouseId, settings, locations, setParam }) {
 
   const toCells = (evt) => {
     const rect = svgRef.current.getBoundingClientRect();
-    return { x: (evt.clientX - rect.left) / cell, y: (evt.clientY - rect.top) / cell };
+    return {
+      x: (evt.clientX - rect.left - LAYOUT_GUTTER) / cell,
+      y: (evt.clientY - rect.top - LAYOUT_GUTTER) / cell,
+    };
   };
 
   useEffect(() => {
@@ -452,6 +456,8 @@ export function LayoutTab({ warehouseId, settings, locations, setParam }) {
 
   const W = layout.width * cell;
   const H = layout.height * cell;
+  const svgW = W + LAYOUT_GUTTER * 2;
+  const svgH = H + LAYOUT_GUTTER * 2;
   const edit = mode === 'edit';
 
   return (
@@ -715,8 +721,8 @@ export function LayoutTab({ warehouseId, settings, locations, setParam }) {
           <div className="address-layout__canvas">
             <svg
               ref={svgRef}
-              width={W}
-              height={H}
+              width={svgW}
+              height={svgH}
               className={`address-layout__svg${edit ? ' address-layout__svg--edit' : ''}`}
               onPointerDown={(e) => {
                 if (e.target === svgRef.current || e.target.dataset?.bg) {
@@ -726,10 +732,12 @@ export function LayoutTab({ warehouseId, settings, locations, setParam }) {
               }}
             >
               <defs>
-                <pattern id="address-grid" width={cell} height={cell} patternUnits="userSpaceOnUse">
+                <pattern id="address-grid" width={cell} height={cell} patternUnits="userSpaceOnUse" patternTransform={`translate(${LAYOUT_GUTTER} ${LAYOUT_GUTTER})`}>
                   <path d={`M ${cell} 0 L 0 0 0 ${cell}`} fill="none" stroke="#e9ecef" strokeWidth="1" />
                 </pattern>
               </defs>
+              <rect data-bg="1" width={svgW} height={svgH} fill="#fcfcfd" />
+              <g transform={`translate(${LAYOUT_GUTTER} ${LAYOUT_GUTTER})`}>
               <rect data-bg="1" width={W} height={H} fill={edit ? 'url(#address-grid)' : '#fcfcfd'} />
               {[...floorItems]
                 .sort((a, b) => {
@@ -896,6 +904,7 @@ export function LayoutTab({ warehouseId, settings, locations, setParam }) {
                     </g>
                   );
                 })}
+              </g>
             </svg>
           </div>
 
@@ -1061,6 +1070,30 @@ export function LayoutTab({ warehouseId, settings, locations, setParam }) {
                   </label>
                 </label>
                 <label className="address-generate__row">
+                  <span>Угол, °</span>
+                  <span className="address-moves__field">
+                    <input
+                      type="number"
+                      step={15}
+                      min={0}
+                      max={359}
+                      className="form-control form-control-sm"
+                      value={normAngle(selected.rot)}
+                      disabled={selected.lockPos === true}
+                      onChange={(e) => updateItem(selected.id, { rot: normAngle(e.target.value) })}
+                    />
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-secondary"
+                      title="Повернуть на 90° (клавиша R)"
+                      disabled={selected.lockPos === true}
+                      onClick={rotateSelected}
+                    >
+                      ⟳ 90°
+                    </button>
+                  </span>
+                </label>
+                <label className="address-generate__row">
                   <span>Подпись</span>
                   <input
                     className="form-control form-control-sm"
@@ -1109,30 +1142,6 @@ export function LayoutTab({ warehouseId, settings, locations, setParam }) {
                     Поставить над стеллажом
                   </button>
                 ) : null}
-                <label className="address-generate__row">
-                  <span>Угол, °</span>
-                  <span className="address-moves__field">
-                    <input
-                      type="number"
-                      step={15}
-                      min={0}
-                      max={359}
-                      className="form-control form-control-sm"
-                      value={normAngle(selected.rot)}
-                      disabled={selected.lockPos === true}
-                      onChange={(e) => updateItem(selected.id, { rot: normAngle(e.target.value) })}
-                    />
-                    <button
-                      type="button"
-                      className="btn btn-sm btn-secondary"
-                      title="Повернуть на 90° (клавиша R)"
-                      disabled={selected.lockPos === true}
-                      onClick={rotateSelected}
-                    >
-                      ⟳ 90°
-                    </button>
-                  </span>
-                </label>
               </div>
               <p className="muted-hint">
                 Перетаскивайте мышью, синие ручки меняют размер, зелёная ручка сверху поворачивает. Shift — свободный
