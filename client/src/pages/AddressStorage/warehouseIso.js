@@ -144,6 +144,7 @@ export function hitTargets(locations, productId, separator, levels = null) {
   if (!productId) return [];
   const hits = [];
   for (const loc of locations || []) {
+    if (loc.isActive === false) continue;
     if (!(loc.products || []).some((p) => Number(p.productId) === Number(productId))) continue;
     const parts = splitAddress(loc.parts, separator, levels);
     hits.push({
@@ -166,7 +167,7 @@ export function hitsFromCodes(locations, codes, separator, levels = null) {
     const code = String(raw || '').trim();
     if (!code || seen.has(code)) continue;
     const loc = byCode.get(code);
-    if (!loc) continue;
+    if (!loc || loc.isActive === false) continue;
     seen.add(code);
     const parts = splitAddress(loc.parts, separator, levels);
     hits.push({

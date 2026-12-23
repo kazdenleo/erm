@@ -283,7 +283,7 @@ function EditModal({ location, isNew, warehouseId, settings, onClose, onSaved })
             routeOrder: '',
             barcode: '',
             note: '',
-            isActive: true,
+            isActive: false,
           }
         : {
             parts: [...location.parts],
@@ -300,6 +300,7 @@ function EditModal({ location, isNew, warehouseId, settings, onClose, onSaved })
 
   if (!form) return null;
   const set = (patch) => setForm((f) => ({ ...f, ...patch }));
+  const hasAssigned = !isNew && assignedCellProducts(location).length > 0;
 
   const save = async () => {
     setBusy(true);
@@ -407,8 +408,16 @@ function EditModal({ location, isNew, warehouseId, settings, onClose, onSaved })
         </label>
         <label className="address-generate__row">
           <span>Активна</span>
-          <input type="checkbox" checked={form.isActive} onChange={(e) => set({ isActive: e.target.checked })} />
+          <input
+            type="checkbox"
+            checked={hasAssigned ? form.isActive : false}
+            disabled={!hasAssigned}
+            onChange={(e) => set({ isActive: e.target.checked })}
+          />
         </label>
+        {!hasAssigned ? (
+          <p className="muted-hint">Пустая ячейка без закреплённого товара неактивна. Закрепите товар — ячейка включится.</p>
+        ) : null}
       </div>
       <ToastOnly message={error} />
       <div className="address-modal__actions">
@@ -570,11 +579,9 @@ export function LocationsTab({ warehouseId, settings, locations, locationsLoadin
       if (shelfFilter && addr.shelf !== shelfFilter) return false;
       const occupied = assignedCellProducts(l).length > 0;
       if (occupancy.length) {
-        const activeEmpty = l.isActive && !occupied;
-        const activeBusy = l.isActive && occupied;
         const match =
-          (occupancy.includes('empty') && activeEmpty) ||
-          (occupancy.includes('busy') && activeBusy) ||
+          (occupancy.includes('empty') && !occupied) ||
+          (occupancy.includes('busy') && occupied) ||
           (occupancy.includes('inactive') && !l.isActive);
         if (!match) return false;
       }

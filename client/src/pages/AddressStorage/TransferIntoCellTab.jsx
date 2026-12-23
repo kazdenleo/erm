@@ -22,7 +22,7 @@ export function TransferIntoCellTab({ warehouseId, warehouse, warehouses, locati
   const [busy, setBusy] = useState(false);
   const [scanTarget, setScanTarget] = useState('cell'); // cell | product
 
-  const activeLocations = useMemo(() => (locations || []).filter((l) => l.isActive), [locations]);
+  const destinationLocations = locations || [];
   const sourceWarehouses = useMemo(
     () =>
       (warehouses || []).filter(
@@ -209,7 +209,7 @@ export function TransferIntoCellTab({ warehouseId, warehouse, warehouses, locati
     );
   }
 
-  const toLoc = activeLocations.find((l) => String(l.id) === String(toLocationId));
+  const toLoc = destinationLocations.find((l) => String(l.id) === String(toLocationId));
 
   return (
     <div className="address-moves address-transfer-in">
@@ -247,9 +247,10 @@ export function TransferIntoCellTab({ warehouseId, warehouse, warehouses, locati
             }}
           >
             <option value="">— Выберите или отсканируйте —</option>
-            {activeLocations.map((l) => (
+            {destinationLocations.map((l) => (
               <option key={l.id} value={l.id}>
                 {l.code}
+                {l.isActive ? '' : ' · пустая'}
                 {l.capacity != null ? ` (${l.stockQty}/${l.capacity})` : ''}
               </option>
             ))}

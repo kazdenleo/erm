@@ -27,7 +27,7 @@ import {
   WALL_CUTAWAY_MM,
 } from './warehouseIso';
 import { shelfKeysEqual } from './addressStorageUtils';
-import { itemBaseHeight, itemDrawHeight } from './layoutUnits';
+import { footprintsOverlap, itemBaseHeight, itemDrawHeight } from './layoutUnits';
 import { ISO_MARK, ISO_TONE, PLAN } from './planTheme';
 
 function easeOutCubic(t) {
@@ -1196,6 +1196,19 @@ export function WarehouseIsoView({
       if (Math.abs(depth) > 0.05) return depth;
       return itemBaseHeight(a, view.cellMm) - itemBaseHeight(b, view.cellMm);
     });
+  for (let i = 0; i < solids.length; i += 1) {
+    const shelf = solids[i];
+    if (shelf.kind !== 'shelf' || itemBaseHeight(shelf, view.cellMm) <= 0.05) continue;
+    let insertAfter = i;
+    for (let j = i + 1; j < solids.length; j += 1) {
+      if (footprintsOverlap(shelf, solids[j])) insertAfter = j;
+    }
+    if (insertAfter > i) {
+      solids.splice(i, 1);
+      solids.splice(insertAfter, 0, shelf);
+      i -= 1;
+    }
+  }
   const openMotion = useMemo(() => {
     const map = new Map();
     for (const item of view.items) {

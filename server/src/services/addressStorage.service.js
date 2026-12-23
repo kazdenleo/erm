@@ -265,6 +265,10 @@ function mapLocation(row) {
   };
 }
 
+function dbOf(client) {
+  return client || { query };
+}
+
 function inferLevelRole(it) {
   const key = String(it?.key ?? '').trim();
   if (LEVEL_ROLES.includes(key)) return key;
@@ -499,8 +503,37 @@ class AddressStorageService {
 
   // ---------- Ячейки ----------
 
+  /** Пустая ячейка без закреплённого товара становится неактивной. */
+  async syncEmptyLocationsInactive(warehouseId, client = null) {
+    await dbOf(client).query(
+      `UPDATE storage_locations l
+       SET is_active = false, updated_at = CURRENT_TIMESTAMP
+       WHERE l.warehouse_id = $1
+         AND COALESCE(l.is_active, true) = true
+         AND NOT EXISTS (
+           SELECT 1 FROM product_storage_assignments a WHERE a.location_id = l.id
+         )
+         AND NOT EXISTS (
+           SELECT 1 FROM product_location_stock s
+           WHERE s.location_id = l.id AND COALESCE(s.quantity, 0) > 0
+         )`,
+      [warehouseId]
+    );
+  }
+
+  async activateLocation(locationId, client = null) {
+    if (!locationId) return;
+    await dbOf(client).query(
+      `UPDATE storage_locations
+       SET is_active = true, updated_at = CURRENT_TIMESTAMP
+       WHERE id = $1 AND COALESCE(is_active, true) = false`,
+      [locationId]
+    );
+  }
+
   /** Лёгкий список ячеек для печати этикеток — без товаров и остатков. */
   async listLocationsForLabels(warehouseId, ids = null) {
+    await this.syncEmptyLocationsInactive(warehouseId);
     const params = [warehouseId];
     const idList = Array.isArray(ids)
       ? [...new Set(ids.map(Number).filter((n) => Number.isFinite(n) && n > 0))]
@@ -525,6 +558,7 @@ class AddressStorageService {
   }
 
   async listLocations(warehouseId) {
+    await this.syncEmptyLocationsInactive(warehouseId);
     const r = await query(
       `SELECT l.*,
               COALESCE(st.qty, 0)::int AS stock_qty,
@@ -663,8 +697,8 @@ class AddressStorageService {
       const initialBc = explicitBc || (isPrintableAscii(code) ? code : null);
       const r = await query(
         `INSERT INTO storage_locations
-           (warehouse_id, code, parts, location_type, storage_kind, barcode, route_order, capacity, note)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+           (warehouse_id, code, parts, location_type, storage_kind, barcode, route_order, capacity, note, is_active)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, false)
          RETURNING *`,
         [
           warehouseId,
@@ -725,8 +759,8 @@ class AddressStorageService {
     );
     const base = maxR.rows[0].m;
     const r = await query(
-      `INSERT INTO storage_locations (warehouse_id, code, parts, location_type, storage_kind, barcode, route_order, capacity)
-       SELECT $1::bigint, t.code, string_to_array(t.parts_joined, E'\\x1f'), $4::varchar, $7::varchar, t.code, $5::int + t.ord * 10, $6::int
+      `INSERT INTO storage_locations (warehouse_id, code, parts, location_type, storage_kind, barcode, route_order, capacity, is_active)
+       SELECT $1::bigint, t.code, string_to_array(t.parts_joined, E'\\x1f'), $4::varchar, $7::varchar, t.code, $5::int + t.ord * 10, $6::int, false
        FROM unnest($2::text[], $3::text[]) WITH ORDINALITY AS t(code, parts_joined, ord)
        ON CONFLICT (warehouse_id, code) DO NOTHING
        RETURNING id`,
@@ -781,7 +815,8 @@ class AddressStorageService {
           has('note') ? (body.note ? String(body.note).slice(0, 500) : null) : cur.note,
         ]
       );
-      return mapLocation(r.rows[0]);
+      await this.syncEmptyLocationsInactive(warehouseId);
+      return this.getLocation(warehouseId, locationId);
     } catch (e) {
       if (e?.code === '23505') throw httpError(`Ячейка с таким адресом или штрихкодом уже есть`, 409);
       throw e;
@@ -817,6 +852,7 @@ class AddressStorageService {
        WHERE warehouse_id = $1 AND id = ANY($2::bigint[])`,
       params
     );
+    await this.syncEmptyLocationsInactive(warehouseId);
     return { updated: r.rowCount };
   }
 
@@ -1073,6 +1109,7 @@ class AddressStorageService {
         productId,
         warehouseId,
       ]);
+      await this.syncEmptyLocationsInactive(warehouseId);
       return null;
     }
     const loc = await this.getLocation(warehouseId, locationId);
@@ -1084,11 +1121,13 @@ class AddressStorageService {
            location_id = EXCLUDED.location_id, updated_at = CURRENT_TIMESTAMP`,
         [productId, warehouseId, loc.id]
       );
+      await this.activateLocation(loc.id, client);
       await this._consolidateToAssigned(client, warehouseId, [productId], {
         note: 'Перенос в закреплённую ячейку',
       });
+      await this.syncEmptyLocationsInactive(warehouseId, client);
     });
-    return loc;
+    return this.getLocation(warehouseId, loc.id);
   }
 
   /** Импорт закрепления из текста: «артикул<TAB|;|,>адрес» по строке. */
@@ -1156,6 +1195,13 @@ class AddressStorageService {
         await this._consolidateToAssigned(client, warehouseId, pids, {
           note: 'Перенос в закреплённую ячейку',
         });
+        await client.query(
+          `UPDATE storage_locations
+           SET is_active = true, updated_at = CURRENT_TIMESTAMP
+           WHERE warehouse_id = $1 AND id = ANY($2::bigint[])`,
+          [warehouseId, [...new Set(lids)]]
+        );
+        await this.syncEmptyLocationsInactive(warehouseId, client);
       });
     }
     return { assigned: new Set(pids).size, errors: errors.slice(0, 200), errorsTotal: errors.length };
@@ -1432,11 +1478,13 @@ class AddressStorageService {
              location_id = EXCLUDED.location_id, updated_at = CURRENT_TIMESTAMP`,
           [productId, warehouseId, toId]
         );
+        await this.activateLocation(toId, client);
         await this._consolidateToAssigned(client, warehouseId, [productId], {
           userId,
           note: 'Остаток в закреплённой ячейке',
         });
       }
+      await this.syncEmptyLocationsInactive(warehouseId, client);
       return {
         productId,
         quantity,
@@ -1472,8 +1520,9 @@ class AddressStorageService {
          WHERE a.product_id = $1 AND a.warehouse_id = $2`,
         [pid, wid]
       );
-      if (!a.rows[0] || a.rows[0].is_active === false) return { placed: false, reason: 'no_assignment' };
+      if (!a.rows[0]) return { placed: false, reason: 'no_assignment' };
       const locationId = Number(a.rows[0].location_id);
+      if (a.rows[0].is_active === false) await this.activateLocation(locationId, db);
       const code = String(a.rows[0].code);
       await this._consolidateToAssigned(db, wid, [pid], {
         userId,
@@ -1564,7 +1613,9 @@ class AddressStorageService {
         [targetId, wid]
       );
       if (!loc.rows[0]) throw httpError('Ячейка назначения не найдена на складе', 404);
-      if (loc.rows[0].is_active === false) throw httpError('Ячейка назначения неактивна', 400);
+      if (loc.rows[0].is_active === false) {
+        await this.activateLocation(targetId, db);
+      }
       const code = String(loc.rows[0].code);
       const capacity = loc.rows[0].capacity != null ? Number(loc.rows[0].capacity) : null;
 

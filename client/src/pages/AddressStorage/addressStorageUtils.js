@@ -128,10 +128,11 @@ export function splitAddress(parts = [], separator = '-', levels = null) {
   };
 }
 
-/** [{ key, shelves: [{ shelf, cells: [location] }], locations }] — полки сверху вниз (старшая сверху). */
+/** [{ key, shelves: [{ shelf, cells: [location] }], locations }] — полки сверху вниз (старшая сверху). На стеллаже только активные ячейки. */
 export function groupRacks(locations = [], separator = '-', levels = null) {
   const racks = new Map();
   for (const loc of locations) {
+    if (loc.isActive === false) continue;
     const { rackKey, shelf } = splitAddress(loc.parts, separator, levels);
     if (!racks.has(rackKey)) racks.set(rackKey, { key: rackKey, shelvesMap: new Map(), locations: [] });
     const rack = racks.get(rackKey);

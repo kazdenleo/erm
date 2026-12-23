@@ -176,32 +176,269 @@ export function itemDrawHeight(item, rack, cellMm) {
   return Math.max(0.12, z);
 }
 
-function itemAabb(item) {
+const SOLID_KINDS = new Set(['rack', 'wall', 'door', 'table', 'desk', 'shelf', 'column', 'stairs']);
+const TOUCH_EPS = 0.001;
+
+function itemCorners(item) {
+  const w = Number(item.w) || 0;
+  const h = Number(item.h) || 0;
   const rot = ((Number(item.rot) || 0) * Math.PI) / 180;
-  const cx = item.x + item.w / 2;
-  const cy = item.y + item.h / 2;
-  const corners = [
+  const cx = item.x + w / 2;
+  const cy = item.y + h / 2;
+  const cos = Math.cos(rot);
+  const sin = Math.sin(rot);
+  return [
     [item.x, item.y],
-    [item.x + item.w, item.y],
-    [item.x + item.w, item.y + item.h],
-    [item.x, item.y + item.h],
+    [item.x + w, item.y],
+    [item.x + w, item.y + h],
+    [item.x, item.y + h],
   ].map(([x, y]) => {
     const dx = x - cx;
     const dy = y - cy;
-    return {
-      x: cx + dx * Math.cos(rot) - dy * Math.sin(rot),
-      y: cy + dx * Math.sin(rot) + dy * Math.cos(rot),
-    };
+    return { x: cx + dx * cos - dy * sin, y: cy + dx * sin + dy * cos };
   });
-  const xs = corners.map((c) => c.x);
-  const ys = corners.map((c) => c.y);
-  const x = Math.min(...xs);
-  const y = Math.min(...ys);
-  return { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y };
 }
 
+function projectCorners(corners, axis) {
+  let min = Infinity;
+  let max = -Infinity;
+  for (const corner of corners) {
+    const value = corner.x * axis.x + corner.y * axis.y;
+    if (value < min) min = value;
+    if (value > max) max = value;
+  }
+  return [min, max];
+}
+
+function edgeAxes(corners) {
+  const axes = [];
+  for (let i = 0; i < corners.length; i += 1) {
+    const a = corners[i];
+    const b = corners[(i + 1) % corners.length];
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const len = Math.hypot(dx, dy) || 1;
+    axes.push({ x: -dy / len, y: dx / len });
+  }
+  return axes;
+}
+
+function itemZRange(item) {
+  const base = itemElevationMm(item);
+  const height = Number(item.heightMm) > 0 ? Number(item.heightMm) : defaultHeightMm(item.kind);
+  return [base, base + Math.max(0, height)];
+}
+
+function zRangesOverlap(a, b) {
+  const [a0, a1] = itemZRange(a);
+  const [b0, b1] = itemZRange(b);
+  return a0 < b1 - 1 && b0 < a1 - 1;
+}
+
+function isSolidKind(kind) {
+  return SOLID_KINDS.has(kind);
+}
+
+function pairMayOverlap(a, b) {
+  const kinds = [a.kind, b.kind];
+  return kinds.includes('door') && kinds.includes('wall');
+}
+
+/** Касание сторон разрешено, пересечение площади — нет. */
 export function footprintsOverlap(a, b) {
-  const aa = itemAabb(a);
-  const bb = itemAabb(b);
-  return aa.x < bb.x + bb.w && aa.x + aa.w > bb.x && aa.y < bb.y + bb.h && aa.y + aa.h > bb.y;
+  const ca = itemCorners(a);
+  const cb = itemCorners(b);
+  for (const axis of [...edgeAxes(ca), ...edgeAxes(cb)]) {
+    const [amin, amax] = projectCorners(ca, axis);
+    const [bmin, bmax] = projectCorners(cb, axis);
+    if (amax <= bmin + TOUCH_EPS || bmax <= amin + TOUCH_EPS) return false;
+  }
+  return true;
+}
+
+export function itemsCollide(a, b) {
+  if (!a || !b || a.id === b.id) return false;
+  if (!isSolidKind(a.kind) || !isSolidKind(b.kind)) return false;
+  if (pairMayOverlap(a, b)) return false;
+  if (!zRangesOverlap(a, b)) return false;
+  return footprintsOverlap(a, b);
+}
+
+export function placementBlocked(next, items, floors, current = null) {
+  if (!isSolidKind(next?.kind)) return false;
+  const floorId = String(next.floorId || floors?.[0]?.id || '1');
+  for (const other of items || []) {
+    if (!other || other.id === next.id) continue;
+    if (String(other.floorId || floors?.[0]?.id || '1') !== floorId) continue;
+    if (!itemsCollide(next, other)) continue;
+    if (current && itemsCollide(current, other)) continue;
+    return true;
+  }
+  return false;
+}
+
+export function layoutHasCollision(items, floors) {
+  const list = items || [];
+  for (let i = 0; i < list.length; i += 1) {
+    for (let j = i + 1; j < list.length; j += 1) {
+      const a = list[i];
+      const b = list[j];
+      const floorA = String(a?.floorId || floors?.[0]?.id || '1');
+      const floorB = String(b?.floorId || floors?.[0]?.id || '1');
+      if (floorA !== floorB) continue;
+      if (itemsCollide(a, b)) return true;
+    }
+  }
+  return false;
+}
+
+export function itemFootprintBounds(item) {
+  const corners = itemCorners(item);
+  return corners.reduce(
+    (b, p) => ({
+      minX: Math.min(b.minX, p.x),
+      minY: Math.min(b.minY, p.y),
+      maxX: Math.max(b.maxX, p.x),
+      maxY: Math.max(b.maxY, p.y),
+    }),
+    { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity }
+  );
+}
+
+export function itemFitsLayout(item, layout) {
+  const width = Number(layout?.width) || 40;
+  const height = Number(layout?.height) || 24;
+  const b = itemFootprintBounds(item);
+  return b.minX >= -TOUCH_EPS && b.minY >= -TOUCH_EPS && b.maxX <= width + TOUCH_EPS && b.maxY <= height + TOUCH_EPS;
+}
+
+/** Сдвигает объект так, чтобы повёрнутый контур остался внутри плана. */
+export function clampItemToLayout(item, layout) {
+  const width = Number(layout?.width) || 40;
+  const height = Number(layout?.height) || 24;
+  const b = itemFootprintBounds(item);
+  let dx = 0;
+  let dy = 0;
+  if (b.minX < 0) dx = -b.minX;
+  if (b.maxX + dx > width) dx = width - b.maxX;
+  if (b.minX + dx < 0) dx = -b.minX;
+  if (b.minY < 0) dy = -b.minY;
+  if (b.maxY + dy > height) dy = height - b.maxY;
+  if (b.minY + dy < 0) dy = -b.minY;
+  if (Math.abs(dx) < 1e-9 && Math.abs(dy) < 1e-9) return item;
+  return {
+    ...item,
+    x: Math.round((Number(item.x) + dx) * 100) / 100,
+    y: Math.round((Number(item.y) + dy) * 100) / 100,
+  };
+}
+
+export function fitLayoutItems(layout) {
+  return {
+    ...layout,
+    items: (layout.items || []).map((it) => clampItemToLayout(it, layout)),
+  };
+}
+
+const MOVE_GRID = 0.5;
+const EDGE_SNAP = 0.35;
+
+function snapGrid(value, step = MOVE_GRID) {
+  return Math.round(value / step) * step;
+}
+
+function pickSnapDelta(raw, gridValue, candidates, threshold = EDGE_SNAP) {
+  let best = gridValue;
+  let bestDist = Math.abs(gridValue - raw);
+  for (const candidate of candidates) {
+    const dist = Math.abs(candidate - raw);
+    if (dist <= threshold && dist <= bestDist + 1e-9) {
+      best = candidate;
+      bestDist = dist;
+    }
+  }
+  return best;
+}
+
+/** Сдвиг к сетке, а рядом со стеной, объектом или краем плана — вплотную к краю. */
+export function snapMoveDelta(moving, others, layout, rawDx, rawDy) {
+  const xCands = [];
+  const yCands = [];
+  const planW = Number(layout?.width) || 40;
+  const planH = Number(layout?.height) || 24;
+  for (const item of moving || []) {
+    const box = itemFootprintBounds(item);
+    xCands.push(-box.minX, planW - box.maxX);
+    yCands.push(-box.minY, planH - box.maxY);
+    for (const other of others || []) {
+      if (!other || other.id === item.id) continue;
+      const edge = itemFootprintBounds(other);
+      xCands.push(edge.maxX - box.minX, edge.minX - box.maxX, edge.minX - box.minX, edge.maxX - box.maxX);
+      yCands.push(edge.maxY - box.minY, edge.minY - box.maxY, edge.minY - box.minY, edge.maxY - box.maxY);
+    }
+  }
+  return {
+    dx: pickSnapDelta(rawDx, snapGrid(rawDx), xCands),
+    dy: pickSnapDelta(rawDy, snapGrid(rawDy), yCands),
+  };
+}
+
+function movedItems(items, ids, dx, dy, origs = null) {
+  const idSet = new Set(ids);
+  const origById = origs ? new Map(origs.map((it) => [it.id, it])) : null;
+  return (items || []).map((it) => {
+    if (!idSet.has(it.id) || it.lockPos) return it;
+    const base = origById?.get(it.id) || it;
+    return { ...it, x: Math.round((base.x + dx) * 100) / 100, y: Math.round((base.y + dy) * 100) / 100 };
+  });
+}
+
+function moveBlocked(nextItems, ids, layout, floors, currentItems) {
+  const idSet = new Set(ids);
+  const oldById = new Map((currentItems || []).map((it) => [it.id, it]));
+  for (const it of nextItems) {
+    if (!idSet.has(it.id) || it.lockPos) continue;
+    if (!itemFitsLayout(it, layout)) return true;
+    if (placementBlocked(it, nextItems, floors, oldById.get(it.id))) return true;
+  }
+  return false;
+}
+
+/** Если сдвиг упирается в стену или объект, останавливает группу вплотную к препятствию. */
+export function clampMoveDelta(items, ids, dx, dy, layout, floors, origs = null) {
+  const next = movedItems(items, ids, dx, dy, origs);
+  if (!moveBlocked(next, ids, layout, floors, items)) return { dx, dy };
+  let lo = 0;
+  let hi = 1;
+  for (let i = 0; i < 14; i += 1) {
+    const mid = (lo + hi) / 2;
+    const trial = movedItems(items, ids, dx * mid, dy * mid, origs);
+    if (moveBlocked(trial, ids, layout, floors, items)) hi = mid;
+    else lo = mid;
+  }
+  let nextDx = Math.round(dx * lo * 100) / 100;
+  let nextDy = Math.round(dy * lo * 100) / 100;
+  if (moveBlocked(movedItems(items, ids, nextDx, nextDy, origs), ids, layout, floors, items)) {
+    nextDx = Math.round(dx * lo * 1000) / 1000;
+    nextDy = Math.round(dy * lo * 1000) / 1000;
+  }
+  if (moveBlocked(movedItems(items, ids, nextDx, nextDy, origs), ids, layout, floors, items)) {
+    return { dx: 0, dy: 0 };
+  }
+  return { dx: nextDx, dy: nextDy };
+}
+
+export function findFreePlacement(item, items, layout) {
+  const floors = Array.isArray(layout?.floors) && layout.floors.length ? layout.floors : [{ id: '1' }];
+  const start = clampItemToLayout(item, layout);
+  if (itemFitsLayout(start, layout) && !placementBlocked(start, items, floors)) return start;
+  const maxX = Math.max(0, (Number(layout?.width) || 40) - 0.5);
+  const maxY = Math.max(0, (Number(layout?.height) || 24) - 0.5);
+  for (let y = 0; y <= maxY + 1e-6; y = Math.round((y + 0.5) * 100) / 100) {
+    for (let x = 0; x <= maxX + 1e-6; x = Math.round((x + 0.5) * 100) / 100) {
+      const next = clampItemToLayout({ ...item, x, y }, layout);
+      if (itemFitsLayout(next, layout) && !placementBlocked(next, items, floors)) return next;
+    }
+  }
+  return start;
 }

@@ -24,11 +24,20 @@ import {
   applyItemPatch,
   cellMmOf,
   cellsToMm,
+  clampItemToLayout,
+  clampMoveDelta,
+  findFreePlacement,
+  fitLayoutItems,
   footprintsOverlap,
   hasElevation,
   hasHeight,
+  itemFitsLayout,
+  itemFootprintBounds,
+  layoutHasCollision,
   normalizeLayout,
+  placementBlocked,
   rescaleItems,
+  snapMoveDelta,
   withItemMm,
 } from './layoutUnits';
 
@@ -46,7 +55,6 @@ const KINDS = {
   label: { label: 'Подпись', w: 4, h: 1 },
 };
 
-const snap = (v) => Math.round(v * 2) / 2;
 const round2 = (v) => Math.round(v * 100) / 100;
 const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
 const normAngle = (v) => ((Math.round(Number(v) || 0) % 360) + 360) % 360;
@@ -154,8 +162,8 @@ function resizeByHandle(orig, handle, dx, dy, layout) {
   return {
     w,
     h,
-    x: round2(clamp(cx - w / 2, 0, Math.max(0, layout.width - w))),
-    y: round2(clamp(cy - h / 2, 0, Math.max(0, layout.height - h))),
+    x: round2(cx - w / 2),
+    y: round2(cy - h / 2),
   };
 }
 
@@ -190,7 +198,8 @@ export function LayoutTab({ warehouseId, settings, locations, setParam }) {
   const [saved, setSaved] = useState(null);
   const [mode, setMode] = useState('view');
   const [cell, setCell] = useState(24);
-  const [selectedId, setSelectedId] = useState(null);
+  const [selectedIds, setSelectedIds] = useState([]);
+  const [marquee, setMarquee] = useState(null);
   const [metric, setMetric] = useState('fill');
   const [days, setDays] = useState(30);
   const [highlight, setHighlight] = useState(null);
@@ -216,7 +225,7 @@ export function LayoutTab({ warehouseId, settings, locations, setParam }) {
       .getLayout(warehouseId)
       .then((l) => {
         if (cancelled) return;
-        const next = normalizeLayout(l);
+        const next = fitLayoutItems(normalizeLayout(l));
         setLayout(next);
         setSaved(JSON.stringify(next));
         setFloorId(normalizeFloors(next.floors)[0].id);
@@ -235,7 +244,14 @@ export function LayoutTab({ warehouseId, settings, locations, setParam }) {
     () => items.filter((it) => itemFloorId(it, floors) === floorId),
     [items, floors, floorId]
   );
-  const selected = floorItems.find((i) => i.id === selectedId) || null;
+  const selectedOnFloor = floorItems.filter((i) => selectedIds.includes(i.id));
+  const selected = selectedOnFloor.length === 1 ? selectedOnFloor[0] : null;
+  const selectedIdsRef = useRef(selectedIds);
+  selectedIdsRef.current = selectedIds;
+  const floorItemsRef = useRef(floorItems);
+  floorItemsRef.current = floorItems;
+  const layoutRef = useRef(layout);
+  layoutRef.current = layout;
 
   const updateItem = useCallback((id, patch) => {
     setLayout((l) => {
@@ -265,9 +281,52 @@ export function LayoutTab({ warehouseId, settings, locations, setParam }) {
             delete nextPatch.widthMm;
             delete nextPatch.depthMm;
           }
-          return applyItemPatch(it, nextPatch, cellMm);
+          const next = clampItemToLayout(applyItemPatch(it, nextPatch, cellMm), l);
+          if (!itemFitsLayout(next, l)) return it;
+          if (placementBlocked(next, l.items, normalizeFloors(l.floors), it)) return it;
+          return next;
         }),
       };
+    });
+  }, []);
+
+  const moveItemsBy = useCallback((ids, dx, dy, origs = null) => {
+    if (!ids?.length || (!dx && !dy)) return;
+    setLayout((l) => {
+      const idSet = new Set(ids);
+      const origById = origs ? new Map(origs.map((it) => [it.id, it])) : null;
+      const moving = l.items.filter((it) => idSet.has(it.id) && !it.lockPos);
+      if (!moving.length) return l;
+      let useDx = dx;
+      let useDy = dy;
+      for (const it of moving) {
+        const base = origById?.get(it.id) || it;
+        const b = itemFootprintBounds(base);
+        useDx = Math.min(useDx, (Number(l.width) || 40) - b.maxX);
+        useDx = Math.max(useDx, -b.minX);
+        useDy = Math.min(useDy, (Number(l.height) || 24) - b.maxY);
+        useDy = Math.max(useDy, -b.minY);
+      }
+      useDx = round2(useDx);
+      useDy = round2(useDy);
+      if (!useDx && !useDy && !origById) return l;
+      const floorsNow = normalizeFloors(l.floors);
+      const sourceItems = origById
+        ? l.items.map((it) => {
+            const base = origById.get(it.id);
+            return base ? { ...it, x: base.x, y: base.y } : it;
+          })
+        : l.items;
+      const clamped = clampMoveDelta(sourceItems, ids, useDx, useDy, l, floorsNow, origs);
+      useDx = clamped.dx;
+      useDy = clamped.dy;
+      if (!useDx && !useDy) return origById ? { ...l, items: sourceItems } : l;
+      const nextItems = l.items.map((it) => {
+        if (!idSet.has(it.id) || it.lockPos) return it;
+        const base = origById?.get(it.id) || it;
+        return { ...it, x: round2(base.x + useDx), y: round2(base.y + useDy) };
+      });
+      return { ...l, items: nextItems };
     });
   }, []);
 
@@ -317,11 +376,18 @@ export function LayoutTab({ warehouseId, settings, locations, setParam }) {
       const p = toCells(evt);
       const dx = p.x - d.start.x;
       const dy = p.y - d.start.y;
-      if (d.type === 'move') {
-        updateItem(d.id, {
-          x: clamp(round2(d.orig.x + snap(dx)), 0, layout.width - d.orig.w),
-          y: clamp(round2(d.orig.y + snap(dy)), 0, layout.height - d.orig.h),
+      if (d.type === 'marquee') {
+        d.cur = p;
+        setMarquee({ x0: d.start.x, y0: d.start.y, x1: p.x, y1: p.y });
+      } else if (d.type === 'move') {
+        const moving = (d.origs || []).map((orig) => {
+          const item = floorItemsRef.current.find((row) => row.id === orig.id) || orig;
+          return { ...item, x: orig.x, y: orig.y };
         });
+        const movingIds = new Set(d.ids);
+        const others = floorItemsRef.current.filter((row) => !movingIds.has(row.id));
+        const snapped = snapMoveDelta(moving, others, layoutRef.current, dx, dy);
+        moveItemsBy(d.ids, snapped.dx, snapped.dy, d.origs);
       } else if (d.type === 'rotate') {
         const ang = (Math.atan2(p.y - d.cy, p.x - d.cx) * 180) / Math.PI;
         const next = d.orig.rot + (ang - d.startAng);
@@ -331,6 +397,26 @@ export function LayoutTab({ warehouseId, settings, locations, setParam }) {
       }
     };
     const up = () => {
+      const d = dragRef.current;
+      if (d?.type === 'marquee') {
+        const x0 = Math.min(d.start.x, d.cur?.x ?? d.start.x);
+        const y0 = Math.min(d.start.y, d.cur?.y ?? d.start.y);
+        const x1 = Math.max(d.start.x, d.cur?.x ?? d.start.x);
+        const y1 = Math.max(d.start.y, d.cur?.y ?? d.start.y);
+        const dragged = Math.hypot(x1 - x0, y1 - y0) > 0.15;
+        if (dragged) {
+          const hitIds = floorItemsRef.current
+            .filter((it) => {
+              const b = itemFootprintBounds(it);
+              return b.maxX >= x0 && b.minX <= x1 && b.maxY >= y0 && b.minY <= y1;
+            })
+            .map((it) => it.id);
+          setSelectedIds(d.additive ? [...new Set([...d.origIds, ...hitIds])] : hitIds);
+        } else if (!d.additive) {
+          setSelectedIds([]);
+        }
+        setMarquee(null);
+      }
       dragRef.current = null;
     };
     window.addEventListener('pointermove', move);
@@ -340,7 +426,7 @@ export function LayoutTab({ warehouseId, settings, locations, setParam }) {
       window.removeEventListener('pointerup', up);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- toCells зависит только от cell
-  }, [cell, layout?.width, layout?.height, updateItem]);
+  }, [cell, layout?.width, layout?.height, updateItem, moveItemsBy]);
 
   const rotateSelected = useCallback(() => {
     if (!selected || selected.lockPos) return;
@@ -353,18 +439,22 @@ export function LayoutTab({ warehouseId, settings, locations, setParam }) {
   }, [selected, updateItem]);
 
   useEffect(() => {
-    if (mode !== 'edit' || !selected) return undefined;
+    if (mode !== 'edit' || !selectedIds.length) return undefined;
     const onKey = (e) => {
       if (['INPUT', 'SELECT', 'TEXTAREA'].includes(e.target?.tagName)) return;
       const step = 0.5;
       const moves = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] };
-      if (e.key === 'Delete') {
-        setLayout((l) => ({ ...l, items: l.items.filter((it) => it.id !== selected.id) }));
-        setSelectedId(null);
+      if (e.key === 'Escape') {
+        setSelectedIds([]);
+      } else if (e.key === 'Delete') {
+        const ids = new Set(selectedIds);
+        setLayout((l) => ({ ...l, items: l.items.filter((it) => !ids.has(it.id)) }));
+        setSelectedIds([]);
       } else if (['r', 'R', 'к', 'К'].includes(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey) {
         e.preventDefault();
         rotateSelected();
       } else if (
+        selected &&
         ['f', 'F', 'а', 'А'].includes(e.key) &&
         (selected.kind === 'rack' || selected.kind === 'table') &&
         !e.ctrlKey &&
@@ -375,26 +465,24 @@ export function LayoutTab({ warehouseId, settings, locations, setParam }) {
         cycleFront();
       } else if (moves[e.key]) {
         e.preventDefault();
-        if (selected.lockPos) return;
         const [dx, dy] = moves[e.key];
-        updateItem(selected.id, {
-          x: clamp(selected.x + dx, 0, layout.width - selected.w),
-          y: clamp(selected.y + dy, 0, layout.height - selected.h),
-        });
+        moveItemsBy(selectedIds, dx, dy);
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [mode, selected, layout?.width, layout?.height, updateItem, rotateSelected, cycleFront]);
+  }, [mode, selected, selectedIds, moveItemsBy, rotateSelected, cycleFront]);
 
   const addItem = (kind, extra = {}) => {
     const def = KINDS[kind];
     const cellMm = cellMmOf(layout);
+    const occupiedBottom = floorItems.reduce((m, it) => Math.max(m, it.y + it.h), 0);
+    const nextY = occupiedBottom > 0 ? round2(occupiedBottom + 0.5) : 1;
     const base = {
       id: newId(),
       kind,
       x: 1,
-      y: 1,
+      y: clamp(nextY, 0, Math.max(0, layout.height - def.h)),
       w: def.w,
       h: def.h,
       rot: 0,
@@ -405,9 +493,19 @@ export function LayoutTab({ warehouseId, settings, locations, setParam }) {
       zoneType: kind === 'zone' ? 'storage' : undefined,
       ...extra,
     };
-    const it = withItemMm(base, cellMm);
-    setLayout((l) => ({ ...l, items: [...l.items, it] }));
-    setSelectedId(it.id);
+    const floorsNow = normalizeFloors(layout.floors);
+    let host = layout;
+    let placed = findFreePlacement(withItemMm(base, cellMm), layout.items, layout);
+    if (placementBlocked(placed, layout.items, floorsNow)) {
+      host = { ...layout, height: Math.min(300, layout.height + Math.ceil(placed.h) + 2) };
+      placed = findFreePlacement({ ...placed, x: 1, y: layout.height + 0.5 }, layout.items, host);
+    }
+    if (placementBlocked(placed, layout.items, floorsNow)) {
+      setMessage({ ok: false, text: 'Нет свободного места: стеллажи, столы, колонны и стены не накладываются друг на друга' });
+      return;
+    }
+    setLayout((l) => ({ ...l, height: Math.max(l.height, host.height), items: [...l.items, placed] }));
+    setSelectedIds([placed.id]);
   };
 
   /** Расставить ещё не размещённые стеллажи рядами с проходами. */
@@ -424,13 +522,19 @@ export function LayoutTab({ warehouseId, settings, locations, setParam }) {
         x = 1;
         y += 3;
       }
-      added.push(
+      const host = { ...layout, height: Math.min(300, Math.max(layout.height, Math.ceil(y + 2))) };
+      const placed = findFreePlacement(
         withItemMm(
           { id: newId(), kind: 'rack', x, y, w, h: 1, label: '', rackKey: r.key, floorId, storageKind: 'shelf' },
           cellMmOf(layout),
           r
-        )
+        ),
+        [...layout.items, ...added],
+        host
       );
+      if (!placementBlocked(placed, [...layout.items, ...added], normalizeFloors(layout.floors))) {
+        added.push(placed);
+      }
       x += w + 1;
     }
     const needH = Math.max(layout.height, Math.ceil(y + 2));
@@ -438,10 +542,14 @@ export function LayoutTab({ warehouseId, settings, locations, setParam }) {
   };
 
   const save = async () => {
+    if (layoutHasCollision(layout.items, floors)) {
+      setMessage({ ok: false, text: 'Стеллажи, столы, колонны и стены не должны накладываться друг на друга' });
+      return;
+    }
     setBusy(true);
     setMessage(null);
     try {
-      const r = normalizeLayout(await addressStorageApi.saveLayout(warehouseId, layout));
+      const r = fitLayoutItems(normalizeLayout(await addressStorageApi.saveLayout(warehouseId, layout)));
       setLayout(r);
       setSaved(JSON.stringify(r));
       setMessage({ ok: true, text: 'План сохранён' });
@@ -480,7 +588,7 @@ export function LayoutTab({ warehouseId, settings, locations, setParam }) {
                 className={`erp-filter-btn${floorId === floor.id ? ' erp-filter-btn--active' : ''}`}
                 onClick={() => {
                   setFloorId(floor.id);
-                  setSelectedId(null);
+                  setSelectedIds([]);
                 }}
               >
                 {floor.label}
@@ -583,7 +691,9 @@ export function LayoutTab({ warehouseId, settings, locations, setParam }) {
               value={layout.width}
               min={5}
               max={300}
-              onChange={(e) => setLayout((l) => ({ ...l, width: clamp(Number(e.target.value) || 5, 5, 300) }))}
+              onChange={(e) =>
+                setLayout((l) => fitLayoutItems({ ...l, width: clamp(Number(e.target.value) || 5, 5, 300) }))
+              }
             />
             ×
             <input
@@ -592,7 +702,9 @@ export function LayoutTab({ warehouseId, settings, locations, setParam }) {
               value={layout.height}
               min={5}
               max={300}
-              onChange={(e) => setLayout((l) => ({ ...l, height: clamp(Number(e.target.value) || 5, 5, 300) }))}
+              onChange={(e) =>
+                setLayout((l) => fitLayoutItems({ ...l, height: clamp(Number(e.target.value) || 5, 5, 300) }))
+              }
             />{' '}
             клеток
           </span>
@@ -726,8 +838,20 @@ export function LayoutTab({ warehouseId, settings, locations, setParam }) {
               className={`address-layout__svg${edit ? ' address-layout__svg--edit' : ''}`}
               onPointerDown={(e) => {
                 if (e.target === svgRef.current || e.target.dataset?.bg) {
-                  setSelectedId(null);
-                  if (!edit) setOpenRackKey(null);
+                  if (!edit) {
+                    setOpenRackKey(null);
+                    return;
+                  }
+                  const additive = e.shiftKey || e.ctrlKey || e.metaKey;
+                  const start = toCells(e);
+                  dragRef.current = {
+                    type: 'marquee',
+                    start,
+                    cur: start,
+                    additive,
+                    origIds: selectedIdsRef.current,
+                  };
+                  setMarquee({ x0: start.x, y0: start.y, x1: start.x, y1: start.y });
                 }
               }}
             >
@@ -754,7 +878,8 @@ export function LayoutTab({ warehouseId, settings, locations, setParam }) {
                   }
                   const hit = it.kind === 'rack' && hitRacks.has(it.rackKey);
                   const missing = it.kind === 'rack' && it.rackKey && !rack;
-                  const isSel = edit && it.id === selectedId;
+                  const isSel = edit && selectedIds.includes(it.id);
+                  const showHandles = isSel && selectedIds.length === 1;
                   const text =
                     it.label ||
                     (it.kind === 'rack'
@@ -774,10 +899,13 @@ export function LayoutTab({ warehouseId, settings, locations, setParam }) {
                                 : it.kind === 'stairs'
                                   ? 'Лестница'
                                   : '');
+                  const cellMm = cellMmOf(layout);
+                  const wCells = Number(it.widthMm) > 0 ? Number(it.widthMm) / cellMm : it.w;
+                  const hCells = Number(it.depthMm) > 0 ? Number(it.depthMm) / cellMm : it.h;
                   const x = it.x * cell;
                   const y = it.y * cell;
-                  const w = it.w * cell;
-                  const h = it.h * cell;
+                  const w = wCells * cell;
+                  const h = hCells * cell;
                   const rot = normAngle(it.rot);
                   const cx = x + w / 2;
                   const cy = y + h / 2;
@@ -795,9 +923,31 @@ export function LayoutTab({ warehouseId, settings, locations, setParam }) {
                       onPointerDown={(e) => {
                         if (!edit) return;
                         e.stopPropagation();
-                        setSelectedId(it.id);
-                        if (it.lockPos) return;
-                        dragRef.current = { type: 'move', id: it.id, start: toCells(e), orig: { ...it } };
+                        const additive = e.shiftKey || e.ctrlKey || e.metaKey;
+                        let nextIds;
+                        if (additive) {
+                          nextIds = selectedIds.includes(it.id)
+                            ? selectedIds.filter((id) => id !== it.id)
+                            : [...selectedIds, it.id];
+                        } else if (selectedIds.includes(it.id) && selectedIds.length > 1) {
+                          nextIds = selectedIds;
+                        } else {
+                          nextIds = [it.id];
+                        }
+                        setSelectedIds(nextIds);
+                        if (it.lockPos || !nextIds.includes(it.id)) return;
+                        const moveIds = nextIds.filter((id) => {
+                          const item = floorItems.find((row) => row.id === id);
+                          return item && !item.lockPos;
+                        });
+                        dragRef.current = {
+                          type: 'move',
+                          ids: moveIds,
+                          start: toCells(e),
+                          origs: floorItems
+                            .filter((row) => moveIds.includes(row.id))
+                            .map((row) => ({ id: row.id, x: row.x, y: row.y, w: row.w, h: row.h, rot: row.rot })),
+                        };
                       }}
                       onClick={() => {
                         if (!edit && it.kind === 'rack' && rack) setOpenRackKey((cur) => (cur === rack.key ? null : rack.key));
@@ -851,7 +1001,7 @@ export function LayoutTab({ warehouseId, settings, locations, setParam }) {
                           <path d="M3.2 5.2 V4.1 a2.8 2.8 0 0 1 5.6 0 V5.2" fill="none" stroke="#fff" strokeWidth="1.2" />
                         </g>
                       ) : null}
-                      {isSel && !it.lockSize
+                      {showHandles && !it.lockSize
                         ? RESIZE_HANDLES.map((handle) => (
                             <rect
                               key={handle.id}
@@ -875,7 +1025,7 @@ export function LayoutTab({ warehouseId, settings, locations, setParam }) {
                             />
                           ))
                         : null}
-                      {isSel && !it.lockPos ? (
+                      {showHandles && !it.lockPos ? (
                         <g className="address-layout__rotate">
                           <line x1={cx} y1={y} x2={cx} y2={y - 18} stroke="#1faa6e" strokeWidth="1.4" />
                           <circle
@@ -904,6 +1054,18 @@ export function LayoutTab({ warehouseId, settings, locations, setParam }) {
                     </g>
                   );
                 })}
+              {marquee ? (
+                <rect
+                  x={Math.min(marquee.x0, marquee.x1) * cell}
+                  y={Math.min(marquee.y0, marquee.y1) * cell}
+                  width={Math.abs(marquee.x1 - marquee.x0) * cell}
+                  height={Math.abs(marquee.y1 - marquee.y0) * cell}
+                  fill="rgba(28, 126, 214, 0.12)"
+                  stroke="#1c7ed6"
+                  strokeDasharray="4 3"
+                  pointerEvents="none"
+                />
+              ) : null}
               </g>
             </svg>
           </div>
@@ -943,11 +1105,46 @@ export function LayoutTab({ warehouseId, settings, locations, setParam }) {
             </aside>
           ) : null}
 
+          {edit && !selectedIds.length ? (
+            <aside className="address-cell-panel">
+              <p className="muted-hint">
+                Клик выбирает один элемент. Ctrl или Shift и клик добавляют ещё. Рамкой по пустому месту можно выбрать
+                несколько сразу.
+              </p>
+            </aside>
+          ) : null}
+
+          {edit && selectedIds.length > 1 ? (
+            <aside className="address-cell-panel">
+              <div className="address-cell-panel__head">
+                <strong>Выбрано: {selectedIds.length}</strong>
+                <button type="button" className="btn btn-link btn-sm" onClick={() => setSelectedIds([])} aria-label="Закрыть">
+                  ✕
+                </button>
+              </div>
+              <p className="muted-hint">
+                Перетаскивайте выбранные элементы вместе. Ctrl или Shift и клик меняют набор. Delete — удалить выбранные.
+              </p>
+              <div className="address-cell-panel__actions">
+                <button
+                  type="button"
+                  className="btn btn-sm btn-danger"
+                  onClick={() => {
+                    const ids = new Set(selectedIds);
+                    setLayout((l) => ({ ...l, items: l.items.filter((it) => !ids.has(it.id)) }));
+                    setSelectedIds([]);
+                  }}
+                >
+                  Удалить
+                </button>
+              </div>
+            </aside>
+          ) : null}
           {edit && selected ? (
             <aside className="address-cell-panel">
               <div className="address-cell-panel__head">
                 <strong>{KINDS[selected.kind]?.label}</strong>
-                <button type="button" className="btn btn-link btn-sm" onClick={() => setSelectedId(null)} aria-label="Закрыть">
+                <button type="button" className="btn btn-link btn-sm" onClick={() => setSelectedIds([])} aria-label="Закрыть">
                   ✕
                 </button>
               </div>
@@ -1107,7 +1304,7 @@ export function LayoutTab({ warehouseId, settings, locations, setParam }) {
                   ['xMm', 'X, мм', cellsToMm(selected.x, cellMmOf(layout))],
                   ['yMm', 'Y, мм', cellsToMm(selected.y, cellMmOf(layout))],
                   ['widthMm', 'Ширина, мм', selected.widthMm],
-                  ['depthMm', 'Глубина, мм', selected.depthMm],
+                  ['depthMm', 'Длина, мм', selected.depthMm],
                   ...(hasHeight(selected.kind)
                     ? [['heightMm', selected.kind === 'shelf' ? 'Толщина, мм' : 'Высота, мм', selected.heightMm]]
                     : []),
@@ -1145,7 +1342,9 @@ export function LayoutTab({ warehouseId, settings, locations, setParam }) {
               </div>
               <p className="muted-hint">
                 Перетаскивайте мышью, синие ручки меняют размер, зелёная ручка сверху поворачивает. Shift — свободный
-                угол, без Shift шаг 15°. Закрепите положение или размер, чтобы элемент не сдвинулся при правке соседних.
+                угол, без Shift шаг 15°. Ctrl или Shift и клик добавляют элемент к выбору, рамкой по пустому месту можно
+                выбрать несколько. Стеллажи, столы, колонны и стены не накладываются друг на друга. Закрепите
+                положение или размер, чтобы элемент не сдвинулся при правке соседних.
                 Стрелки — сдвиг, R — повернуть на 90°, F — сменить перед стеллажа или стола, Delete — удалить. Оранжевая
                 кромка — перед: у стеллажа туда выезжают полки, у стола там стоит человек и оттуда начинается маршрут.
                 {selected.kind === 'shelf'
@@ -1175,7 +1374,7 @@ export function LayoutTab({ warehouseId, settings, locations, setParam }) {
                   className="btn btn-sm btn-danger"
                   onClick={() => {
                     setLayout((l) => ({ ...l, items: l.items.filter((it) => it.id !== selected.id) }));
-                    setSelectedId(null);
+                    setSelectedIds([]);
                   }}
                 >
                   Удалить

@@ -84,7 +84,9 @@ export function RackViewTab({ warehouseId, settings, locations, reloadLocations,
   const hitIds = useMemo(() => {
     if (!highlightProduct) return new Set();
     return new Set(
-      locations.filter((l) => l.products.some((p) => p.productId === highlightProduct.id)).map((l) => l.id)
+      locations
+        .filter((l) => l.isActive !== false && l.products.some((p) => p.productId === highlightProduct.id))
+        .map((l) => l.id)
     );
   }, [highlightProduct, locations]);
 

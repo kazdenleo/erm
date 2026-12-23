@@ -32,7 +32,7 @@ export function MovesTab({ warehouseId, settings, locations, reloadLocations, on
   const [movements, setMovements] = useState([]);
 
   const locById = useMemo(() => new Map(locations.map((l) => [l.id, l])), [locations]);
-  const activeLocations = useMemo(() => locations.filter((l) => l.isActive), [locations]);
+  const destinationLocations = locations;
 
   const loadPending = useCallback(async () => {
     try {
@@ -221,6 +221,7 @@ export function MovesTab({ warehouseId, settings, locations, reloadLocations, on
   const cellOption = (l) => (
     <option key={l.id} value={l.id}>
       {l.code}
+      {l.isActive ? '' : ' · пустая'}
       {l.capacity != null ? ` (${l.stockQty}/${l.capacity})` : l.stockQty ? ` (${l.stockQty} шт)` : ''}
     </option>
   );
@@ -334,7 +335,7 @@ export function MovesTab({ warehouseId, settings, locations, reloadLocations, on
                   <option value="">— выберите ячейку —</option>
                   {from !== UNPLACED ? <option value={UNPLACED}>Без адреса (снять с ячейки)</option> : null}
                   {whInfo?.assigned ? <optgroup label="Закреплённая">{cellOption(locById.get(whInfo.assigned.id) || whInfo.assigned)}</optgroup> : null}
-                  <optgroup label="Все ячейки">{activeLocations.map(cellOption)}</optgroup>
+                  <optgroup label="Все ячейки">{destinationLocations.map(cellOption)}</optgroup>
                 </select>
                 <button type="button" className="btn btn-link btn-sm" disabled={!product} onClick={() => setCellTarget('to')}>
                   скан
