@@ -28,16 +28,17 @@ import {
   clampMoveDelta,
   findFreePlacement,
   fitLayoutItems,
+  canStack,
   hasElevation,
   hasHeight,
   itemFitsLayout,
   itemFootprintBounds,
   layoutHasCollision,
-  liftShelfOntoRacks,
-  liftShelvesOntoRacks,
+  liftItemOntoSupports,
+  liftStackedItems,
   normalizeLayout,
   placementBlocked,
-  rackTopUnderShelf,
+  supportTopUnderItem,
   rescaleItems,
   snapMoveDelta,
   withItemMm,
@@ -227,7 +228,7 @@ export function LayoutTab({ warehouseId, settings, locations, setParam }) {
       .getLayout(warehouseId)
       .then((l) => {
         if (cancelled) return;
-        const next = liftShelvesOntoRacks(fitLayoutItems(normalizeLayout(l)));
+        const next = liftStackedItems(fitLayoutItems(normalizeLayout(l)));
         setLayout(next);
         setSaved(JSON.stringify(next));
         setFloorId(normalizeFloors(next.floors)[0].id);
@@ -258,41 +259,39 @@ export function LayoutTab({ warehouseId, settings, locations, setParam }) {
   const updateItem = useCallback((id, patch) => {
     setLayout((l) => {
       const cellMm = cellMmOf(l);
-      return {
-        ...l,
-        items: l.items.map((it) => {
-          if (it.id !== id) return it;
-          const nextPatch = { ...patch };
-          if (it.lockPos) {
-            const resizing =
-              nextPatch.w != null ||
-              nextPatch.h != null ||
-              nextPatch.widthMm != null ||
-              nextPatch.depthMm != null;
-            if (!resizing) {
-              delete nextPatch.x;
-              delete nextPatch.y;
-              delete nextPatch.xMm;
-              delete nextPatch.yMm;
-            }
-            delete nextPatch.rot;
+      const floorsNow = normalizeFloors(l.floors);
+      const items = l.items.map((it) => {
+        if (it.id !== id) return it;
+        const nextPatch = { ...patch };
+        if (it.lockPos) {
+          const resizing =
+            nextPatch.w != null ||
+            nextPatch.h != null ||
+            nextPatch.widthMm != null ||
+            nextPatch.depthMm != null;
+          if (!resizing) {
+            delete nextPatch.x;
+            delete nextPatch.y;
+            delete nextPatch.xMm;
+            delete nextPatch.yMm;
           }
-          if (it.lockSize) {
-            delete nextPatch.w;
-            delete nextPatch.h;
-            delete nextPatch.widthMm;
-            delete nextPatch.depthMm;
-            delete nextPatch.heightMm;
-          }
-          const patched = clampItemToLayout(applyItemPatch(it, nextPatch, cellMm), l);
-          const floorsNow = normalizeFloors(l.floors);
-          const itemsForLift = l.items.map((row) => (row.id === id ? patched : row));
-          const next = patched.kind === 'shelf' ? liftShelfOntoRacks(patched, itemsForLift, floorsNow) : patched;
-          if (!itemFitsLayout(next, l)) return it;
-          if (placementBlocked(next, itemsForLift, floorsNow, it)) return it;
-          return next;
-        }),
-      };
+          delete nextPatch.rot;
+        }
+        if (it.lockSize) {
+          delete nextPatch.w;
+          delete nextPatch.h;
+          delete nextPatch.widthMm;
+          delete nextPatch.depthMm;
+          delete nextPatch.heightMm;
+        }
+        const patched = clampItemToLayout(applyItemPatch(it, nextPatch, cellMm), l);
+        const itemsForLift = l.items.map((row) => (row.id === id ? patched : row));
+        const next = canStack(patched.kind) ? liftItemOntoSupports(patched, itemsForLift, floorsNow) : patched;
+        if (!itemFitsLayout(next, l)) return it;
+        if (placementBlocked(next, itemsForLift, floorsNow, it)) return it;
+        return next;
+      });
+      return liftStackedItems({ ...l, items, floors: floorsNow });
     });
   }, []);
 
@@ -334,7 +333,7 @@ export function LayoutTab({ warehouseId, settings, locations, setParam }) {
       });
       return {
         ...l,
-        items: nextItems.map((it) => (idSet.has(it.id) ? liftShelfOntoRacks(it, nextItems, floorsNow) : it)),
+        items: liftStackedItems({ items: nextItems, floors: floorsNow }, idSet).items,
       };
     });
   }, []);
@@ -505,17 +504,15 @@ export function LayoutTab({ warehouseId, settings, locations, setParam }) {
     const floorsNow = normalizeFloors(layout.floors);
     let host = layout;
     let placed = findFreePlacement(withItemMm(base, cellMm), layout.items, layout);
-    if (placementBlocked(placed, layout.items, floorsNow)) {
+    if (placementBlocked(placed, layout.items, floorsNow, null, false)) {
       host = { ...layout, height: Math.min(300, layout.height + Math.ceil(placed.h) + 2) };
       placed = findFreePlacement({ ...placed, x: 1, y: layout.height + 0.5 }, layout.items, host);
     }
-    if (placementBlocked(placed, layout.items, floorsNow)) {
+    if (placementBlocked(placed, layout.items, floorsNow, null, false)) {
       setMessage({ ok: false, text: 'Нет свободного места: стеллажи, столы, колонны и стены не накладываются друг на друга' });
       return;
     }
-    const itemsWithPlaced = [...layout.items, placed];
-    const lifted = liftShelfOntoRacks(placed, itemsWithPlaced, floorsNow);
-    setLayout((l) => ({ ...l, height: Math.max(l.height, host.height), items: [...l.items, lifted] }));
+    setLayout((l) => ({ ...l, height: Math.max(l.height, host.height), items: [...l.items, placed] }));
     setSelectedIds([placed.id]);
   };
 
@@ -543,7 +540,7 @@ export function LayoutTab({ warehouseId, settings, locations, setParam }) {
         [...layout.items, ...added],
         host
       );
-      if (!placementBlocked(placed, [...layout.items, ...added], normalizeFloors(layout.floors))) {
+      if (!placementBlocked(placed, [...layout.items, ...added], normalizeFloors(layout.floors), null, false)) {
         added.push(placed);
       }
       x += w + 1;
@@ -553,7 +550,7 @@ export function LayoutTab({ warehouseId, settings, locations, setParam }) {
   };
 
   const save = async () => {
-    const prepared = liftShelvesOntoRacks(layout);
+    const prepared = liftStackedItems(layout);
     if (layoutHasCollision(prepared.items, floors)) {
       setMessage({ ok: false, text: 'Стеллажи, столы, колонны и стены не должны накладываться друг на друга' });
       return;
@@ -561,7 +558,7 @@ export function LayoutTab({ warehouseId, settings, locations, setParam }) {
     setBusy(true);
     setMessage(null);
     try {
-      const r = liftShelvesOntoRacks(fitLayoutItems(normalizeLayout(await addressStorageApi.saveLayout(warehouseId, prepared))));
+      const r = liftStackedItems(fitLayoutItems(normalizeLayout(await addressStorageApi.saveLayout(warehouseId, prepared))));
       setLayout(r);
       setSaved(JSON.stringify(r));
       setMessage({ ok: true, text: 'План сохранён' });
@@ -879,7 +876,9 @@ export function LayoutTab({ warehouseId, settings, locations, setParam }) {
                 .sort((a, b) => {
                   const layer = (it) =>
                     it.kind === 'zone' || it.kind === 'aisle' ? 0 : it.kind === 'wall' ? 1 : it.kind === 'shelf' ? 3 : 2;
-                  return layer(a) - layer(b);
+                  const layerDiff = layer(a) - layer(b);
+                  if (layerDiff) return layerDiff;
+                  return (Number(a.elevationMm) || 0) - (Number(b.elevationMm) || 0);
                 })
                 .map((it) => {
                   const st = itemStyle(it.kind);
@@ -968,7 +967,7 @@ export function LayoutTab({ warehouseId, settings, locations, setParam }) {
                       <title>
                         {it.kind === 'rack'
                           ? `${text}${rack ? ` · ${rack.locations.length} яч.` : missing ? ' · нет ячеек с таким стеллажом' : ''}`
-                          : `${KINDS[it.kind]?.label || ''}${it.kind === 'shelf' && Number(it.elevationMm) > 0 ? ` · ${it.elevationMm} мм от пола` : ''}`}
+                          : `${KINDS[it.kind]?.label || ''}${canStack(it.kind) && Number(it.elevationMm) > 0 ? ` · ${it.elevationMm} мм от пола` : ''}`}
                       </title>
                       <g transform={rot ? `rotate(${rot} ${cx} ${cy})` : undefined}>
                       <rect
@@ -980,7 +979,7 @@ export function LayoutTab({ warehouseId, settings, locations, setParam }) {
                         fill={fill}
                         stroke={hit ? PLAN.hit : missing ? '#fa5252' : isSel ? '#1c7ed6' : st.stroke}
                         strokeWidth={hit || isSel ? 3 : 1}
-                        strokeDasharray={missing ? '4 3' : it.kind === 'shelf' && Number(it.elevationMm) > 0 ? '5 3' : st.dash}
+                        strokeDasharray={missing ? '4 3' : canStack(it.kind) && Number(it.elevationMm) > 0 ? '5 3' : st.dash}
                       />
                       <LayoutItemGlyph
                         kind={it.kind}
@@ -1318,7 +1317,7 @@ export function LayoutTab({ warehouseId, settings, locations, setParam }) {
                   ['widthMm', 'Ширина, мм', selected.widthMm],
                   ['depthMm', 'Длина, мм', selected.depthMm],
                   ...(hasHeight(selected.kind)
-                    ? [['heightMm', selected.kind === 'shelf' ? 'Толщина, мм' : 'Высота, мм', selected.heightMm]]
+                    ? [['heightMm', 'Высота, мм', selected.heightMm]]
                     : []),
                   ...(hasElevation(selected.kind) ? [['elevationMm', 'От пола, мм', selected.elevationMm ?? 0]] : []),
                 ].map(([key, label, value]) => (
@@ -1338,31 +1337,31 @@ export function LayoutTab({ warehouseId, settings, locations, setParam }) {
                     />
                   </label>
                 ))}
-                {selected.kind === 'shelf' ? (
+                {canStack(selected.kind) ? (
                   <button
                     type="button"
                     className="btn btn-sm btn-secondary"
                     onClick={() => {
-                      const top = rackTopUnderShelf(selected, floorItems, floors);
+                      const top = supportTopUnderItem(selected, floorItems, floors);
                       const floorTop = floorItems
-                        .filter((it) => it.kind === 'rack')
-                        .reduce((m, it) => Math.max(m, Number(it.heightMm) || 2000), 0);
+                        .filter((it) => canStack(it.kind) && it.id !== selected.id)
+                        .reduce((m, it) => Math.max(m, (Number(it.elevationMm) || 0) + (Number(it.heightMm) || (it.kind === 'shelf' ? 40 : 2000))), 0);
                       updateItem(selected.id, { elevationMm: top || floorTop || 2000 });
                     }}
                   >
-                    Поставить над стеллажом
+                    Поставить над стеллажом или полкой
                   </button>
                 ) : null}
               </div>
               <p className="muted-hint">
                 Перетаскивайте мышью, синие ручки меняют размер, зелёная ручка сверху поворачивает. Shift — свободный
                 угол, без Shift шаг 15°. Ctrl или Shift и клик добавляют элемент к выбору, рамкой по пустому месту можно
-                выбрать несколько. Стеллажи, столы, колонны и стены не накладываются друг на друга. Закрепите
+                выбрать несколько. Стеллажи, столы, колонны и стены не накладываются друг на друга на одном уровне. Закрепите
                 положение или размер, чтобы элемент не сдвинулся при правке соседних.
                 Стрелки — сдвиг, R — повернуть на 90°, F — сменить перед стеллажа или стола, Delete — удалить. Оранжевая
                 кромка — перед: у стеллажа туда выезжают полки, у стола там стоит человек и оттуда начинается маршрут.
-                {selected.kind === 'shelf'
-                  ? ' Полку можно поставить над стеллажом: перетащите её на стеллаж, она поднимется на его высоту.'
+                {canStack(selected.kind)
+                  ? ' Стеллаж можно поставить над стеллажами, полку — над полками и стеллажами: перетащите объект на опору, он поднимется на её высоту.'
                   : ''}
               </p>
               <div className="address-cell-panel__actions">

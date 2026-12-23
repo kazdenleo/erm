@@ -54,14 +54,18 @@ export function hasHeight(kind) {
 }
 
 export function hasElevation(kind) {
-  return kind === 'shelf';
+  return kind === 'shelf' || kind === 'rack';
+}
+
+export function canStack(kind) {
+  return kind === 'shelf' || kind === 'rack';
 }
 
 export function itemElevationMm(item) {
   if (!hasElevation(item?.kind)) return 0;
   const n = Math.round(Number(item?.elevationMm));
   if (!Number.isFinite(n) || n < 0) return 0;
-  return clamp(n, 0, 12000);
+  return clamp(n, 0, 24000);
 }
 
 export function withItemMm(item, cellMm, rack = null) {
@@ -96,8 +100,9 @@ export function withItemMm(item, cellMm, rack = null) {
     next.elevationMm = itemElevationMm(item);
     return next;
   }
-  delete next.elevationMm;
   next.heightMm = clamp(heightMm, item.kind === 'table' || item.kind === 'desk' ? 400 : 200, 12000);
+  if (item.kind === 'rack') next.elevationMm = itemElevationMm(item);
+  else delete next.elevationMm;
   return next;
 }
 
@@ -173,6 +178,7 @@ export function itemDrawHeight(item, rack, cellMm) {
   const z = heightMm / (Number(cellMm) || DEFAULT_CELL_MM);
   if (item.kind === 'table') return z + 0.45;
   if (item.kind === 'shelf') return itemBaseHeight(item, cellMm) + Math.max(0.08, z);
+  if (item.kind === 'rack') return itemBaseHeight(item, cellMm) + Math.max(0.12, z);
   return Math.max(0.12, z);
 }
 
@@ -264,45 +270,85 @@ export function itemsCollide(a, b) {
   return footprintsOverlap(a, b);
 }
 
-function rackHeightMm(rack) {
-  return Number(rack?.heightMm) > 0 ? Number(rack.heightMm) : defaultHeightMm('rack');
+function itemHeightMm(item) {
+  return Number(item?.heightMm) > 0 ? Number(item.heightMm) : defaultHeightMm(item?.kind);
 }
 
-/** Высота стеллажей, над которыми стоит полка. */
-export function rackTopUnderShelf(shelf, items, floors) {
-  if (shelf?.kind !== 'shelf') return 0;
-  const floorId = String(shelf.floorId || floors?.[0]?.id || '1');
+function itemTopMm(item) {
+  return itemElevationMm(item) + itemHeightMm(item);
+}
+
+function isSupportFor(item, other) {
+  if (!other || other.id === item.id || !canStack(other.kind)) return false;
+  if (itemElevationMm(other) > itemElevationMm(item) + 1) return false;
+  return footprintsOverlap(item, other);
+}
+
+/** Верх стеллажей и полок, на которые можно поставить этот объект. */
+export function supportTopUnderItem(item, items, floors) {
+  if (!canStack(item?.kind)) return 0;
+  const floorId = String(item.floorId || floors?.[0]?.id || '1');
   let top = 0;
   for (const other of items || []) {
-    if (!other || other.id === shelf.id || other.kind !== 'rack') continue;
-    if (String(other.floorId || floors?.[0]?.id || '1') !== floorId) continue;
-    if (!footprintsOverlap(shelf, other)) continue;
-    top = Math.max(top, rackHeightMm(other));
+    if (String(other?.floorId || floors?.[0]?.id || '1') !== floorId) continue;
+    if (!isSupportFor(item, other)) continue;
+    top = Math.max(top, itemTopMm(other));
   }
   return top;
 }
 
-/** Если полка пересекает стеллаж по плану, поднимает её на верх стеллажа. */
+/** Высота опоры под полкой: стеллаж или другая полка. */
+export function rackTopUnderShelf(shelf, items, floors) {
+  return supportTopUnderItem(shelf, items, floors);
+}
+
+/** Если объект пересекает стеллаж или полку по плану, поднимает его на верх опоры. */
+export function liftItemOntoSupports(item, items, floors) {
+  if (!canStack(item?.kind)) return item;
+  const top = supportTopUnderItem(item, items, floors);
+  if (!top || itemElevationMm(item) >= top) return item;
+  return { ...item, elevationMm: top };
+}
+
 export function liftShelfOntoRacks(shelf, items, floors) {
-  const top = rackTopUnderShelf(shelf, items, floors);
-  if (!top || itemElevationMm(shelf) >= top) return shelf;
-  return { ...shelf, elevationMm: top };
+  return liftItemOntoSupports(shelf, items, floors);
+}
+
+function shouldLiftRack(item, liftRackIds) {
+  if (item?.kind !== 'rack') return false;
+  if (liftRackIds?.has(item.id)) return true;
+  return itemElevationMm(item) > 0;
+}
+
+/** Поднимает полки и уже стоящие сверху стеллажи на опоры под ними. */
+export function liftStackedItems(layout, liftRackIds = null) {
+  const floors = Array.isArray(layout?.floors) && layout.floors.length ? layout.floors : [{ id: '1' }];
+  const rackIds = liftRackIds instanceof Set ? liftRackIds : new Set(liftRackIds || []);
+  let items = layout?.items || [];
+  for (let pass = 0; pass < items.length + 1; pass += 1) {
+    let changed = false;
+    const current = items;
+    const next = current.map((it) => {
+      if (it?.kind !== 'shelf' && !shouldLiftRack(it, rackIds)) return it;
+      const lifted = liftItemOntoSupports(it, current, floors);
+      if (lifted !== it) changed = true;
+      return lifted;
+    });
+    items = next;
+    if (!changed) break;
+  }
+  return { ...layout, items };
 }
 
 export function liftShelvesOntoRacks(layout) {
-  const floors = Array.isArray(layout?.floors) && layout.floors.length ? layout.floors : [{ id: '1' }];
-  const items = layout?.items || [];
-  return {
-    ...layout,
-    items: items.map((it) => liftShelfOntoRacks(it, items, floors)),
-  };
+  return liftStackedItems(layout);
 }
 
-export function placementBlocked(next, items, floors, current = null) {
-  const placed = next?.kind === 'shelf' ? liftShelfOntoRacks(next, items, floors) : next;
+export function placementBlocked(next, items, floors, current = null, lift = true) {
+  const placed = lift && canStack(next?.kind) ? liftItemOntoSupports(next, items, floors) : next;
   if (!isSolidKind(placed?.kind)) return false;
   const floorId = String(placed.floorId || floors?.[0]?.id || '1');
-  const currentPlaced = current?.kind === 'shelf' ? liftShelfOntoRacks(current, items, floors) : current;
+  const currentPlaced = canStack(current?.kind) ? liftItemOntoSupports(current, items, floors) : current;
   for (const other of items || []) {
     if (!other || other.id === placed.id) continue;
     if (String(other.floorId || floors?.[0]?.id || '1') !== floorId) continue;
@@ -314,7 +360,7 @@ export function placementBlocked(next, items, floors, current = null) {
 }
 
 export function layoutHasCollision(items, floors) {
-  const list = (items || []).map((it) => liftShelfOntoRacks(it, items, floors));
+  const list = liftStackedItems({ items, floors }).items;
   for (let i = 0; i < list.length; i += 1) {
     for (let j = i + 1; j < list.length; j += 1) {
       const a = list[i];
@@ -435,7 +481,7 @@ function moveBlocked(nextItems, ids, layout, floors, currentItems) {
   for (const it of nextItems) {
     if (!idSet.has(it.id) || it.lockPos) continue;
     if (!itemFitsLayout(it, layout)) return true;
-    const placed = it.kind === 'shelf' ? liftShelfOntoRacks(it, nextItems, floors) : it;
+    const placed = canStack(it.kind) ? liftItemOntoSupports(it, nextItems, floors) : it;
     if (placementBlocked(placed, nextItems, floors, oldById.get(it.id))) return true;
   }
   return false;
@@ -468,13 +514,13 @@ export function clampMoveDelta(items, ids, dx, dy, layout, floors, origs = null)
 export function findFreePlacement(item, items, layout) {
   const floors = Array.isArray(layout?.floors) && layout.floors.length ? layout.floors : [{ id: '1' }];
   const start = clampItemToLayout(item, layout);
-  if (itemFitsLayout(start, layout) && !placementBlocked(start, items, floors)) return start;
+  if (itemFitsLayout(start, layout) && !placementBlocked(start, items, floors, null, false)) return start;
   const maxX = Math.max(0, (Number(layout?.width) || 40) - 0.5);
   const maxY = Math.max(0, (Number(layout?.height) || 24) - 0.5);
   for (let y = 0; y <= maxY + 1e-6; y = Math.round((y + 0.5) * 100) / 100) {
     for (let x = 0; x <= maxX + 1e-6; x = Math.round((x + 0.5) * 100) / 100) {
       const next = clampItemToLayout({ ...item, x, y }, layout);
-      if (itemFitsLayout(next, layout) && !placementBlocked(next, items, floors)) return next;
+      if (itemFitsLayout(next, layout) && !placementBlocked(next, items, floors, null, false)) return next;
     }
   }
   return start;

@@ -93,6 +93,12 @@ export function itemDepth(item) {
   return corners.reduce((sum, p) => sum + p.x + p.y, 0) / corners.length;
 }
 
+/** Ближний к камере угол: длинная стена иначе рисуется раньше стеллажа и стеллаж её пересекает. */
+export function itemNearDepth(item) {
+  const corners = footprintCorners(item);
+  return corners.reduce((max, p) => Math.max(max, p.x + p.y), -Infinity);
+}
+
 /** Камера смотрит со стороны больших x+y: такая стена стоит перед складом и закрывает стеллажи. */
 export function isNearCameraWall(item, layout) {
   const cx = Number(item?.x) + Number(item?.w) / 2;
@@ -130,13 +136,13 @@ export function rackHeight(rack, item = null, cellMm = 500) {
   return n * SHELF_H + 0.18;
 }
 
-export function shelfBand(rack, shelfIndex, drawHeight = null) {
+export function shelfBand(rack, shelfIndex, drawHeight = null, baseZ = 0) {
   const shelves = shelvesBottomUp(rack);
   const drawn = Math.min(MAX_DRAW_SHELVES, Math.max(1, shelves.length));
   const idx = Math.max(0, Math.min(drawn - 1, shelfIndex));
   const height = drawHeight || rackHeight(rack);
   const shelfH = Math.max(0.18, (height - 0.16) / drawn);
-  const z0 = 0.08 + idx * shelfH;
+  const z0 = (Number(baseZ) || 0) + 0.08 + idx * shelfH;
   return { z0, z1: z0 + shelfH * 0.72, shelf: shelves[Math.min(idx, shelves.length - 1)] };
 }
 
@@ -484,13 +490,13 @@ export function collectBounds(layout, racksByKey) {
   }
   for (const item of layout.items) {
     const rack = item.kind === 'rack' ? racksByKey.get(item.rackKey) : null;
+    const z0 = item.kind === 'rack' || item.kind === 'shelf' ? itemBaseHeight(item, layout.cellMm) : 0;
     const z1 =
       item.kind === 'rack'
-        ? rackHeight(rack, item, layout.cellMm)
+        ? z0 + rackHeight(rack, item, layout.cellMm)
         : item.kind === 'wall' && isNearCameraWall(item, layout)
           ? Math.min(itemDrawHeight(item, rack, layout.cellMm), WALL_CUTAWAY_MM / (Number(layout.cellMm) || 500))
           : itemDrawHeight(item, rack, layout.cellMm);
-    const z0 = item.kind === 'shelf' ? itemBaseHeight(item, layout.cellMm) : 0;
     pushBox(item, z0, z1);
     if (item.kind === 'rack') {
       const dir = rackFrontDir(item);

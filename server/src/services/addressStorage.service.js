@@ -76,7 +76,7 @@ function clampMm(v, min, max, fallback) {
 function clampElevationMm(v) {
   const n = Math.round(Number(v));
   if (!Number.isFinite(n) || n < 0) return 0;
-  return Math.min(12000, n);
+  return Math.min(24000, n);
 }
 
 const DEFAULT_ITEM_HEIGHT_MM = { rack: 2000, wall: 3000, door: 2200, table: 750, desk: 750, shelf: 40, column: 3000, stairs: 3000 };
@@ -127,6 +127,7 @@ function normalizeLayoutItem(it, cellMm) {
     next.elevationMm = clampElevationMm(it?.elevationMm);
   } else if (DEFAULT_ITEM_HEIGHT_MM[kind]) {
     next.heightMm = clampMm(it?.heightMm, kind === 'table' || kind === 'desk' ? 400 : 200, 12000, DEFAULT_ITEM_HEIGHT_MM[kind]);
+    if (kind === 'rack') next.elevationMm = clampElevationMm(it?.elevationMm);
   }
   return next;
 }

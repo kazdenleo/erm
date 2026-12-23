@@ -9,7 +9,7 @@ import {
   collectBounds,
   footprintCorners,
   isNearCameraWall,
-  itemDepth,
+  itemNearDepth,
   localCorners,
   pickRoute,
   pointsAttr,
@@ -197,7 +197,8 @@ function focusRackBounds(items, racksByKey, cellMm) {
   const pts = [];
   for (const item of items) {
     const rack = racksByKey.get(item.rackKey) || null;
-    const height = rackHeight(rack, item, cellMm);
+    const z0 = itemBaseHeight(item, cellMm);
+    const height = z0 + rackHeight(rack, item, cellMm);
     const corners = footprintCorners(item);
     const cx = corners.reduce((s, c) => s + c.x, 0) / corners.length;
     const cy = corners.reduce((s, c) => s + c.y, 0) / corners.length;
@@ -207,7 +208,7 @@ function focusRackBounds(items, racksByKey, cellMm) {
       const len = Math.hypot(dx, dy) || 1;
       const ex = c.x + (dx / len) * 2.4;
       const ey = c.y + (dy / len) * 2.4;
-      pts.push(project(ex, ey, 0), project(ex, ey, height + 0.2));
+      pts.push(project(ex, ey, z0), project(ex, ey, height + 0.2));
     }
   }
   return boundsFromPoints(pts);
@@ -240,10 +241,10 @@ function floorAnchor(point) {
   return { ...project(point.x, point.y, 0), plan: point };
 }
 
-function screenHull(item, height) {
+function screenHull(item, height, z0 = 0) {
   const corners = footprintCorners(item);
   const pts = [
-    ...corners.map((c) => project(c.x, c.y, 0)),
+    ...corners.map((c) => project(c.x, c.y, z0)),
     ...corners.map((c) => project(c.x, c.y, height)),
   ].sort((a, b) => a.x - b.x || a.y - b.y);
   const cross = (o, a, b) => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
@@ -712,7 +713,9 @@ function IsoShelf({ item, cellMm }) {
 
 function IsoRack({ item, rack, hits, onClick, cellMm, open = false, slideDir = { x: 0, y: 1 }, slideMax = 0.7, cutaway = false, faded = false, ghost = false }) {
   const shelves = shelvesBottomUp(rack);
-  const height = cutaway ? 0.22 : rackHeight(rack, item, cellMm);
+  const zBase = itemBaseHeight(item, cellMm);
+  const rackH = cutaway ? 0.22 : rackHeight(rack, item, cellMm);
+  const height = zBase + rackH;
   const progress = useRackOpenProgress(open, hits.map((h) => h.code).join(','));
   if (ghost) {
     const floor = footprintCorners(item).map((c) => project(c.x, c.y, 0.03));
@@ -748,7 +751,7 @@ function IsoRack({ item, rack, hits, onClick, cellMm, open = false, slideDir = {
       a,
       b,
       visible: faceVisible(a, b),
-      points: [project(a.x, a.y, 0), project(b.x, b.y, 0), project(b.x, b.y, height), project(a.x, a.y, height)],
+      points: [project(a.x, a.y, zBase), project(b.x, b.y, zBase), project(b.x, b.y, height), project(a.x, a.y, height)],
     });
   }
   const faceOutward = (face) => {
@@ -812,8 +815,8 @@ function IsoRack({ item, rack, hits, onClick, cellMm, open = false, slideDir = {
             {opens && progress > 0.02 ? (
               <polygon
                 points={pointsAttr([
-                  project(cavityA.x, cavityA.y, 0.06),
-                  project(cavityB.x, cavityB.y, 0.06),
+                  project(cavityA.x, cavityA.y, zBase + 0.06),
+                  project(cavityB.x, cavityB.y, zBase + 0.06),
                   project(cavityB.x, cavityB.y, height - 0.06),
                   project(cavityA.x, cavityA.y, height - 0.06),
                 ])}
@@ -825,7 +828,7 @@ function IsoRack({ item, rack, hits, onClick, cellMm, open = false, slideDir = {
             ) : null}
             {!cutaway && (hit || progress > 0.02 ? opens : true)
               ? drawnShelves.map((shelf, shelfIndex) => {
-              const band = shelfBand(rack, shelfIndex, height);
+              const band = shelfBand(rack, shelfIndex, rackH, zBase);
               const shelfHit = rackHits.some((h) => shelfKeysEqual(h.shelf, shelf.shelf));
               const cells = shelf.cells || [];
               const slots = Math.max(cells.length, 1);
@@ -935,8 +938,8 @@ function IsoRack({ item, rack, hits, onClick, cellMm, open = false, slideDir = {
                     <polygon
                       key={`post-${postIndex}`}
                       points={pointsAttr([
-                        project(origin.x, origin.y, 0),
-                        project(p1.x, p1.y, 0),
+                        project(origin.x, origin.y, zBase),
+                        project(p1.x, p1.y, zBase),
                         project(p1.x, p1.y, height),
                         project(origin.x, origin.y, height),
                       ])}
@@ -960,8 +963,8 @@ function IsoRack({ item, rack, hits, onClick, cellMm, open = false, slideDir = {
             <polygon
               key={`front-post-${faceIndex}-${postIndex}`}
               points={pointsAttr([
-                project(origin.x, origin.y, 0),
-                project(p1.x, p1.y, 0),
+                project(origin.x, origin.y, zBase),
+                project(p1.x, p1.y, zBase),
                 project(p1.x, p1.y, height),
                 project(origin.x, origin.y, height),
               ])}
@@ -976,7 +979,7 @@ function IsoRack({ item, rack, hits, onClick, cellMm, open = false, slideDir = {
       {hit && !cutaway
         ? drawnShelves.map((shelf, shelfIndex) => {
             if (!rackHits.some((h) => shelfKeysEqual(h.shelf, shelf.shelf))) return null;
-            const band = shelfBand(rack, shelfIndex, height);
+            const band = shelfBand(rack, shelfIndex, rackH, zBase);
             const ends = allFaces
               .map((face) => {
                 const faceOut = faceOutward(face);
@@ -1145,7 +1148,7 @@ export function WarehouseIsoView({
   const vb = `${framed.minX - pad} ${framed.minY - pad} ${framed.maxX - framed.minX + pad * 2} ${framed.maxY - framed.minY + pad * 2}`;
   const focusViewRack = view.items.find((it) => it.kind === 'rack' && it.rackKey === focusHit?.rackKey) || null;
   const wallHidesFocus = (item) => {
-    if (focusViewRack) return itemDepth(item) > itemDepth(focusViewRack) + 0.05;
+    if (focusViewRack) return itemNearDepth(item) > itemNearDepth(focusViewRack) + 0.05;
     return isNearCameraWall(item, view);
   };
   const routeScreen = (() => {
@@ -1157,7 +1160,8 @@ export function WarehouseIsoView({
   })();
   const rackScreenPoly = (item) => {
     const rack = racksByKey.get(item.rackKey) || null;
-    return screenHull(item, rackHeight(rack, item, view.cellMm));
+    const z0 = itemBaseHeight(item, view.cellMm);
+    return screenHull(item, z0 + rackHeight(rack, item, view.cellMm), z0);
   };
   const usedRacks = useMemo(() => {
     if (Array.isArray(usedRackKeys) && usedRackKeys.length) return new Set(usedRackKeys);
@@ -1192,13 +1196,13 @@ export function WarehouseIsoView({
     .filter((it) => it.kind !== 'zone' && it.kind !== 'label' && it.kind !== 'aisle')
     .slice()
     .sort((a, b) => {
-      const depth = itemDepth(a) - itemDepth(b);
+      const depth = itemNearDepth(a) - itemNearDepth(b);
       if (Math.abs(depth) > 0.05) return depth;
       return itemBaseHeight(a, view.cellMm) - itemBaseHeight(b, view.cellMm);
     });
   for (let i = 0; i < solids.length; i += 1) {
     const shelf = solids[i];
-    if (shelf.kind !== 'shelf' || itemBaseHeight(shelf, view.cellMm) <= 0.05) continue;
+    if ((shelf.kind !== 'shelf' && shelf.kind !== 'rack') || itemBaseHeight(shelf, view.cellMm) <= 0.05) continue;
     let insertAfter = i;
     for (let j = i + 1; j < solids.length; j += 1) {
       if (footprintsOverlap(shelf, solids[j])) insertAfter = j;
