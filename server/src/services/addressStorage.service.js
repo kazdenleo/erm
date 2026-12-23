@@ -8,9 +8,48 @@
 
 import { query, transaction } from '../config/database.js';
 
-export const LOCATION_TYPES = ['storage', 'picking', 'receiving', 'shipping', 'defect', 'returns'];
+export const LOCATION_TYPES = [
+  'storage',
+  'picking',
+  'receiving',
+  'shipping',
+  'defect',
+  'returns',
+  'quarantine',
+  'buffer',
+  'pack',
+  'crossdock',
+];
+export const STORAGE_KINDS = ['shelf', 'pallet', 'floor', 'mezzanine'];
+export const ZONE_TYPES = [
+  'storage',
+  'picking',
+  'receiving',
+  'shipping',
+  'pack',
+  'buffer',
+  'quarantine',
+  'returns',
+  'defect',
+  'crossdock',
+];
 export const ADDRESS_MODES = ['fixed', 'dynamic', 'mixed'];
-const LAYOUT_ITEM_KINDS = ['rack', 'zone', 'wall', 'door', 'table', 'label'];
+const LAYOUT_ITEM_KINDS = ['rack', 'zone', 'wall', 'door', 'table', 'desk', 'shelf', 'label', 'aisle', 'column', 'stairs'];
+const LEVEL_ROLES = ['building', 'floor', 'zone', 'aisle', 'rack', 'bay', 'shelf', 'cell'];
+const LEVEL_ROLE_BY_LABEL = {
+  корпус: 'building',
+  здание: 'building',
+  этаж: 'floor',
+  ярус: 'floor',
+  зона: 'zone',
+  проход: 'aisle',
+  ряд: 'aisle',
+  стеллаж: 'rack',
+  секция: 'bay',
+  полка: 'shelf',
+  ячейка: 'cell',
+};
+const DEFAULT_FLOORS = [{ id: '1', label: '1 этаж', elevationMm: 0 }];
 
 const DEFAULT_LEVELS = [
   { key: 'zone', label: 'Зона' },
@@ -26,6 +65,70 @@ function httpError(message, statusCode = 400) {
   const e = new Error(message);
   e.statusCode = statusCode;
   return e;
+}
+
+function clampMm(v, min, max, fallback) {
+  const n = Math.round(Number(v));
+  if (!Number.isFinite(n) || n <= 0) return fallback;
+  return Math.min(max, Math.max(min, n));
+}
+
+function clampElevationMm(v) {
+  const n = Math.round(Number(v));
+  if (!Number.isFinite(n) || n < 0) return 0;
+  return Math.min(12000, n);
+}
+
+const DEFAULT_ITEM_HEIGHT_MM = { rack: 2000, wall: 3000, door: 2200, table: 750, desk: 750, shelf: 40, column: 3000, stairs: 3000 };
+
+/** Объект плана: миллиметры — источник размера, клетки считаются из масштаба. */
+function normalizeLayoutItem(it, cellMm) {
+  const kind = LAYOUT_ITEM_KINDS.includes(it?.kind) ? it.kind : 'rack';
+  const item = {
+    id: String(it?.id ?? '').slice(0, 40),
+    kind,
+    x: Number(it?.x) || 0,
+    y: Number(it?.y) || 0,
+    w: Number(it?.w) || 2,
+    h: Number(it?.h) || 1,
+    rot: Number(it?.rot) || 0,
+    label: String(it?.label ?? '').slice(0, 64),
+    rackKey: kind === 'rack' ? String(it?.rackKey ?? '').slice(0, 64) : '',
+    floorId: String(it?.floorId ?? '1').trim().slice(0, 16) || '1',
+    lockPos: it?.lockPos === true,
+    lockSize: it?.lockSize === true,
+  };
+  if (kind === 'rack' || kind === 'table') {
+    const front = Math.round(Number(it?.front));
+    item.front = Number.isFinite(front)
+      ? ((Math.round(front / 90) * 90) % 360 + 360) % 360
+      : item.w >= item.h
+        ? 90
+        : 0;
+  }
+  if (kind === 'rack') {
+    item.storageKind = STORAGE_KINDS.includes(it?.storageKind) ? it.storageKind : 'shelf';
+  }
+  if (kind === 'zone') {
+    item.zoneType = ZONE_TYPES.includes(it?.zoneType) ? it.zoneType : 'storage';
+  }
+  const minSide = kind === 'rack' ? 100 : 50;
+  const widthMm = clampMm(it?.widthMm, minSide, 50000, Math.round(item.w * cellMm));
+  const depthMm = clampMm(it?.depthMm, minSide, 50000, Math.round(item.h * cellMm));
+  const next = {
+    ...item,
+    widthMm,
+    depthMm,
+    w: Math.round((widthMm / cellMm) * 100) / 100,
+    h: Math.round((depthMm / cellMm) * 100) / 100,
+  };
+  if (kind === 'shelf') {
+    next.heightMm = clampMm(it?.heightMm, 20, 400, DEFAULT_ITEM_HEIGHT_MM.shelf);
+    next.elevationMm = clampElevationMm(it?.elevationMm);
+  } else if (DEFAULT_ITEM_HEIGHT_MM[kind]) {
+    next.heightMm = clampMm(it?.heightMm, kind === 'table' || kind === 'desk' ? 400 : 200, 12000, DEFAULT_ITEM_HEIGHT_MM[kind]);
+  }
+  return next;
 }
 
 function toPosInt(v) {
@@ -152,6 +255,7 @@ function mapLocation(row) {
     code: row.code,
     parts: Array.isArray(row.parts) ? row.parts : [],
     type: row.location_type,
+    storageKind: STORAGE_KINDS.includes(row.storage_kind) ? row.storage_kind : 'shelf',
     barcode: row.barcode || null,
     effectiveBarcode: effectiveBarcode(row),
     routeOrder: Number(row.route_order) || 0,
@@ -161,19 +265,52 @@ function mapLocation(row) {
   };
 }
 
+function inferLevelRole(it) {
+  const key = String(it?.key ?? '').trim();
+  if (LEVEL_ROLES.includes(key)) return key;
+  const label = String(it?.label ?? '')
+    .trim()
+    .toLowerCase();
+  return LEVEL_ROLE_BY_LABEL[label] || '';
+}
+
 function normalizeLevels(raw) {
   const list = Array.isArray(raw) ? raw : [];
   const out = [];
+  const usedRoles = new Set();
   for (const it of list) {
     const label = String(it?.label ?? '').trim().slice(0, 32);
     if (!label) continue;
-    const key = String(it?.key ?? '').trim().slice(0, 32) || `level${out.length + 1}`;
+    const role = inferLevelRole(it);
+    const key = role && !usedRoles.has(role) ? role : String(it?.key ?? '').trim().slice(0, 32) || `level${out.length + 1}`;
+    if (role) usedRoles.add(role);
     out.push({ key, label });
   }
-  if (out.length < 1 || out.length > 6) {
-    throw httpError('Шаблон адреса: от 1 до 6 уровней с названиями');
+  if (out.length < 1 || out.length > 8) {
+    throw httpError('Шаблон адреса: от 1 до 8 уровней с названиями');
   }
   return out;
+}
+
+function normalizeFloors(raw) {
+  const list = Array.isArray(raw) ? raw : [];
+  const out = [];
+  const seen = new Set();
+  for (const it of list) {
+    const id = String(it?.id ?? '').trim().slice(0, 16);
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    out.push({
+      id,
+      label: String(it?.label ?? '').trim().slice(0, 32) || `${out.length + 1} этаж`,
+      elevationMm: Math.max(0, Math.min(120000, Math.round(Number(it?.elevationMm) || 0))),
+    });
+  }
+  return out.length ? out : DEFAULT_FLOORS.map((f) => ({ ...f }));
+}
+
+function normalizeStorageKind(value, fallback = 'shelf') {
+  return STORAGE_KINDS.includes(value) ? value : fallback;
 }
 
 function mapSettings(row, warehouseId) {
@@ -189,12 +326,18 @@ function mapSettings(row, warehouseId) {
       labelHeightMm: 40,
     };
   }
+  let levels = DEFAULT_LEVELS;
+  try {
+    levels = Array.isArray(row.levels) && row.levels.length ? normalizeLevels(row.levels) : DEFAULT_LEVELS;
+  } catch {
+    levels = DEFAULT_LEVELS;
+  }
   return {
     warehouseId: Number(row.warehouse_id),
     enabled: row.enabled === true,
     mode: row.mode,
     trackQuantities: row.track_quantities === true,
-    levels: Array.isArray(row.levels) && row.levels.length ? row.levels : DEFAULT_LEVELS,
+    levels,
     separator: row.separator || '-',
     labelWidthMm: Number(row.label_width_mm) || 58,
     labelHeightMm: Number(row.label_height_mm) || 40,
@@ -469,6 +612,7 @@ class AddressStorageService {
     }
     const { parts, code } = validateParts(rawParts, settings.separator);
     const type = LOCATION_TYPES.includes(body.type) ? body.type : 'storage';
+    const storageKind = normalizeStorageKind(body.storageKind);
     let routeOrder = toIntOrNull(body.routeOrder);
     if (routeOrder == null) {
       // Ставим рядом с соседними адресами, а не в самый конец списка —
@@ -519,14 +663,15 @@ class AddressStorageService {
       const initialBc = explicitBc || (isPrintableAscii(code) ? code : null);
       const r = await query(
         `INSERT INTO storage_locations
-           (warehouse_id, code, parts, location_type, barcode, route_order, capacity, note)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+           (warehouse_id, code, parts, location_type, storage_kind, barcode, route_order, capacity, note)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
          RETURNING *`,
         [
           warehouseId,
           code,
           parts,
           type,
+          storageKind,
           initialBc,
           routeOrder,
           toIntOrNull(body.capacity),
@@ -572,6 +717,7 @@ class AddressStorageService {
       return { total, sample: items.slice(0, 12).map((i) => i.code) };
     }
     const type = LOCATION_TYPES.includes(body.type) ? body.type : 'storage';
+    const storageKind = normalizeStorageKind(body.storageKind);
     const capacity = toIntOrNull(body.capacity);
     const maxR = await query(
       `SELECT COALESCE(MAX(route_order), 0)::int AS m FROM storage_locations WHERE warehouse_id = $1`,
@@ -579,8 +725,8 @@ class AddressStorageService {
     );
     const base = maxR.rows[0].m;
     const r = await query(
-      `INSERT INTO storage_locations (warehouse_id, code, parts, location_type, barcode, route_order, capacity)
-       SELECT $1::bigint, t.code, string_to_array(t.parts_joined, E'\\x1f'), $4::varchar, t.code, $5::int + t.ord * 10, $6::int
+      `INSERT INTO storage_locations (warehouse_id, code, parts, location_type, storage_kind, barcode, route_order, capacity)
+       SELECT $1::bigint, t.code, string_to_array(t.parts_joined, E'\\x1f'), $4::varchar, $7::varchar, t.code, $5::int + t.ord * 10, $6::int
        FROM unnest($2::text[], $3::text[]) WITH ORDINALITY AS t(code, parts_joined, ord)
        ON CONFLICT (warehouse_id, code) DO NOTHING
        RETURNING id`,
@@ -591,6 +737,7 @@ class AddressStorageService {
         type,
         base,
         capacity,
+        storageKind,
       ]
     );
     return { total, created: r.rowCount, skipped: total - r.rowCount };
@@ -611,11 +758,13 @@ class AddressStorageService {
     }
     const type = has('type') ? body.type : cur.type;
     if (!LOCATION_TYPES.includes(type)) throw httpError('Неизвестный тип ячейки');
+    const storageKind = has('storageKind') ? normalizeStorageKind(body.storageKind, '') : cur.storageKind;
+    if (!STORAGE_KINDS.includes(storageKind)) throw httpError('Неизвестный тип хранения');
     try {
       const r = await query(
         `UPDATE storage_locations SET
-           code = $3, parts = $4, location_type = $5, barcode = $6, route_order = $7,
-           capacity = $8, is_active = $9, note = $10, updated_at = CURRENT_TIMESTAMP
+           code = $3, parts = $4, location_type = $5, storage_kind = $6, barcode = $7, route_order = $8,
+           capacity = $9, is_active = $10, note = $11, updated_at = CURRENT_TIMESTAMP
          WHERE id = $1 AND warehouse_id = $2
          RETURNING *`,
         [
@@ -624,6 +773,7 @@ class AddressStorageService {
           code,
           parts,
           type,
+          storageKind,
           has('barcode') ? (body.barcode ? String(body.barcode).trim().slice(0, 64) : null) : cur.barcode,
           has('routeOrder') ? toIntOrNull(body.routeOrder) ?? 0 : cur.routeOrder,
           has('capacity') ? toIntOrNull(body.capacity) : cur.capacity,
@@ -647,6 +797,11 @@ class AddressStorageService {
       if (!LOCATION_TYPES.includes(patch.type)) throw httpError('Неизвестный тип ячейки');
       params.push(patch.type);
       sets.push(`location_type = $${params.length}`);
+    }
+    if (patch.storageKind !== undefined) {
+      if (!STORAGE_KINDS.includes(patch.storageKind)) throw httpError('Неизвестный тип хранения');
+      params.push(patch.storageKind);
+      sets.push(`storage_kind = $${params.length}`);
     }
     if (patch.capacity !== undefined) {
       params.push(toIntOrNull(patch.capacity));
@@ -1721,11 +1876,23 @@ class AddressStorageService {
   async getLayout(warehouseId) {
     const r = await query(`SELECT * FROM warehouse_layouts WHERE warehouse_id = $1`, [warehouseId]);
     const row = r.rows[0];
+    const cellMm = row ? Number(row.cell_mm) || 500 : 500;
+    const floors = normalizeFloors(row?.floors);
+    const floorIds = new Set(floors.map((f) => f.id));
+    const items = row && Array.isArray(row.items)
+      ? row.items.map((it) => {
+          const next = normalizeLayoutItem(it, cellMm);
+          if (!floorIds.has(next.floorId)) next.floorId = floors[0].id;
+          return next;
+        })
+      : [];
     return {
       warehouseId: Number(warehouseId),
       width: row ? Number(row.width) : 40,
       height: row ? Number(row.height) : 24,
-      items: row && Array.isArray(row.items) ? row.items : [],
+      cellMm,
+      floors,
+      items,
       updatedAt: row?.updated_at || null,
     };
   }
@@ -1734,6 +1901,7 @@ class AddressStorageService {
     const width = toPosInt(body.width) || 40;
     const height = toPosInt(body.height) || 24;
     if (width > 300 || height > 300) throw httpError('План: не больше 300×300 клеток');
+    const cellMm = Math.min(5000, Math.max(50, Math.round(Number(body.cellMm) || 500)));
     const raw = Array.isArray(body.items) ? body.items : [];
     if (raw.length > MAX_LAYOUT_ITEMS) throw httpError(`План: не больше ${MAX_LAYOUT_ITEMS} элементов`);
     // Повёрнутые элементы двигаются не по сетке, поэтому координаты храним с точностью до сотых.
@@ -1746,27 +1914,42 @@ class AddressStorageService {
       const n = Math.round(Number(v));
       return Number.isFinite(n) ? ((n % 360) + 360) % 360 : 0;
     };
+    const floors = normalizeFloors(body.floors);
+    const floorIds = new Set(floors.map((f) => f.id));
     const items = raw.map((it, i) => {
       const kind = LAYOUT_ITEM_KINDS.includes(it?.kind) ? it.kind : 'rack';
-      return {
+      const next = normalizeLayoutItem({
         id: String(it?.id ?? `i${i}`).slice(0, 40),
         kind,
         x: num(it?.x, 0, width - 0.5, 0),
         y: num(it?.y, 0, height - 0.5, 0),
-        w: num(it?.w, 0.5, width, 2),
-        h: num(it?.h, 0.5, height, 1),
+        w: num(it?.w, 0.05, width, 2),
+        h: num(it?.h, 0.05, height, 1),
         rot: angle(it?.rot),
         label: String(it?.label ?? '').slice(0, 64),
         rackKey: kind === 'rack' ? String(it?.rackKey ?? '').slice(0, 64) : '',
-      };
+        front: kind === 'rack' || kind === 'table' ? it?.front : undefined,
+        storageKind: kind === 'rack' ? it?.storageKind : undefined,
+        zoneType: kind === 'zone' ? it?.zoneType : undefined,
+        floorId: it?.floorId,
+        lockPos: it?.lockPos,
+        lockSize: it?.lockSize,
+        widthMm: it?.widthMm,
+        depthMm: it?.depthMm,
+        heightMm: it?.heightMm,
+        elevationMm: it?.elevationMm,
+      }, cellMm);
+      if (!floorIds.has(next.floorId)) next.floorId = floors[0].id;
+      return next;
     });
     await query(
-      `INSERT INTO warehouse_layouts (warehouse_id, width, height, items, updated_at)
-       VALUES ($1, $2, $3, $4::jsonb, CURRENT_TIMESTAMP)
+      `INSERT INTO warehouse_layouts (warehouse_id, width, height, cell_mm, floors, items, updated_at)
+       VALUES ($1, $2, $3, $4, $5::jsonb, $6::jsonb, CURRENT_TIMESTAMP)
        ON CONFLICT (warehouse_id) DO UPDATE SET
-         width = EXCLUDED.width, height = EXCLUDED.height, items = EXCLUDED.items,
+         width = EXCLUDED.width, height = EXCLUDED.height, cell_mm = EXCLUDED.cell_mm,
+         floors = EXCLUDED.floors, items = EXCLUDED.items,
          updated_at = CURRENT_TIMESTAMP`,
-      [warehouseId, width, height, JSON.stringify(items)]
+      [warehouseId, width, height, cellMm, JSON.stringify(floors), JSON.stringify(items)]
     );
     return this.getLayout(warehouseId);
   }

@@ -7,31 +7,31 @@
      Syne (display) почти без кириллицы — из‑за него в заголовках
      «Поставка FBO № 193» буквы и цифры рисовались разными гарнитурами.
      Syne оставляем только на лендинге (--ld-display) и в .app-brand-text. */
-  --font-sans: 'DM Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
-  --font-display: 'DM Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-sans: var(--ms-font);
+  --font-display: var(--ms-display);
 
   /* Светлая палитра (инверсия тёмного лендинга) */
-  --bg: #f3f7f5;
-  --card: #ffffff;
-  --text: #0c1210;
-  --muted: #5a6f64;
-  --primary: #0c1210;
-  --primary-600: #1faa6e;
-  --primary-50: #e8f8f0;
-  --primary-100: #c6eed9;
-  --primary-500: #2bb87a;
-  --accent: #3dcf8e;
-  --accent-2: #c9a227;
-  --accent-50: #eefaf4;
-  --accent-100: #d4f5e4;
-  --ring: rgba(61, 207, 142, 0.28);
-  --border: #d7e3dc;
-  --hover: #eaf3ee;
-  --shadow: 0 1px 3px 0 rgba(12, 18, 16, 0.08), 0 1px 2px 0 rgba(12, 18, 16, 0.04);
-  --shadow-lg: 0 12px 24px -8px rgba(12, 18, 16, 0.12);
-  --shadow-xl: 0 20px 40px -12px rgba(12, 18, 16, 0.14);
-  --success: #2bb87a;
-  --warning: #c9a227;
-  --error: #e11d48;
-  --brand: #1faa6e;
+  --bg: var(--ms-bg);
+  --card: var(--ms-card);
+  --text: var(--ms-ink);
+  --muted: var(--ms-muted);
+  --primary: var(--ms-ink);
+  --primary-600: var(--ms-brand);
+  --primary-50: var(--ms-brand-soft);
+  --primary-100: var(--ms-brand-soft-2);
+  --primary-500: var(--ms-brand-strong);
+  --accent: var(--ms-accent);
+  --accent-2: var(--ms-accent-2);
+  --accent-50: var(--ms-accent-soft);
+  --accent-100: var(--ms-accent-soft-2);
+  --ring: var(--ms-ring);
+  --border: var(--ms-border);
+  --hover: var(--ms-hover);
+  --shadow: var(--ms-shadow);
+  --shadow-lg: var(--ms-shadow-lg);
+  --shadow-xl: var(--ms-shadow-xl);
+  --success: var(--ms-success);
+  --warning: var(--ms-warning);
+  --error: var(--ms-error);
+  --brand: var(--ms-brand);
 }

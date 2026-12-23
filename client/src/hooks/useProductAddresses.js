@@ -26,12 +26,16 @@ export function useProductAddresses(productIds, options = {}) {
   }, [productIds]);
 
   const [enabled, setEnabled] = useState(false);
+  const [warehousesReady, setWarehousesReady] = useState(false);
   const [map, setMap] = useState({});
+  const [ready, setReady] = useState(false);
   const [reloadToken, setReloadToken] = useState(0);
   const reload = useCallback(() => setReloadToken((n) => n + 1), []);
 
   useEffect(() => {
     let cancelled = false;
+    setWarehousesReady(false);
+    setReady(false);
     addressStorageApi
       .listWarehouses({ force: reloadToken > 0 })
       .then((list) => {
@@ -43,9 +47,13 @@ export function useProductAddresses(productIds, options = {}) {
         } else {
           setEnabled(warehouses.some((w) => w.settings?.enabled));
         }
+        setWarehousesReady(true);
       })
       .catch(() => {
-        if (!cancelled) setEnabled(false);
+        if (!cancelled) {
+          setEnabled(false);
+          setWarehousesReady(true);
+        }
       });
     return () => {
       cancelled = true;
@@ -53,11 +61,17 @@ export function useProductAddresses(productIds, options = {}) {
   }, [reloadToken, scopedWarehouseId]);
 
   useEffect(() => {
+    if (!warehousesReady) {
+      setReady(false);
+      return undefined;
+    }
     if (!enabled || !key) {
       setMap({});
+      setReady(true);
       return undefined;
     }
     let cancelled = false;
+    setReady(false);
     const t = setTimeout(() => {
       addressStorageApi
         .lookup(key.split(',').map(Number))
@@ -66,6 +80,7 @@ export function useProductAddresses(productIds, options = {}) {
           const raw = data || {};
           if (scopedWarehouseId == null) {
             setMap(raw);
+            setReady(true);
             return;
           }
           const filtered = {};
@@ -74,16 +89,20 @@ export function useProductAddresses(productIds, options = {}) {
             if (scoped.length) filtered[pid] = scoped;
           }
           setMap(filtered);
+          setReady(true);
         })
         .catch(() => {
-          if (!cancelled) setMap({});
+          if (!cancelled) {
+            setMap({});
+            setReady(true);
+          }
         });
     }, 250);
     return () => {
       cancelled = true;
       clearTimeout(t);
     };
-  }, [enabled, key, reloadToken, scopedWarehouseId]);
+  }, [warehousesReady, enabled, key, reloadToken, scopedWarehouseId]);
 
   /** Основной адрес товара: на указанном складе (без подмены складом FBS/другим). */
   const primaryFor = useCallback(
@@ -120,5 +139,5 @@ export function useProductAddresses(productIds, options = {}) {
     [primaryFor]
   );
 
-  return { enabled, map, addressFor, routeFor, primaryFor, reload };
+  return { enabled, ready, map, addressFor, routeFor, primaryFor, reload };
 }

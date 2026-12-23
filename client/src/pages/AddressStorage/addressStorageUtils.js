@@ -2,6 +2,8 @@
  * Адресное хранение: группировка ячеек по стеллажам, цвета тепловой карты, подписи.
  */
 
+import { STORAGE_KIND_LABELS } from './warehouseStructure';
+
 export const LOCATION_TYPE_LABELS = {
   storage: 'Хранение',
   picking: 'Отбор',
@@ -9,7 +11,13 @@ export const LOCATION_TYPE_LABELS = {
   shipping: 'Отгрузка',
   defect: 'Брак',
   returns: 'Возвраты',
+  quarantine: 'Карантин',
+  buffer: 'Буфер',
+  pack: 'Упаковка',
+  crossdock: 'Кросс-док',
 };
+
+export { STORAGE_KIND_LABELS };
 
 export const MODE_LABELS = {
   fixed: 'Закреплённое — у каждого товара своя ячейка',
@@ -23,6 +31,24 @@ export function compareText(a, b) {
   return collator.compare(String(a ?? ''), String(b ?? ''));
 }
 
+/** «03» и «3» — одна полка: иначе на стеллаже появляется лишний ярус и сетка съезжает. */
+export function shelfGroupKey(shelf) {
+  const s = String(shelf ?? '').trim();
+  if (/^\d+$/.test(s)) return String(parseInt(s, 10));
+  return s;
+}
+
+export function shelfKeysEqual(a, b) {
+  return shelfGroupKey(a) === shelfGroupKey(b);
+}
+
+function preferShelfLabel(current, next) {
+  const a = String(current ?? '');
+  const b = String(next ?? '');
+  if (b.length !== a.length) return b.length > a.length ? b : a;
+  return compareText(b, a) < 0 ? b : a;
+}
+
 export function compareParts(a = [], b = []) {
   const n = Math.max(a.length, b.length);
   for (let i = 0; i < n; i += 1) {
@@ -32,40 +58,100 @@ export function compareParts(a = [], b = []) {
   return 0;
 }
 
+function levelRole(level) {
+  const key = String(level?.key ?? '').trim();
+  if (['building', 'floor', 'zone', 'aisle', 'rack', 'bay', 'shelf', 'cell'].includes(key)) return key;
+  const label = String(level?.label ?? '')
+    .trim()
+    .toLowerCase();
+  return (
+    {
+      корпус: 'building',
+      здание: 'building',
+      этаж: 'floor',
+      ярус: 'floor',
+      зона: 'zone',
+      проход: 'aisle',
+      ряд: 'aisle',
+      стеллаж: 'rack',
+      секция: 'bay',
+      полка: 'shelf',
+      ячейка: 'cell',
+    }[label] || ''
+  );
+}
+
 /**
- * Стеллаж = все уровни, кроме двух последних (полка и ячейка).
- * 2 уровня: стеллаж + полка; 1 уровень: всё в одном «стеллаже».
+ * Стеллаж = все уровни, кроме полки и ячейки.
+ * Если у шаблона заданы роли, полка и ячейка берутся по роли, иначе — два последних уровня.
  */
-export function splitAddress(parts = [], separator = '-') {
+export function splitAddress(parts = [], separator = '-', levels = null) {
   const n = parts.length;
-  if (n >= 3) {
-    return { rackKey: parts.slice(0, n - 2).join(separator), shelf: parts[n - 2], cell: parts[n - 1] };
+  const useRoles = Array.isArray(levels) && levels.length === n;
+  const roles = useRoles ? levels.map((level) => levelRole(level)) : [];
+  const indexOf = (role) => roles.findIndex((r) => r === role);
+  let shelfIdx = indexOf('shelf');
+  let cellIdx = indexOf('cell');
+  if (shelfIdx < 0 && cellIdx < 0) {
+    if (n >= 3) {
+      shelfIdx = n - 2;
+      cellIdx = n - 1;
+    } else if (n === 2) {
+      return {
+        rackKey: parts[0],
+        shelf: parts[1],
+        cell: '',
+        floor: '',
+        zone: '',
+        aisle: '',
+      };
+    } else {
+      return { rackKey: '', shelf: '', cell: parts[0] ?? '', floor: '', zone: '', aisle: '' };
+    }
+  } else {
+    if (cellIdx < 0) cellIdx = n - 1;
+    if (shelfIdx < 0 && cellIdx > 0) shelfIdx = cellIdx - 1;
   }
-  if (n === 2) return { rackKey: parts[0], shelf: parts[1], cell: '' };
-  return { rackKey: '', shelf: '', cell: parts[0] ?? '' };
+  const skip = new Set([shelfIdx, cellIdx].filter((i) => i >= 0));
+  const rackParts = parts.filter((_, i) => !skip.has(i));
+  const partAt = (role) => {
+    const i = indexOf(role);
+    return i >= 0 ? parts[i] ?? '' : '';
+  };
+  return {
+    rackKey: rackParts.join(separator),
+    shelf: shelfIdx >= 0 ? parts[shelfIdx] ?? '' : '',
+    cell: cellIdx >= 0 ? parts[cellIdx] ?? '' : '',
+    floor: partAt('floor'),
+    zone: partAt('zone'),
+    aisle: partAt('aisle'),
+  };
 }
 
 /** [{ key, shelves: [{ shelf, cells: [location] }], locations }] — полки сверху вниз (старшая сверху). */
-export function groupRacks(locations = [], separator = '-') {
+export function groupRacks(locations = [], separator = '-', levels = null) {
   const racks = new Map();
   for (const loc of locations) {
-    const { rackKey, shelf } = splitAddress(loc.parts, separator);
+    const { rackKey, shelf } = splitAddress(loc.parts, separator, levels);
     if (!racks.has(rackKey)) racks.set(rackKey, { key: rackKey, shelvesMap: new Map(), locations: [] });
     const rack = racks.get(rackKey);
     rack.locations.push(loc);
-    if (!rack.shelvesMap.has(shelf)) rack.shelvesMap.set(shelf, []);
-    rack.shelvesMap.get(shelf).push(loc);
+    const key = shelfGroupKey(shelf);
+    if (!rack.shelvesMap.has(key)) rack.shelvesMap.set(key, { shelf, cells: [] });
+    const group = rack.shelvesMap.get(key);
+    group.shelf = preferShelfLabel(group.shelf, shelf);
+    group.cells.push(loc);
   }
   return [...racks.values()]
     .sort((a, b) => compareText(a.key, b.key))
     .map((r) => ({
       key: r.key,
       locations: r.locations,
-      shelves: [...r.shelvesMap.entries()]
-        .sort((a, b) => compareText(b[0], a[0]))
-        .map(([shelf, cells]) => ({
-          shelf,
-          cells: [...cells].sort((a, b) => compareParts(a.parts, b.parts)),
+      shelves: [...r.shelvesMap.values()]
+        .sort((a, b) => compareText(b.shelf, a.shelf))
+        .map((group) => ({
+          shelf: group.shelf,
+          cells: [...group.cells].sort((a, b) => compareParts(a.parts, b.parts)),
         })),
     }));
 }
@@ -84,6 +170,10 @@ const TYPE_COLORS = {
   shipping: '#d3f9d8',
   defect: '#ffe3e3',
   returns: '#f3d9fa',
+  quarantine: '#ffe8cc',
+  buffer: '#e7f5ff',
+  pack: '#fff4e6',
+  crossdock: '#e6fcf5',
 };
 
 function mix(a, b, t) {
@@ -177,6 +267,9 @@ export function assignedCellProducts(loc) {
 
 export function locationTooltip(loc, stat) {
   const lines = [loc.code, LOCATION_TYPE_LABELS[loc.type] || loc.type];
+  if (loc.storageKind && loc.storageKind !== 'shelf') {
+    lines.push(STORAGE_KIND_LABELS[loc.storageKind] || loc.storageKind);
+  }
   if (loc.capacity != null) lines.push(`Вместимость: ${loc.capacity}`);
   if (stat) {
     lines.push(`В ячейке: ${stat.quantity} шт`);

@@ -44,6 +44,7 @@ import {
   nextRecommendationScanOverlay,
 } from '../../utils/assemblyWarehouseStock';
 import { AssemblyHintCard } from './AssemblyHintCard';
+import { AssemblyWarehouseMap } from './AssemblyWarehouseMap';
 import {
   orderGroupKey,
   singleOrderListGroupKey,
@@ -628,6 +629,8 @@ export function Assembly() {
   const [scanError, setScanError] = useState(null);
   const [currentOrderData, setCurrentOrderData] = useState(null); // { order, product, orderItems }
   const [currentOrderKey, setCurrentOrderKey] = useState(''); // marketplace|orderId или marketplace|g:groupId
+  const [routeOpen, setRouteOpen] = useState(false);
+  const [routeReady, setRouteReady] = useState(false);
   // Счётчики сканов по строкам состава (assemblyLineScanKey) или по productId, если состав пуст
   const [scannedQuantities, setScannedQuantities] = useState(() => ({}));
   /** Снято с полки в текущей сессии: productId → шт (комплект целиком или комплектующие). */
@@ -1959,6 +1962,9 @@ export function Assembly() {
     () => buildAssemblyNextRecommendation(stage.currentGroup),
     [stage.currentGroup]
   );
+  useEffect(() => {
+    setRouteOpen(false);
+  }, [currentRecommendation?.groupKey]);
   const { stock: currentHintStock } = useAssemblyHintStock(
     currentRecommendation,
     nextStockEpoch,
@@ -1980,7 +1986,29 @@ export function Assembly() {
     for (const c of currentHintStock?.components || []) ids.push(c.productId);
     return ids;
   }, [currentRecommendation, currentHintStock]);
-  const { addressFor: hintAddressFor } = useProductAddresses(hintProductIds);
+  const hintAddresses = useProductAddresses(hintProductIds);
+  const { addressFor: hintAddressFor, primaryFor: hintPrimaryFor, map: hintAddressMap, ready: hintAddressesReady } = hintAddresses;
+  const hintWarehouseId =
+    currentRecommendation?.order?.warehouseId ?? currentRecommendation?.order?.warehouse_id ?? null;
+  const hintPlace = currentRecommendation
+    ? hintPrimaryFor(currentRecommendation.productId, hintWarehouseId)
+    : null;
+  const hintMapWarehouseId = hintPlace?.warehouseId ?? hintWarehouseId;
+  const hintMapCodes = useMemo(() => {
+    const codes = [];
+    for (const pid of hintProductIds) {
+      const list = hintAddressMap[Number(pid)] || [];
+      const scoped = hintMapWarehouseId
+        ? list.filter((x) => Number(x.warehouseId) === Number(hintMapWarehouseId))
+        : list;
+      for (const row of scoped) if (row.code) codes.push(row.code);
+    }
+    return [...new Set(codes)];
+  }, [hintProductIds, hintAddressMap, hintMapWarehouseId]);
+  const canShowRoute = Boolean(routeReady && hintAddressesReady && hintMapCodes.length);
+  useEffect(() => {
+    if (!hintMapCodes.length) setRouteOpen(false);
+  }, [hintMapCodes.length]);
 
   // Собранный заказ сервер уже вычел из «на полке» — сканы сессии повторно не вычитаем.
   const overlayOrderKey = currentOrderAssembled ? '' : currentOrderKey;
@@ -2086,6 +2114,17 @@ export function Assembly() {
               showPacking
               addressFor={hintAddressFor}
               scan={null}
+              headerAction={
+                canShowRoute ? (
+                  <button
+                    type="button"
+                    className="assembly-route-toggle"
+                    onClick={() => setRouteOpen((open) => !open)}
+                  >
+                    {routeOpen ? 'Скрыть' : 'Показать маршрут'}
+                  </button>
+                ) : null
+              }
             >
               {currentOrderData &&
               currentRecommendation?.groupKey === currentOrderKey ? (
@@ -2100,6 +2139,14 @@ export function Assembly() {
                 />
               ) : null}
             </AssemblyHintCard>
+            <AssemblyWarehouseMap
+              warehouseId={hintMapWarehouseId}
+              codes={hintMapCodes}
+              focusCode={hintPlace?.code || hintMapCodes[0] || ''}
+              ready={hintAddressesReady}
+              open={routeOpen && canShowRoute}
+              onReady={setRouteReady}
+            />
           </div>
         </div>
       </div>

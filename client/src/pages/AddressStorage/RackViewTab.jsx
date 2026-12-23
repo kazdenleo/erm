@@ -63,7 +63,10 @@ export function RackViewTab({ warehouseId, settings, locations, reloadLocations,
   const rackParam = searchParams.get('rack');
   const productParam = Number(searchParams.get('product')) || null;
   const { statsById, maxima } = useHeatmap(warehouseId, days, `${reloadKey}-${locations.length}`);
-  const racks = useMemo(() => groupRacks(locations, settings.separator), [locations, settings.separator]);
+  const racks = useMemo(
+    () => groupRacks(locations, settings.separator, settings.levels),
+    [locations, settings.separator, settings.levels]
+  );
   const visibleRacks = rackParam != null ? racks.filter((r) => r.key === rackParam) : racks;
 
   useEffect(() => {
@@ -87,9 +90,9 @@ export function RackViewTab({ warehouseId, settings, locations, reloadLocations,
 
   const hitRacks = useMemo(() => {
     const set = new Set();
-    for (const l of locations) if (hitIds.has(l.id)) set.add(splitAddress(l.parts, settings.separator).rackKey);
+    for (const l of locations) if (hitIds.has(l.id)) set.add(splitAddress(l.parts, settings.separator, settings.levels).rackKey);
     return set;
-  }, [hitIds, locations, settings.separator]);
+  }, [hitIds, locations, settings.separator, settings.levels]);
 
   useEffect(() => {
     if (hitIds.size && firstHitRef.current) {
@@ -165,7 +168,12 @@ export function RackViewTab({ warehouseId, settings, locations, reloadLocations,
       <div className="address-racks__body">
         <div className="address-racks__grid">
           {visibleRacks.map((rack) => (
-            <section key={rack.key} className={`address-rack${hitRacks.has(rack.key) ? ' address-rack--hit' : ''}`}>
+            <section
+              key={rack.key}
+              className={`address-rack${hitRacks.has(rack.key) ? ' address-rack--hit' : ''}${
+                rackParam != null ? ' address-rack--open' : ''
+              }`}
+            >
               <header className="address-rack__title">
                 {rack.key ? `Стеллаж ${rack.key}` : 'Ячейки'}
                 <span className="muted-hint"> · {rack.locations.length} яч.</span>
@@ -195,7 +203,7 @@ export function RackViewTab({ warehouseId, settings, locations, reloadLocations,
                             onClick={() => setSelectedId(loc.id)}
                           >
                             <span className="address-cell__code">
-                              {splitAddress(loc.parts, settings.separator).cell || loc.code}
+                              {splitAddress(loc.parts, settings.separator, settings.levels).cell || loc.code}
                             </span>
                             {main ? (
                               <span className="address-cell__sku">

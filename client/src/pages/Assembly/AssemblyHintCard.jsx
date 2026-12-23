@@ -166,6 +166,7 @@ export function AssemblyHintCard({
   addressFor = null,
   readable = false,
   assembledBy = '',
+  headerAction = null,
   children = null,
 }) {
   const addressOf = (productId) => {
@@ -177,6 +178,7 @@ export function AssemblyHintCard({
     <div className="assembly-next__label">
       <span>{label}</span>
       {headerScan ? <div className="assembly-next__header-scan">{headerScan}</div> : null}
+      {headerAction ? <div className="assembly-next__header-action">{headerAction}</div> : null}
     </div>
   );
 

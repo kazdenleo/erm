@@ -6,6 +6,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Button } from '../../components/common/Button/Button';
 import { addressStorageApi, addressStorageError } from '../../services/addressStorage.api';
 import { MODE_LABELS } from './addressStorageUtils';
+import { LEVEL_PRESETS, LEVEL_ROLES, inferLevelRole } from './warehouseStructure';
 
 const SAMPLE_VALUES = ['A', '01', '3', '2', '1', '1'];
 
@@ -26,8 +27,8 @@ export function AddressSettingsTab({ warehouseId, settings, locations, onSaved }
   );
 
   const set = (patch) => setForm((f) => ({ ...f, ...patch }));
-  const setLevel = (i, label) =>
-    set({ levels: form.levels.map((l, idx) => (idx === i ? { ...l, label } : l)) });
+  const setLevel = (i, patch) =>
+    set({ levels: form.levels.map((l, idx) => (idx === i ? { ...l, ...patch } : l)) });
 
   const save = async () => {
     setSaving(true);
@@ -100,15 +101,44 @@ export function AddressSettingsTab({ warehouseId, settings, locations, onSaved }
             На складе уже есть ячейки — число уровней менять нельзя, названия и разделитель можно.
           </p>
         ) : null}
+        {!levelsLocked ? (
+          <div className="address-settings__presets">
+            {LEVEL_PRESETS.map((preset) => (
+              <button
+                key={preset.key}
+                type="button"
+                className="btn btn-sm btn-secondary"
+                onClick={() => set({ levels: preset.levels.map((l) => ({ ...l })) })}
+              >
+                {preset.label}
+              </button>
+            ))}
+          </div>
+        ) : null}
         <div className="address-settings__levels">
           {form.levels.map((l, i) => (
             <div key={i} className="address-settings__level">
               <span className="muted-hint">{i + 1}.</span>
+              <select
+                className="form-select form-select-sm"
+                value={inferLevelRole(l) || ''}
+                onChange={(e) => {
+                  const role = LEVEL_ROLES.find((r) => r.key === e.target.value);
+                  setLevel(i, { key: e.target.value || `level${i + 1}`, label: l.label || role?.label || '' });
+                }}
+              >
+                <option value="">Свой уровень</option>
+                {LEVEL_ROLES.map((role) => (
+                  <option key={role.key} value={role.key}>
+                    {role.label}
+                  </option>
+                ))}
+              </select>
               <input
                 className="form-control form-control-sm"
                 value={l.label}
                 maxLength={32}
-                onChange={(e) => setLevel(i, e.target.value)}
+                onChange={(e) => setLevel(i, { label: e.target.value })}
               />
               {!levelsLocked && form.levels.length > 1 ? (
                 <button
@@ -122,7 +152,7 @@ export function AddressSettingsTab({ warehouseId, settings, locations, onSaved }
               ) : null}
             </div>
           ))}
-          {!levelsLocked && form.levels.length < 6 ? (
+          {!levelsLocked && form.levels.length < 8 ? (
             <button
               type="button"
               className="btn btn-link btn-sm"
@@ -148,7 +178,8 @@ export function AddressSettingsTab({ warehouseId, settings, locations, onSaved }
           </span>
         </div>
         <p className="muted-hint mb-0">
-          На вкладке «Стеллажи» последние два уровня показываются как полки и ячейки, остальные — как стеллаж.
+          На вкладке «Стеллажи» уровни с ролью «Полка» и «Ячейка» рисуются сеткой, остальные собираются в код стеллажа.
+          Этаж здания и ярус стеллажа лучше держать разными уровнями.
         </p>
       </section>
 

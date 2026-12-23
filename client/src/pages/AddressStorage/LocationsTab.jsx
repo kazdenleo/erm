@@ -25,6 +25,7 @@ import {
 import { AssignProductModal } from './AssignProductModal';
 import {
   LOCATION_TYPE_LABELS,
+  STORAGE_KIND_LABELS,
   assignedCellProducts,
   downloadBlob,
   splitAddress,
@@ -138,6 +139,7 @@ function readCellLabelsPageMode(warehouseId) {
 function GenerateModal({ isOpen, onClose, warehouseId, settings, onDone }) {
   const [values, setValues] = useState([]);
   const [type, setType] = useState('storage');
+  const [storageKind, setStorageKind] = useState('shelf');
   const [capacity, setCapacity] = useState('');
   const [preview, setPreview] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -151,7 +153,13 @@ function GenerateModal({ isOpen, onClose, warehouseId, settings, onDone }) {
     }
   }, [isOpen, settings.levels]);
 
-  const body = (dryRun) => ({ levels: values, type, capacity: capacity === '' ? null : Number(capacity), dryRun });
+  const body = (dryRun) => ({
+    levels: values,
+    type,
+    storageKind,
+    capacity: capacity === '' ? null : Number(capacity),
+    dryRun,
+  });
 
   const doPreview = async () => {
     setBusy(true);
@@ -212,6 +220,16 @@ function GenerateModal({ isOpen, onClose, warehouseId, settings, onDone }) {
           </select>
         </label>
         <label className="address-generate__row">
+          <span>Хранение</span>
+          <select className="form-select form-select-sm" value={storageKind} onChange={(e) => setStorageKind(e.target.value)}>
+            {Object.entries(STORAGE_KIND_LABELS).map(([k, v]) => (
+              <option key={k} value={k}>
+                {v}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="address-generate__row">
           <span>Вместимость, шт</span>
           <input
             type="number"
@@ -257,10 +275,20 @@ function EditModal({ location, isNew, warehouseId, settings, onClose, onSaved })
     setError(null);
     setForm(
       isNew
-        ? { parts: settings.levels.map(() => ''), type: 'storage', capacity: '', routeOrder: '', barcode: '', note: '', isActive: true }
+        ? {
+            parts: settings.levels.map(() => ''),
+            type: 'storage',
+            storageKind: 'shelf',
+            capacity: '',
+            routeOrder: '',
+            barcode: '',
+            note: '',
+            isActive: true,
+          }
         : {
             parts: [...location.parts],
             type: location.type,
+            storageKind: location.storageKind || 'shelf',
             capacity: location.capacity ?? '',
             routeOrder: location.routeOrder,
             barcode: location.barcode || '',
@@ -279,6 +307,7 @@ function EditModal({ location, isNew, warehouseId, settings, onClose, onSaved })
     const body = {
       parts: form.parts,
       type: form.type,
+      storageKind: form.storageKind,
       capacity: form.capacity === '' ? null : Number(form.capacity),
       barcode: form.barcode.trim() || null,
       note: form.note.trim() || null,
@@ -322,6 +351,20 @@ function EditModal({ location, isNew, warehouseId, settings, onClose, onSaved })
           <span>Тип</span>
           <select className="form-select form-select-sm" value={form.type} onChange={(e) => set({ type: e.target.value })}>
             {Object.entries(LOCATION_TYPE_LABELS).map(([k, v]) => (
+              <option key={k} value={k}>
+                {v}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="address-generate__row">
+          <span>Хранение</span>
+          <select
+            className="form-select form-select-sm"
+            value={form.storageKind || 'shelf'}
+            onChange={(e) => set({ storageKind: e.target.value })}
+          >
+            {Object.entries(STORAGE_KIND_LABELS).map(([k, v]) => (
               <option key={k} value={k}>
                 {v}
               </option>
@@ -500,19 +543,19 @@ export function LocationsTab({ warehouseId, settings, locations, locationsLoadin
 
   const sep = settings.separator;
   const rackKeys = useMemo(() => {
-    const set = new Set(locations.map((l) => splitAddress(l.parts, sep).rackKey));
+    const set = new Set(locations.map((l) => splitAddress(l.parts, sep, settings.levels).rackKey));
     return [...set].sort(compareText);
-  }, [locations, sep]);
+  }, [locations, sep, settings.levels]);
 
   const shelfKeys = useMemo(() => {
     const set = new Set();
     for (const loc of locations) {
-      const addr = splitAddress(loc.parts, sep);
+      const addr = splitAddress(loc.parts, sep, settings.levels);
       if (rackFilter && addr.rackKey !== rackFilter) continue;
       if (addr.shelf) set.add(addr.shelf);
     }
     return [...set].sort(compareText);
-  }, [locations, sep, rackFilter]);
+  }, [locations, sep, rackFilter, settings.levels]);
 
   useEffect(() => {
     if (shelfFilter && !shelfKeys.includes(shelfFilter)) setShelfFilter('');
@@ -521,7 +564,7 @@ export function LocationsTab({ warehouseId, settings, locations, locationsLoadin
   const filtered = useMemo(() => {
     const term = normalizeProductSearchQuery(q).toLowerCase();
     const rows = locations.filter((l) => {
-      const addr = splitAddress(l.parts, sep);
+      const addr = splitAddress(l.parts, sep, settings.levels);
       if (typeFilter && l.type !== typeFilter) return false;
       if (rackFilter && addr.rackKey !== rackFilter) return false;
       if (shelfFilter && addr.shelf !== shelfFilter) return false;
@@ -843,6 +886,19 @@ export function LocationsTab({ warehouseId, settings, locations, locationsLoadin
                 </option>
               ))}
             </select>
+            <select
+              className="form-select form-select-sm"
+              value=""
+              disabled={busy}
+              onChange={(e) => e.target.value && bulk({ storageKind: e.target.value }, 'Тип хранения изменён')}
+            >
+              <option value="">Хранение…</option>
+              {Object.entries(STORAGE_KIND_LABELS).map(([k, v]) => (
+                <option key={k} value={k}>
+                  {v}
+                </option>
+              ))}
+            </select>
             <button
               type="button"
               className="btn btn-link btn-sm p-0"
@@ -899,6 +955,7 @@ export function LocationsTab({ warehouseId, settings, locations, locationsLoadin
                 </th>
                 <th>Адрес</th>
                 <th>Тип</th>
+                <th>Хранение</th>
                 <th className="text-end">Маршрут</th>
                 <th className="text-end">Вместимость</th>
                 <th>Товары</th>
@@ -920,6 +977,7 @@ export function LocationsTab({ warehouseId, settings, locations, locationsLoadin
                   <td>
                     <span className={`address-type address-type--${l.type}`}>{LOCATION_TYPE_LABELS[l.type]}</span>
                   </td>
+                  <td className="muted-hint">{STORAGE_KIND_LABELS[l.storageKind] || 'Полка'}</td>
                   <td className="text-end muted-hint">{l.routeOrder}</td>
                   <td className="text-end">{l.capacity ?? '—'}</td>
                   <td>

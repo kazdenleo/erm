@@ -1,0 +1,56 @@
+/**
+ * Общие токены MySell.
+ * Лендинг, вход, кабинет и админка берут цвет, шрифт, радиус и движение отсюда.
+ */
+
+:root {
+  /* Чернила и поверхности */
+  --ms-ink: #0c1210;
+  --ms-bg: #f3f7f5;
+  --ms-card: #ffffff;
+  --ms-muted: #5a6f64;
+  --ms-border: #d7e3dc;
+  --ms-hover: #eaf3ee;
+
+  /* Бренд */
+  --ms-brand: #1faa6e;
+  --ms-brand-strong: #2bb87a;
+  --ms-accent: #3dcf8e;
+  --ms-accent-2: #c9a227;
+  --ms-brand-soft: #e8f8f0;
+  --ms-brand-soft-2: #c6eed9;
+  --ms-accent-soft: #eefaf4;
+  --ms-accent-soft-2: #d4f5e4;
+  --ms-ring: rgba(61, 207, 142, 0.28);
+
+  /* Тёмный лендинг */
+  --ms-ld-bg: #0c1210;
+  --ms-ld-elev: #141c18;
+  --ms-ld-ink: #f2f6f3;
+  --ms-ld-muted: #9aafa3;
+  --ms-ld-line: rgba(242, 246, 243, 0.12);
+  --ms-ld-accent-2: #e8c547;
+
+  /* Статусы */
+  --ms-success: #2bb87a;
+  --ms-warning: #c9a227;
+  --ms-error: #e11d48;
+
+  /* Типографика: кабинет — DM Sans; Syne только для бренда лендинга */
+  --ms-font: 'DM Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --ms-display: 'DM Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --ms-display-landing: 'Syne', 'DM Sans', sans-serif;
+
+  /* Форма */
+  --ms-radius: 14px;
+  --ms-radius-sm: 10px;
+  --ms-shadow: 0 1px 3px 0 rgba(12, 18, 16, 0.08), 0 1px 2px 0 rgba(12, 18, 16, 0.04);
+  --ms-shadow-lg: 0 12px 24px -8px rgba(12, 18, 16, 0.12);
+  --ms-shadow-xl: 0 20px 40px -12px rgba(12, 18, 16, 0.14);
+
+  /* Движение: интерфейс короткий, появление секции чуть длиннее */
+  --ms-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --ms-motion-fast: 160ms;
+  --ms-motion: 220ms;
+  --ms-motion-enter: 520ms;
+}
