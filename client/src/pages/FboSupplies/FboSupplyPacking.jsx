@@ -385,17 +385,16 @@ function FboCargoUnitList({
               }}
             >
               {(isOzon || isWb || isYm) && cargo.barcode ? (
-                <Button
-                  variant="secondary"
-                  size="small"
-                  className="fbo-cargo-label-btn"
+                <button
+                  type="button"
+                  className="assembly-label-link fbo-cargo-label-btn"
                   disabled={printingLabels}
                   onClick={(e) => onPrintLabels([cargo.barcode], e)}
                   title="Печать этикетки грузоместа"
                   aria-label="Печать этикетки грузоместа"
                 >
-                  <OrderLabelIcon size={16} title="Этикетка грузоместа" />
-                </Button>
+                  <OrderLabelIcon size={18} title="Этикетка грузоместа" />
+                </button>
               ) : null}
               <div className="fbo-cargo-card__title">
                 <strong title={cargo.barcode}>{cargo.displayLabel || formatCargoBarcodeLabel(cargo.barcode)}</strong>
@@ -412,52 +411,75 @@ function FboCargoUnitList({
               </div>
               {isActive && onProductScan ? (
                 <div
-                  className="fbo-cargo-card__scan"
+                  className="fbo-cargo-card__scan-row"
                   onClick={(e) => e.stopPropagation()}
                   onKeyDown={(e) => e.stopPropagation()}
                 >
-                  <BarcodeScanField
-                    id={CARGO_PRODUCT_SCAN_ID}
-                    className="form-control"
-                    formClassName="fbo-cargo-card__scan-form warehouse-ops-scan-form warehouse-ops-scan-form--no-btn"
-                    placeholder="Скан товара в это грузоместо"
-                    loading={scanLoading}
-                    disabled={productScanDisabled}
-                    enableGlobalCapture={productScanCapture}
-                    autoFocus
-                    debounceMs={80}
-                    onScan={onProductScan}
-                  />
+                  <div className="fbo-cargo-card__scan">
+                    <BarcodeScanField
+                      id={CARGO_PRODUCT_SCAN_ID}
+                      className="form-control"
+                      formClassName="fbo-cargo-card__scan-form warehouse-ops-scan-form warehouse-ops-scan-form--no-btn"
+                      placeholder="Скан товара в это грузоместо"
+                      loading={scanLoading}
+                      disabled={productScanDisabled}
+                      enableGlobalCapture={productScanCapture}
+                      autoFocus
+                      debounceMs={80}
+                      onScan={onProductScan}
+                    />
+                  </div>
+                  <Button
+                    variant="secondary"
+                    size="small"
+                    className="fbo-cargo-card__remove-btn"
+                    disabled={scanLoading}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onSelectCargo(cargo.id);
+                      onRemoveProduct();
+                    }}
+                  >
+                    Убрать товар
+                  </Button>
                 </div>
               ) : null}
-              {isActive ? (
-                <Button
-                  variant="secondary"
-                  size="small"
-                  disabled={scanLoading}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onSelectCargo(cargo.id);
-                    onRemoveProduct();
-                  }}
-                >
-                  Убрать товар
-                </Button>
-              ) : null}
-              {isActive ? null : <CargoHeadSummary cargo={cargo} />}
-              <FboCargoUnitKind
-                supplyId={supplyId}
-                cargo={cargo}
-                onPackingChange={onPackingChange}
-                onClick={(e) => e.stopPropagation()}
-              />
+              {isActive ? null : (
+                <>
+                  <CargoHeadSummary cargo={cargo} />
+                  <FboCargoUnitKind
+                    supplyId={supplyId}
+                    cargo={cargo}
+                    onPackingChange={onPackingChange}
+                    onClick={(e) => e.stopPropagation()}
+                  />
+                </>
+              )}
               <Button
                 variant="secondary"
                 size="small"
+                className="fbo-cargo-card__delete"
+                title="Удалить грузоместо"
+                aria-label="Удалить грузоместо"
                 onClick={(e) => onDeleteCargo(cargo.id, e)}
               >
-                Удалить
+                <i className="pe-7s-trash" aria-hidden="true" />
               </Button>
+              {isActive ? (
+                <div
+                  className="fbo-cargo-card__meta-row"
+                  onClick={(e) => e.stopPropagation()}
+                  onKeyDown={(e) => e.stopPropagation()}
+                >
+                  <FboCargoUnitKind
+                    supplyId={supplyId}
+                    cargo={cargo}
+                    onPackingChange={onPackingChange}
+                    onClick={(e) => e.stopPropagation()}
+                  />
+                  <CargoHeadSummary cargo={cargo} />
+                </div>
+              ) : null}
             </div>
             {isActive ? (
               <div className="fbo-cargo-card__body">
@@ -571,52 +593,9 @@ function FboCargoUnitList({
                           );
                         })}
                       </tbody>
-                      <tfoot>
-                        <tr className="fbo-cargo-items-table__total">
-                          <td colSpan={2}>Итого</td>
-                          <td className="text-center fbo-cargo-items-table__qty">
-                            <span className="fbo-cargo-qty-align">
-                              <strong>{cargo.totalQuantity ?? 0}</strong>
-                              <span className="fbo-cargo-items-table__qty-unit">шт</span>
-                            </span>
-                          </td>
-                          <td colSpan={isOzon ? 2 : 1} />
-                          <td
-                            className="text-end fbo-cargo-items-table__measure fbo-cargo-items-table__measure--row"
-                            title={cargo.cargoKind === 'pallet' ? cargoWeightSummary(cargo) : undefined}
-                          >
-                            <span className="fbo-cargo-items-table__total-values">
-                              <span>{fmtVolumeL(cargo.totalVolumeL)}</span>
-                              <span>
-                                {fmtWeightG(cargo.totalWeightG)}
-                                {cargo.weightExceeded ? (
-                                  <span className="fbo-cargo-card__overweight"> лимит</span>
-                                ) : null}
-                              </span>
-                            </span>
-                          </td>
-                        </tr>
-                      </tfoot>
                     </table>
                   </div>
                 )}
-                {(cargo.contents || []).length === 0 ? (
-                  <div className="fbo-cargo-card__total">
-                    <span className="fbo-cargo-card__total-label">Итого</span>
-                    <span className="fbo-cargo-card__stat">
-                      <strong>{cargo.totalQuantity ?? 0}</strong>
-                      <span className="fbo-cargo-card__stat-label">шт</span>
-                    </span>
-                    <span className="fbo-cargo-card__total-measure">
-                      <span className="fbo-cargo-card__stat">
-                        <strong>{fmtVolumeL(cargo.totalVolumeL)}</strong>
-                      </span>
-                      <span className="fbo-cargo-card__stat">
-                        <strong>{fmtWeightG(cargo.totalWeightG)}</strong>
-                      </span>
-                    </span>
-                  </div>
-                ) : null}
               </div>
             ) : null}
           </div>

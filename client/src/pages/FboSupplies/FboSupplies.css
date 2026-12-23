@@ -2064,16 +2064,69 @@
   flex: 0 0 auto;
 }
 
+.fbo-cargo-card__head--open .fbo-cargo-card__summary {
+  margin-left: 0;
+}
+
 .fbo-cargo-card__head--open .fbo-cargo-kind {
+  margin-left: 0;
+}
+
+.fbo-cargo-card__head--open .fbo-cargo-card__scan-row {
+  flex: 1 1 auto;
+  min-width: min(100%, 280px);
+  flex-wrap: nowrap;
+}
+
+.fbo-cargo-card__delete {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 31px;
+  height: 31px;
+  padding: 0;
+  margin-left: auto;
+  color: #dc2626;
+  border-color: #fecaca;
+}
+
+.fbo-cargo-card__head .fbo-cargo-card__summary + .fbo-cargo-kind {
+  margin-left: 0;
+}
+
+.fbo-cargo-card__scan-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+.fbo-cargo-card__remove-btn {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+.fbo-cargo-card__meta-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  flex: 1 0 100%;
+  min-width: 0;
+}
+
+.fbo-cargo-card__meta-row .fbo-cargo-card__summary {
   margin-left: auto;
 }
 
 .fbo-cargo-card__head--open .fbo-cargo-card__scan {
-  flex: 0 0 260px;
-  width: 260px;
-  min-width: 0;
+  flex: 1 1 160px;
+  width: auto;
+  min-width: 140px;
   max-width: 260px;
-  margin-left: -2px;
+  margin-left: 0;
 }
 
 .fbo-cargo-card__scan {
@@ -2106,11 +2159,10 @@
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  margin: 8px -12px -8px;
+  margin: -8px -12px 8px;
   padding: 8px 12px;
   background: var(--primary-50, #e8f8f0);
-  border-top: 1px solid color-mix(in srgb, var(--brand, #1faa6e) 25%, transparent);
-  border-radius: 0 0 7px 7px;
+  border-bottom: 1px solid color-mix(in srgb, var(--brand, #1faa6e) 25%, transparent);
 }
 
 .fbo-cargo-card__total .fbo-cargo-card__date {
@@ -2215,10 +2267,13 @@
   visibility: hidden;
 }
 
+.fbo-cargo-items-table__total th,
 .fbo-cargo-items-table__total td {
   background: var(--primary-50, #e8f8f0);
-  border-bottom: none;
+  border-bottom: 1px solid color-mix(in srgb, var(--brand, #1faa6e) 25%, transparent);
   font-weight: 600;
+  color: #0f172a;
+  font-size: 13px;
 }
 
 .fbo-cargo-items-table__total-when {
@@ -3092,9 +3147,15 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 31px;
-  height: 31px;
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
   padding: 0;
+}
+
+.fbo-cargo-label-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .fbo-cargo-kind__tare {
