@@ -1189,6 +1189,7 @@ class OrdersSyncService {
     });
 
     const procurementAnchors = buildProcurementAnchorsFromMap(ordersMap);
+    let skippedUnpaidYm = 0;
 
     newOrders.forEach(order => {
       const incomingMpRaw = (order.marketplace || '').toLowerCase();
@@ -1200,6 +1201,10 @@ class OrdersSyncService {
             : incomingMpRaw;
       const key = `${incomingKeyMp}:${order.orderId}`;
       const existing = ordersMap.get(key);
+      if (shouldSkipUnpaidYandexInsert(order, existing)) {
+        skippedUnpaidYm += 1;
+        return;
+      }
       const mpExisting = (existing?.marketplace || '').toLowerCase();
       const isWbExisting = mpExisting === 'wb' || mpExisting === 'wildberries';
       const incomingMp = incomingKeyMp;
@@ -1283,7 +1288,7 @@ class OrdersSyncService {
 
       const mergedReturnedToNewAt = existing?.returnedToNewAt ?? order.returnedToNewAt ?? null;
 
-      ordersMap.set(key, {
+      const mergedOrder = {
         ...(existing || {}),
         ...order,
         // Не затирать уже сохранённый product_id входящим sync без сопоставления.
@@ -1291,8 +1296,13 @@ class OrdersSyncService {
         product_id: order.productId ?? order.product_id ?? existing?.productId ?? existing?.product_id ?? null,
         status: nextStatus,
         returnedToNewAt: mergedReturnedToNewAt
-      });
+      };
+      delete mergedOrder.ymStatus;
+      ordersMap.set(key, mergedOrder);
     });
+    if (skippedUnpaidYm > 0) {
+      logger.info(`[Orders Sync] YM: пропущено неоплаченных заказов: ${skippedUnpaidYm}`);
+    }
 
     const preWbPreserve = new Map();
     const preWbLocalAnchor = new Map();
@@ -1419,9 +1429,10 @@ class OrdersSyncService {
         );
         if (extraYm.length) {
           for (const order of extraYm) {
-            markOrderSyncDirty(dirtyOrderKeys, order);
             const key = `${order.marketplace}:${order.orderId}`;
             const existing = ordersMap.get(key);
+            if (shouldSkipUnpaidYandexInsert(order, existing)) continue;
+            markOrderSyncDirty(dirtyOrderKeys, order);
             let nextStatus = order.status;
             const forceMpStatus = shouldForceMpStatusOnRefresh(existing, nextStatus, refreshStatuses);
             if (forceMpStatus) {
@@ -1434,12 +1445,14 @@ class OrdersSyncService {
             if (!forceMpStatus) {
               nextStatus = preventAutoInAssembly(existing, nextStatus);
             }
-            ordersMap.set(key, {
+            const mergedExtra = {
               ...(existing || {}),
               ...order,
               status: nextStatus,
               returnedToNewAt: existing?.returnedToNewAt ?? order.returnedToNewAt ?? null
-            });
+            };
+            delete mergedExtra.ymStatus;
+            ordersMap.set(key, mergedExtra);
           }
         }
       } catch (e) {
@@ -1531,6 +1544,7 @@ class OrdersSyncService {
         try {
           if (!o || !orderEligibleForProcurement(o)) continue;
           if (!o.marketplace || o.orderId == null) continue;
+          if (isYandexUnpaidStatus(o.ymStatus)) continue;
           const rk = `${String(o.marketplace).toLowerCase()}|${String(o.orderId)}`;
           if (reserveKeysDone.has(rk)) continue;
           reserveKeysDone.add(rk);
@@ -1902,7 +1916,11 @@ class OrdersSyncService {
           String(row.orderId),
           profileId
         );
+        if (shouldSkipUnpaidYandexInsert(row, existing)) {
+          continue;
+        }
         const { merged, rowStatusChanged } = mergeYmRow(existing, row);
+        delete merged.ymStatus;
         if (rowStatusChanged) statusChanged = true;
         if (!existing && profileId != null && merged.profileId == null) {
           merged.profileId = profileId;
@@ -1926,7 +1944,11 @@ class OrdersSyncService {
           (o) => o.marketplace === 'yandex' && (o.orderId || o.order_id) === rid
         );
         const existing = idx >= 0 ? existingOrders[idx] : null;
+        if (shouldSkipUnpaidYandexInsert(row, existing)) {
+          continue;
+        }
         const { merged, rowStatusChanged } = mergeYmRow(existing, row);
+        delete merged.ymStatus;
         if (rowStatusChanged) statusChanged = true;
         if (idx >= 0) existingOrders[idx] = merged;
         else existingOrders.push(merged);
@@ -1936,6 +1958,17 @@ class OrdersSyncService {
         orders: existingOrders,
         lastSync: new Date().toISOString()
       });
+    }
+
+    if (!lastMerged && !oldStatus) {
+      return {
+        message: `Заказ ${storageOrderId} ещё не оплачен и не загружен`,
+        order: null,
+        oldStatus,
+        statusChanged: false,
+        imported: false,
+        skippedUnpaid: true
+      };
     }
 
     return {
@@ -4080,6 +4113,7 @@ function mapYandexBusinessOrderToInternal(order) {
 
     return {
       marketplace: 'yandex',
+      ymStatus: order.status == null ? '' : String(order.status).trim().toUpperCase(),
       orderId: internalOrderId,
       orderGroupId: rawOrderId,
       offerId,
@@ -4098,6 +4132,19 @@ function mapYandexBusinessOrderToInternal(order) {
       salesScheme: detectSalesSchemeFromOrderPayload('ym', order) || 'fbs',
     };
   });
+}
+
+/** Неоплаченный заказ Яндекса ещё нельзя собирать: этикетки нет, Маркет может отменить его. */
+export function isYandexUnpaidStatus(status) {
+  return String(status ?? '').trim().toUpperCase() === 'UNPAID';
+}
+
+/** Новый UNPAID не сохраняем. Уже загруженный продолжаем обновлять до оплаты или отмены. */
+export function shouldSkipUnpaidYandexInsert(incoming, existing) {
+  if (existing) return false;
+  const mp = String(incoming?.marketplace ?? '').trim().toLowerCase();
+  if (mp !== 'yandex' && mp !== 'ym' && mp !== 'yandexmarket') return false;
+  return isYandexUnpaidStatus(incoming?.ymStatus);
 }
 
 // status mappers
@@ -4208,6 +4255,7 @@ export {
   normalizeYandexApiKey,
   yandexExtractLinePriceRub,
   resolveWildberriesOrderStatus,
+  mapYandexBusinessOrderToInternal,
 };
 
 
