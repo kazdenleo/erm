@@ -29,6 +29,7 @@ import {
 } from '../../constants/fboSupplyStatuses';
 import { FboSupplyPacking } from './FboSupplyPacking.jsx';
 import { PageHeading } from '../../components/layout/PageHeading/PageHeading.jsx';
+import { TransportTripLink } from '../Transport/TransportTripLink.jsx';
 import { FboSupplyCollect } from './FboSupplyCollect.jsx';
 import { FboSupplyExpress } from './FboSupplyExpress.jsx';
 import { FboSupplyReturn } from './FboSupplyReturn.jsx';
@@ -1014,6 +1015,9 @@ export function FboSupplyDetail() {
           >
             {statusSyncing ? 'Статус…' : 'Статус с МП'}
           </Button>
+        ) : null}
+        {activeTab === 'info' && supply?.id ? (
+          <TransportTripLink sourceType="fbo_supply" sourceId={supply.id} />
         ) : null}
         {activeTab === 'info' ? (
         <Button

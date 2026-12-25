@@ -55,6 +55,7 @@ purchaseDetailPath,
 } from './purchasePaths.js';
 import { useHideStockSectionHeader } from './stockSectionHeaderContext.jsx';
 import { PageHeading } from '../../components/layout/PageHeading/PageHeading.jsx';
+import { TransportTripLink } from '../Transport/TransportTripLink.jsx';
 import { appConfirm, toastSuccess } from '../../utils/uiFeedback.js';
 
 const RECEIPT_SCANNER_ID_LS = 'erm:purchase-receipt-scanner-id';
@@ -2451,6 +2452,7 @@ export function Purchases() {
           </PageHeading>
           {detail?.purchase?.id ? (
             <div className="warehouse-ops-document-page-actions">
+                <TransportTripLink sourceType="purchase" sourceId={detail.purchase.id} />
                 <Button
                   variant="secondary"
                   disabled={deletePurchaseBusy}

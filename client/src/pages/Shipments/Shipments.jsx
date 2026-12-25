@@ -15,6 +15,7 @@ import './Shipments.css';
 import { appConfirm, appNotify } from '../../utils/uiFeedback.js';
 import { getMarketplaceTableBadge } from '../../constants/marketplaceUi';
 import { PageHeading } from '../../components/layout/PageHeading/PageHeading.jsx';
+import { TransportTripLink } from '../Transport/TransportTripLink.jsx';
 
 export function Shipments() {
   const [data, setData] = useState({ marketplaces: [], list: {} });
@@ -425,6 +426,9 @@ export function Shipments() {
                         <td>{item.productsCount ?? (item.orderIds?.length ?? 0)}</td>
                         <td>
                           <div className="shipments-row-actions">
+                            {item.id ? (
+                              <TransportTripLink sourceType="shipment" sourceId={item.id} />
+                            ) : null}
                             {canClose(item) && (
                               <Button
                                 variant="secondary"

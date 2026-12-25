@@ -27,6 +27,7 @@ import { appConfirm } from '../../utils/uiFeedback.js';
 import { onNavigationClick } from '../../utils/navigationClick.js';
 import { useHideStockSectionHeader, useStockSectionHeaderAction } from './stockSectionHeaderContext.jsx';
 import { PageHeading } from '../../components/layout/PageHeading/PageHeading.jsx';
+import { TransportTripLink } from '../Transport/TransportTripLink.jsx';
 import { shortUserName } from '../../utils/userName.js';
 import {
   applySingleOrgWarehouseDefaults,
@@ -6349,6 +6350,18 @@ export function WarehouseOperations({
                 <Button variant="secondary" onClick={openReceiptEdit}>
                   Редактировать
                 </Button>
+              ) : null}
+              {['return', 'transfer', 'receipt'].includes(String(receiptDetail.document_type || 'receipt')) ? (
+                <TransportTripLink
+                  sourceType={
+                    receiptDetail.document_type === 'return'
+                      ? 'return_supplier'
+                      : receiptDetail.document_type === 'transfer'
+                        ? 'transfer'
+                        : 'warehouse_receipt'
+                  }
+                  sourceId={receiptDetail.id}
+                />
               ) : null}
               <Button
                 variant="danger"

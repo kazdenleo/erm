@@ -27,6 +27,7 @@ export const NAV_SECTION_KEYS = [
   'customers',
   'assembly',
   'shipments',
+  'transport',
   'fbo',
   'questions',
   'reviews',
@@ -73,6 +74,7 @@ export const NAV_SECTION_LABELS = {
   customers: 'Клиенты (частные заказы)',
   assembly: 'Сборка',
   shipments: 'Отгрузки',
+  transport: 'Перевозки',
   fbo: 'Поставки FBO',
   questions: 'Вопросы',
   reviews: 'Отзывы',
@@ -133,6 +135,7 @@ export const NAV_SECTION_GROUPS = [
       'customers',
       'assembly',
       'shipments',
+      'transport',
       'prices',
       'ads',
       'tasks',
@@ -586,6 +589,7 @@ export function navSectionKeyForPath(pathname, search = '') {
   if (path.startsWith('/orders')) return 'orders';
   if (path.startsWith('/customers')) return 'customers';
   if (path.startsWith('/shipments')) return 'shipments';
+  if (path.startsWith('/transport')) return 'transport';
   if (path.startsWith('/stock-levels/fbo-supplies') || path.startsWith('/fbo-supplies')) return 'fbo';
   if (path.startsWith('/questions')) return 'questions';
   if (path.startsWith('/reviews')) return 'reviews';

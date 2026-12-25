@@ -63,6 +63,8 @@ import { Questions } from './pages/Questions/Questions';
 import { Reviews } from './pages/Reviews/Reviews';
 import { OrderDetail } from './pages/Orders/OrderDetail';
 import { Shipments } from './pages/Shipments/Shipments';
+import { TransportTrips } from './pages/Transport/TransportTrips';
+import { TransportTripDetail } from './pages/Transport/TransportTripDetail';
 import { Assembly } from './pages/Assembly/Assembly';
 import { Production } from './pages/Production/Production';
 import { PrintLabel } from './pages/PrintLabel/PrintLabel.jsx';
@@ -371,6 +373,8 @@ function App() {
           <Route path="/wb-returns" element={<Navigate to="/stock-levels/warehouse?op=return_customer" replace />} />
           <Route path="/orders/:marketplace/:orderId" element={<ProtectedRoute><Layout><OrderDetail /></Layout></ProtectedRoute>} />
           <Route path="/shipments" element={<ProtectedRoute><Layout><Shipments /></Layout></ProtectedRoute>} />
+          <Route path="/transport" element={<ProtectedRoute><Layout><TransportTrips /></Layout></ProtectedRoute>} />
+          <Route path="/transport/:tripId" element={<ProtectedRoute><Layout><TransportTripDetail /></Layout></ProtectedRoute>} />
           <Route path="/fbo-supplies/*" element={<ProtectedRoute><RedirectFboLegacy /></ProtectedRoute>} />
           <Route path="/assembly" element={<ProtectedRoute><Layout><Assembly /></Layout></ProtectedRoute>} />
           <Route path="/production" element={<ProtectedRoute><ProductionRoute /></ProtectedRoute>} />

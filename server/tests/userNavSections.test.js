@@ -109,6 +109,7 @@ describe('resolveNavSectionsForUser', () => {
 describe('navSectionKeyForPath', () => {
   test('resolves main routes', () => {
     expect(navSectionKeyForPath('/products')).toBe('products');
+    expect(navSectionKeyForPath('/transport/12')).toBe('transport');
     expect(navSectionKeyForPath('/')).toBe('analytics');
     expect(navSectionKeyForPath('/stock-levels/purchases')).toBe('warehouse_purchases');
     expect(navSectionKeyForPath('/settings/roles')).toBe('settings_users');

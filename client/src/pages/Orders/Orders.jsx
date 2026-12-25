@@ -2719,6 +2719,14 @@ export function Orders() {
           >
             Отгрузки
           </Button>
+          <Button
+            variant="secondary"
+            size="small"
+            onClick={() => navigate('/transport')}
+            title="Перевозки и электронные транспортные накладные"
+          >
+            Перевозки
+          </Button>
           {selectedCount > 0 && (
             <Button
               variant="secondary"
