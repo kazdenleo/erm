@@ -46,6 +46,7 @@ import categoryMappingsRoutes from './category_mappings.routes.js';
 import buyoutRateRoutes from './buyout-rate.routes.js';
 import wbMarketplaceRoutes from './wbMarketplace.routes.js';
 import shipmentsRoutes from './shipments.routes.js';
+import transportTripsRoutes from './transportTrips.routes.js';
 import shipmentsController from '../controllers/shipments.controller.js';
 import assemblyRoutes from './assembly.routes.js';
 import productionRoutes from './production.routes.js';
@@ -421,6 +422,9 @@ router.use('/wb-marketplace', wbMarketplaceRoutes);
 
 // Поставки по маркетплейсам
 router.use('/shipments', shipmentsRoutes);
+
+// Перевозки и учёт электронных транспортных накладных
+router.use('/transport-trips', transportTripsRoutes);
 
 // Сборка заказов (поиск по штрихкоду)
 router.use('/assembly', assemblyRoutes);

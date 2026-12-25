@@ -85,6 +85,7 @@ export const corsMiddleware = cors({
     'X-Account-Id',
     'X-Organization-Id',
     'X-ERM-Client-Route',
+    'X-Client-Kind',
   ],
   exposedHeaders: [
     'X-Total-Count',

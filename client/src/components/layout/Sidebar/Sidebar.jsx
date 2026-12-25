@@ -113,6 +113,7 @@ const menuItems = [
   { path: '/card-work', label: 'Работа с карточками', iconClass: 'pe-7s-note2', sectionKey: 'card_work' },
   { path: '/products', label: 'Товары', iconClass: 'pe-7s-box2', sectionKey: 'products', tourId: 'nav-products' },
   { path: '/orders', label: 'Заказы', iconClass: 'pe-7s-note2', sectionKey: 'orders', tourId: 'nav-orders' },
+  { path: '/transport', label: 'Перевозки', iconClass: 'pe-7s-car', sectionKey: 'transport' },
   { path: '/customers', label: 'Клиенты', iconClass: 'pe-7s-users', sectionKey: 'customers', requiresPrivateOrders: true },
   { path: '/tasks', label: 'Задачи', iconClass: 'pe-7s-check', sectionKey: 'tasks' },
   { path: '/stock-levels/fbo-supplies', label: 'Поставки FBO', iconClass: 'pe-7s-box2', requiresFbo: true, sectionKey: 'fbo', tourId: 'nav-fbo' },

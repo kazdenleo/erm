@@ -32,6 +32,7 @@ export const corsOptions = {
     'X-Requested-With',
     'X-Account-Id',
     'X-Organization-Id',
+    'X-Client-Kind',
   ],
   exposedHeaders: ['X-Total-Count', 'X-Page', 'X-Per-Page'],
   maxAge: 86400 // 24 часа
